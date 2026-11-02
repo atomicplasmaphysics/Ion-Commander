@@ -70,7 +70,7 @@ class PressureGaugeBox(QGroupBox):
         # the width of the group box does not change with the pressure
         self.pressure_label = self.pressure_widget.pressure_label
         self.pressure_label.setStyleSheet('font-size: 12pt; font-weight: bold;')
-        self.pressure_label.setText('8.88 x 10<sup>-10</sup> mbar')
+        self.pressure_label.setText('8.8888 x 10<sup>-10</sup> mbar')
         self.pressure_label.ensurePolished()
         self.pressure_label.setMinimumWidth(self.pressure_label.sizeHint().width())
         self.pressure_widget.setPressure(0)
@@ -537,7 +537,7 @@ class PressureRS485(PressureSource):
         answer = QMessageBox.question(
             None,
             'Start Degas',
-            f'Start Degas on "{name}" at {pressure:.2E} mbar?\n\n'
+            f'Start Degas on "{name}" at {pressure:.4E} mbar?\n\n'
             'The anode is heated to around 800 °C for about 3 minutes and the pressure will rise, '
             'which can trip the EBIS pressure interlock.',
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,

@@ -1880,7 +1880,7 @@ class PressureWidget(QWidget):
 
         self.stack_widget.enableDigit(bool(pressure))
         if pressure:
-            pressure_string_split = f'{self.pressure:.2E}'.split('E')
+            pressure_string_split = f'{self.pressure:.4E}'.split('E')
             exponent = int(pressure_string_split[1])
             label_text = f'{pressure_string_split[0]} x 10<sup>{exponent}</sup> mbar'
 

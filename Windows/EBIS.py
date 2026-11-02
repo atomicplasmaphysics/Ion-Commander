@@ -836,7 +836,7 @@ class EBISVBoxLayout(QVBoxLayout):
 
         if PressureInterlock.isValidPressure(pressure):
             age_text = 'no reading' if reading_age is None else f'{reading_age:.1f} s ago'
-            self.status_interlock_pressure.setText(f'{pressure:.2E} mbar ({age_text})')
+            self.status_interlock_pressure.setText(f'{pressure:.4E} mbar ({age_text})')
         else:
             self.status_interlock_pressure.setText('No valid pressure')
 

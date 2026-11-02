@@ -225,7 +225,7 @@ class PressureInterlock:
         if pressure > self.limits.hard_pressure:
             return self._trip(
                 InterlockState.TRIPPED_HARD,
-                f'Pressure {pressure:.2E} mbar above hard limit {self.limits.hard_pressure:.2E} mbar',
+                f'Pressure {pressure:.4E} mbar above hard limit {self.limits.hard_pressure:.2E} mbar',
                 pressure,
                 now
             )
@@ -238,7 +238,7 @@ class PressureInterlock:
             if median_pressure > self.limits.soft_pressure:
                 return self._trip(
                     InterlockState.TRIPPED_SOFT,
-                    f'Median pressure {median_pressure:.2E} mbar over {self.limits.soft_time:g} s above soft limit {self.limits.soft_pressure:.2E} mbar',
+                    f'Median pressure {median_pressure:.4E} mbar over {self.limits.soft_time:g} s above soft limit {self.limits.soft_pressure:.2E} mbar',
                     median_pressure,
                     now
                 )

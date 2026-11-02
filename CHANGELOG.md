@@ -2,9 +2,23 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.88 (2026-11-02)
+
+**Pressure: 5 significant digits**
+
+- PressureWidget shows 5 significant digits (1.2346 x 10^-8 mbar instead of 1.23 x 10^-8 mbar). The minimum width of the
+  label in the gauge box is measured with the longer text, so the box does not change its width with the pressure.
+- Same for the pressure in the Degas question, the pressure line of the EBIS interlock and the measured pressure in the
+  interlock trip messages (the limits stay as they are entered).
+- Display only, the database already stores the full value (FLOAT).
+
+Tested with the real Windows style on a scratch database: all gauges and the Control tab fit, nothing was connected.
+
+README: TODO updated (also contains the new TODOs for the pressure table and the backups).
+
 ## v0.1.87 (2026-11-01)
 
-**Delay stage: panel with delay in ps, calibration, A4988 driver and firmware in the project; virtual camera removed**
+**Delay stage: panel with delay in ps, calibration, A4988 driver and firmware in the project; virtual camera removed** (f683a46)
 
 Delay stage panel (Windows/DelayStage.py, below the PSU in the Control tab):
 - Delay relative to the zero time in ps and slide position in mm, leds for motor, moving and limit switches, Stop.

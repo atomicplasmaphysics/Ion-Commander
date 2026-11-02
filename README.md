@@ -238,6 +238,7 @@ The size of the database is shown in the menu `Database`.
 - [ ] Laser: also log `mrr`, `rrd` and `sb` (commented out in `Laser.log`, bare `# TODO` there; `state_rrd_setting` is never set)
 - [x] Laser: catch more socket errors on connect (`TELNET_ERRORS`)
 - [x] Power meter: handle values outside of the valid range (shown as "Out of range", logged as NULL)
+- [x] Pressure: show 5 significant digits
 
 ### Scripts / CommandServer
 - [ ] Add message framing to the socket protocol (e.g. newline-terminated), so multiple commands sent quickly are not merged into one `recv`
@@ -297,6 +298,8 @@ The size of the database is shown in the menu `Database`.
 - [ ] History: several fits at the same time (one per curve) and fit results as CSV
 - [ ] Electrometer: log values with zero check on as well (with a flag), so the History shows that the instrument was connected
 - [ ] History: store prediction fits as events/notes and show the predicted curve after a restart
+- [ ] Database no fixed names of Pressure gauges and no fixed length (currently 4: PITBUL, LSD, ESD, PreVac) → one Pressure DB for LucidControl & RS485 bus!
+- [ ] Database backups and restores: copy the database in a backup folder (zipped maybe) and also allow to restore it
 
 ### GUI
 - [x] Add tooltips to everything (all device panels, History, Analyse, tabs, menus, settings)
