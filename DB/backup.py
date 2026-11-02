@@ -75,14 +75,16 @@ class DatabaseBackup:
             except DuckDBError as error:
                 GlobalConf.logger.warning(f'Backup: Could not interrupt the database: {error}')
 
-    def _checkFreeSpace(self, size: int):
+    @staticmethod
+    def _checkFreeSpace(folder: Path, size: int):
         """
-        Raises <BackupError> if there is not enough free space in the backup folder
+        Raises <BackupError> if there is not enough free space
 
+        :param folder: folder where the file is written
         :param size: needed size in bytes
         """
 
-        free = shutil.disk_usage(self.folder).free
+        free = shutil.disk_usage(folder).free
         if free < size * 1.1:
             raise BackupError(f'Not enough free disk space: {size * 1.1 / 1024 ** 3:.1f} GB are needed, only {free / 1024 ** 3:.1f} GB are free.')
 
@@ -159,7 +161,7 @@ class DatabaseBackup:
 
         self.cancelled = False
         self.folder.mkdir(parents=True, exist_ok=True)
-        self._checkFreeSpace(self.database.getSize())
+        self._checkFreeSpace(self.folder, self.database.getSize())
 
         name = f'{self.database.database_path.stem}_{datetime.now():%Y-%m-%d_%H-%M-%S}.duckdb'
         copy = self.folder / f'{name}.part'
@@ -213,12 +215,12 @@ class DatabaseBackup:
                     members = [member for member in zip_file.infolist() if member.filename.endswith('.duckdb')]
                     if len(members) != 1:
                         raise BackupError(f'"{backup.name}" does not contain exactly one database file.')
-                    self._checkFreeSpace(members[0].file_size)
+                    self._checkFreeSpace(prepared.parent, members[0].file_size)
                     # written to our own path, the path inside of the zip file is not used
                     with zip_file.open(members[0]) as source, prepared.open('wb') as target:
                         self._copyStream(source, target)
             else:
-                self._checkFreeSpace(backup.stat().st_size)
+                self._checkFreeSpace(prepared.parent, backup.stat().st_size)
                 with backup.open('rb') as source, prepared.open('wb') as target:
                     self._copyStream(source, target)
 

@@ -314,6 +314,7 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Database no fixed names of Pressure gauges and no fixed length → one table `PressureReadings` for LucidControl & RS485 bus, old data is moved automatically
 - [ ] Database: option to delete the old tables `Pressure` and `PressureRS485` after checking the migration (about 0.6 GB are stored twice until then)
 - [ ] Pressure panel: add gauges of other devices (e.g. TPG300 directly) now that the table does not depend on the connection
+- [x] History: Min/Max band works with the logarithmic y-axis, has gaps where the data has gaps and handles values <= 0
 - [x] Database backups and restores: menu `Database > Backups...`, made while logging, optionally zipped, checked after copying; a restore keeps the previous database in the backup folder
 - [ ] Backups: automatic backup at a selectable interval, and delete old ones automatically (keep the last N)
 - [ ] Backups: option to store them on another disk or network drive (currently `DB/backup` on the same disk as the database)

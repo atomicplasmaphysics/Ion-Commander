@@ -8,9 +8,10 @@ import pyqtgraph as pg
 
 from PyQt6.QtWidgets import (
     QSplitter, QWidget, QBoxLayout, QHBoxLayout, QVBoxLayout, QPushButton, QGroupBox, QListWidget, QListWidgetItem, QApplication,
-    QLabel, QMessageBox
+    QLabel, QMessageBox, QGraphicsPathItem
 )
 from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtGui import QPainterPath
 
 
 from Config.GlobalConf import GlobalConf, DefaultParams
@@ -63,6 +64,7 @@ class HistoryWindow(TabWidget):
         self.plotting = False
         self.event_lines: list[pg.InfiniteLine] = []
         self.envelope_items: list = []
+        self.envelope_data: list[tuple] = []
         self.current_series: list[tuple[str, np.ndarray, np.ndarray]] = []
         self.fit_items: list = []
 
@@ -212,6 +214,7 @@ class HistoryWindow(TabWidget):
         # Plotting canvas
         self.time_canvas = TimeCanvas([], grid=True)
         self.time_canvas.getViewBox().sigXRangeChanged.connect(self.viewRangeChanged)
+        self.time_canvas.plotItem.ctrl.logYCheck.toggled.connect(self.drawEnvelopes)
         self.preview_export_vbox.addWidget(self.time_canvas)
 
         self.export_hbox = QHBoxLayout()
@@ -519,9 +522,8 @@ class HistoryWindow(TabWidget):
         self.plotting = True
         try:
             self.time_canvas.clean()
-            for item in self.envelope_items:
-                self.time_canvas.plotItem.removeItem(item)
-            self.envelope_items = []
+            self.envelope_data = []
+            self.drawEnvelopes()
 
             series = self.getSeries(start_time, end_time, bucket_seconds, self.button_envelope_preview.value())
             for label, x, y, *envelope in series:
@@ -533,8 +535,9 @@ class HistoryWindow(TabWidget):
                 curve.setDownsampling(auto=True, method='peak')
 
                 if envelope:
-                    self.addEnvelope(x, envelope[0], envelope[1], curve.opts['pen'].color())
+                    self.envelope_data.append((x, envelope[0], envelope[1], curve.opts['pen'].color()))
 
+            self.drawEnvelopes()
             self.current_series = [(label, x, y) for label, x, y, *_ in series]
             self.updateFitSeries()
 
@@ -547,9 +550,20 @@ class HistoryWindow(TabWidget):
 
         return bool(series)
 
+    def drawEnvelopes(self):
+        """Draws the shaded bands of the curves again (e.g. after the y-axis was changed between linear and logarithmic)"""
+
+        for item in self.envelope_items:
+            self.time_canvas.plotItem.removeItem(item)
+        self.envelope_items = []
+
+        for x, minima, maxima, color in self.envelope_data:
+            self.addEnvelope(x, minima, maxima, color)
+
     def addEnvelope(self, x: np.ndarray, minima: np.ndarray, maxima: np.ndarray, color):
         """
-        Adds a shaded band between minima and maxima
+        Adds a shaded band between minima and maxima. The band is drawn in the coordinates of the plot, so with a logarithmic y-axis it needs
+        the logarithm of the values. There is no band in gaps of the data.
 
         :param x: time values
         :param minima: minimum of every bucket
@@ -557,17 +571,43 @@ class HistoryWindow(TabWidget):
         :param color: color of the curve (QColor)
         """
 
-        valid = np.isfinite(minima) & np.isfinite(maxima)
+        lower, upper = minima, maxima
+        if self.time_canvas.plotItem.ctrl.logYCheck.isChecked():
+            positive_values = np.concatenate((minima[minima > 0], maxima[maxima > 0]))
+            if not positive_values.size:
+                return
+            # values <= 0 can not be shown: the band ends at the smallest value that can be shown
+            lower = np.log10(np.maximum(minima, positive_values.min()))
+            upper = np.log10(np.where(maxima > 0, maxima, np.nan))
+
+        valid = np.isfinite(lower) & np.isfinite(upper)
         if not np.any(valid):
             return
-        lower = pg.PlotDataItem(x[valid], minima[valid], pen=pg.mkPen(None))
-        upper = pg.PlotDataItem(x[valid], maxima[valid], pen=pg.mkPen(None))
+
+        path = QPainterPath()
+        edges = np.flatnonzero(np.diff(np.concatenate(([0], valid.astype(int), [0]))))
+        for start, end in zip(edges[0::2], edges[1::2]):
+            if end - start >= 2:
+                path.addPath(pg.arrayToQPath(
+                    np.concatenate((x[start:end], x[start:end][::-1])),
+                    np.concatenate((lower[start:end], upper[start:end][::-1]))
+                ))
+                path.closeSubpath()
+
         fill_color = pg.mkColor(color)
         fill_color.setAlpha(70)
-        band = pg.FillBetweenItem(lower, upper, brush=pg.mkBrush(fill_color))
-        for item in (lower, upper, band):
-            self.time_canvas.plotItem.addItem(item, ignoreBounds=item is band)
-            self.envelope_items.append(item)
+        band = QGraphicsPathItem(path)
+        band.setPen(pg.mkPen(None))
+        band.setBrush(pg.mkBrush(fill_color))
+        band.setZValue(-1)
+        self.time_canvas.plotItem.addItem(band, ignoreBounds=True)
+        self.envelope_items.append(band)
+
+        # no visible lines, they are only needed so the automatic y-range includes the band
+        for values in (lower, upper):
+            edge = pg.PlotCurveItem(x[valid], values[valid], pen=pg.mkPen(None))
+            self.time_canvas.plotItem.addItem(edge)
+            self.envelope_items.append(edge)
 
     def replot(self):
         """Plots the loaded range again (e.g. after the min/max option changed)"""

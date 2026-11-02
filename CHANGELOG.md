@@ -2,9 +2,29 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.91 (2026-11-02)
+
+**History: Min/Max band works with the logarithmic y-axis**
+
+History (Windows/History.py):
+- The Min/Max band was wrong with Log-y: FillBetweenItem kept the linear values while its edges switched to the logarithm, so the band
+  collapsed to y = 0, far away from the curves, both when switching to Log-y and when loading data with Log-y on.
+- The band is now one path drawn in the coordinates of the plot and is drawn again when the axis changes (button or context menu of the plot).
+- Gaps of the data have no band anymore (it was filled across them).
+- Log-y and values <= 0 (e.g. the electrometer current): the band ends at the smallest value that can be shown, buckets without a positive value have no band.
+- Invisible edges keep the band in the automatic y-range, so spikes above the curve stay visible.
+
+Backup (DB/backup.py):
+- A restore checks the free disk space next to the database, where the file is written, and not in the backup folder.
+
+Tested on a scratch database with spikes, a gap and negative values: linear, switching to Log-y, loading with Log-y on, back to linear, Min/Max off and on,
+context menu of the plot; the band has the expected values in every case and the screenshots look right. Backup and startup checks pass.
+
+README: TODOs updated.
+
 ## v0.1.90 (2026-11-02)
 
-**One pressure table for all gauges, no fixed names and no fixed number of gauges**
+**One pressure table for all gauges, no fixed names and no fixed number of gauges** (8d86024)
 
 Database (DB/db.py):
 - New table PressureReadings (Time, Gauge, Pressure), shown as "Pressure" in the History tab. One row per reading instead of one column per
