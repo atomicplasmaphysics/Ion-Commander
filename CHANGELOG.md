@@ -2,9 +2,29 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.92 (2026-11-02)
+
+**Pressure: small buttons to move the gauges up and down in the panel**
+
+Windows/Pressure.py:
+- Every gauge has two small stacked arrow buttons at the right end of its row of buttons. They are half as high as the other buttons, so the group box
+  does not get higher or wider (measured: 260 x 122 with and without them, the panel has the same size).
+- The list is one order over all gauges, so ADC and RS485 gauges can be mixed. With several columns the gauges follow the same order.
+- The top gauge can not move up, the last one can not move down.
+- New gauges are added at the end. A removed gauge keeps its place if it is added again and nothing was moved in between.
+- Only the display order changes: database, names, EBIS interlock and logging are not affected.
+
+Config/GlobalConf.py: the order is stored as list of the gauge ids (pressure_gauge_order).
+icons: chevron-up.svg, chevron-down.svg (Lucide).
+
+Tested with the real Windows style on a scratch database and scratch settings, nothing was connected: sizes with and without the buttons, clicks across ADC and RS485
+gauges, enabled state at both ends, 2 columns, remove and add, order after a restart. Startup test passes.
+
+README: TODOs updated and extended.
+
 ## v0.1.91 (2026-11-02)
 
-**History: Min/Max band works with the logarithmic y-axis**
+**History: Min/Max band works with the logarithmic y-axis** (8e39356)
 
 History (Windows/History.py):
 - The Min/Max band was wrong with Log-y: FillBetweenItem kept the linear values while its edges switched to the logarithm, so the band

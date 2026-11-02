@@ -252,6 +252,8 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Laser: catch more socket errors on connect (`TELNET_ERRORS`)
 - [x] Power meter: handle values outside of the valid range (shown as "Out of range", logged as NULL)
 - [x] Pressure: show 5 significant digits
+- [x] Pressure: small buttons to move the gauges up and down in the panel, the order is stored and can mix ADC and RS485 gauges
+- [ ] Pressure: also use the order of the panel in the gauge list of the EBIS interlock
 
 ### Scripts / CommandServer
 - [ ] Add message framing to the socket protocol (e.g. newline-terminated), so multiple commands sent quickly are not merged into one `recv`

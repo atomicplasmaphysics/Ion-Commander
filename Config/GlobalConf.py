@@ -305,7 +305,7 @@ class GlobalConf:
     title = 'Ion Commander'
 
     # version (single source of truth - update only here)
-    version = '0.1.91'
+    version = '0.1.92'
 
     # logger
     logger = logging.getLogger(title)
@@ -339,6 +339,7 @@ class GlobalConf:
     # pressure gauges on the ADC and on the RS485 bus
     pressure_gauges_name = 'pressure_gauges'
     pressure_rs485_gauges_group_name = 'pressure_rs485_gauges'
+    pressure_gauge_order_name = 'pressure_gauge_order'
 
     # popped out panels
     popout_group_name = 'popouts'
@@ -482,6 +483,24 @@ class GlobalConf:
                     GlobalConf.settings.value(GlobalConf.connection_laser_ip4_name, defaultValue=-1, type=int),
                     GlobalConf.settings.value(GlobalConf.connection_laser_port_name, defaultValue=-1, type=int))
         raise NotImplementedError(f'Connection type {connection_type} not implemented')
+
+    @staticmethod
+    def updatePressureGaugeOrder(order: list[str]):
+        """
+        Updates and saves settings object with the order of the pressure gauges in the panel
+
+        :param order: list of the ids of the gauges
+        """
+
+        GlobalConf.settings.setValue(GlobalConf.pressure_gauge_order_name, ','.join(order))
+        GlobalConf.settings.sync()
+
+    @staticmethod
+    def getPressureGaugeOrder() -> list[str]:
+        """Returns the order of the pressure gauges in the panel as list of the ids of the gauges"""
+
+        order = GlobalConf.settings.value(GlobalConf.pressure_gauge_order_name, defaultValue='', type=str)
+        return order.split(',') if order else []
 
     @staticmethod
     def updatePressureGauges(gauges: dict[int, tuple[str, str]]):

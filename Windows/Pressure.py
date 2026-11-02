@@ -49,9 +49,10 @@ class PressureGaugeBox(QGroupBox):
     :param tooltip: tooltip of group box
     :param rename_function: called when the rename button is pressed
     :param remove_function: called when the remove button is pressed
+    :param move_function: called when a move button is pressed, with -1 (up) or 1 (down)
     """
 
-    def __init__(self, title: str, tooltip: str, rename_function: Callable, remove_function: Callable):
+    def __init__(self, title: str, tooltip: str, rename_function: Callable, remove_function: Callable, move_function: Callable[[int], None]):
         super().__init__(title)
         self.setToolTip(tooltip)
 
@@ -92,6 +93,28 @@ class PressureGaugeBox(QGroupBox):
         self.button_remove.setToolTip('Remove: stop showing and logging this gauge. The history in the database stays intact')
         self.button_remove.clicked.connect(lambda: remove_function())
         self.buttons_hbox.addWidget(self.button_remove)
+        self.buttons_hbox.addStretch(1)
+
+        # stacked in the height of the other buttons, so the group box does not get higher or wider
+        self.move_vbox = QVBoxLayout()
+        self.move_vbox.setSpacing(0)
+        self.buttons_hbox.addLayout(self.move_vbox)
+        move_button_height = self.button_rename.sizeHint().height() // 2
+
+        self.button_up = IconButton()
+        self.button_up.setIcon(getIcon('chevron-up.svg'))
+        self.button_up.setToolTip('Move this gauge up in the list')
+        self.button_up.clicked.connect(lambda: move_function(-1))
+
+        self.button_down = IconButton()
+        self.button_down.setIcon(getIcon('chevron-down.svg'))
+        self.button_down.setToolTip('Move this gauge down in the list')
+        self.button_down.clicked.connect(lambda: move_function(1))
+
+        for button in (self.button_up, self.button_down):
+            button.setFixedSize(QSize(move_button_height + 4, move_button_height))
+            button.setIconSize(QSize(move_button_height - 2, move_button_height - 2))
+            self.move_vbox.addWidget(button)
 
 
 class PressureSource(QObject):
@@ -661,6 +684,7 @@ class PressureVBoxLayout(QVBoxLayout):
 
         self.title_layout: VBoxTitleLayout | None = None
         self.columns = 1
+        self.gauge_order = GlobalConf.getPressureGaugeOrder()
 
         # Connection
         self.connection_group_box = QGroupBox('Connection')
@@ -754,16 +778,40 @@ class PressureVBoxLayout(QVBoxLayout):
             self.arrangeGauges()
 
     def allGauges(self) -> list[PressureGaugeBox]:
-        """Returns all gauges in the order they are shown"""
-        return list(self.lucid_control.gauges.values()) + list(self.rs485.gauges.values())
+        """Returns all gauges in the order they are shown, gauges that were never moved are at the end"""
+
+        positions = {key: position for position, key in enumerate(self.gauge_order)}
+        gauges = list(self.lucid_control.gauges.values()) + list(self.rs485.gauges.values())
+        return sorted(gauges, key=lambda gauge: positions.get(gauge.key_text, len(positions)))
+
+    def moveGauge(self, gauge: PressureGaugeBox, step: int):
+        """
+        Moves a gauge in the list
+
+        :param gauge: group box of gauge
+        :param step: -1 (up) or 1 (down)
+        """
+
+        gauges = self.allGauges()
+        index = gauges.index(gauge)
+        if not 0 <= index + step < len(gauges):
+            return
+
+        gauges[index], gauges[index + step] = gauges[index + step], gauges[index]
+        self.gauge_order = [other.key_text for other in gauges]
+        GlobalConf.updatePressureGaugeOrder(self.gauge_order)
+        self.arrangeGauges()
 
     def arrangeGauges(self):
         """Puts the gauges into the grid with the current number of columns"""
 
-        for gauge in self.allGauges():
+        gauges = self.allGauges()
+        for gauge in gauges:
             self.gauges_grid.removeWidget(gauge)
-        for index, gauge in enumerate(self.allGauges()):
+        for index, gauge in enumerate(gauges):
             self.gauges_grid.addWidget(gauge, index // self.columns, index % self.columns)
+            gauge.button_up.setEnabled(index > 0)
+            gauge.button_down.setEnabled(index < len(gauges) - 1)
         for column in range(self.max_columns):
             self.gauges_grid.setColumnStretch(column, 1 if column < self.columns else 0)
 
@@ -789,7 +837,8 @@ class PressureVBoxLayout(QVBoxLayout):
             '',
             f'Gauge on channel {channel + 1} of the LucidControl ADC, logged in the database as gauge "{PressureTable.gaugeADC(channel)}"',
             lambda: self.renameGauge(self.lucid_control, channel),
-            lambda: self.removeGauge(self.lucid_control, channel)
+            lambda: self.removeGauge(self.lucid_control, channel),
+            lambda step: self.moveGauge(gauge, step)
         )
         gauge.key_text = PressureTable.gaugeADC(channel)
         gauge.combobox_type = ComboBox(entries=list(pressure_gauge_types), default=list(pressure_gauge_types).index(gauge_type))
@@ -819,13 +868,15 @@ class PressureVBoxLayout(QVBoxLayout):
             '',
             f'Gauge with address {address} on the RS485 bus, logged in the database as gauge "{PressureTable.gaugeRS485(address)}"',
             lambda: self.renameGauge(self.rs485, address),
-            lambda: self.removeGauge(self.rs485, address)
+            lambda: self.removeGauge(self.rs485, address),
+            lambda step: self.moveGauge(gauge, step)
         )
         gauge.key_text = PressureTable.gaugeRS485(address)
         gauge.button_degas = IconButton()
         gauge.button_degas.setIcon(getIcon('flame.svg'))
         gauge.button_degas.clicked.connect(lambda: self.rs485.degasPressed(address))
-        gauge.buttons_hbox.addWidget(gauge.button_degas)
+        # next to the other buttons, before the stretch
+        gauge.buttons_hbox.insertWidget(2, gauge.button_degas)
         self._setGaugeName(gauge, name)
 
         self.rs485.gauges[address] = gauge
