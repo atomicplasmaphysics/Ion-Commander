@@ -2,9 +2,44 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.90 (2026-11-02)
+
+**One pressure table for all gauges, no fixed names and no fixed number of gauges**
+
+Database (DB/db.py):
+- New table PressureReadings (Time, Gauge, Pressure), shown as "Pressure" in the History tab. One row per reading instead of one column per
+  gauge, so any number of gauges and any kind of connection work without changing the table. Gauge is a stable id of where the gauge
+  is connected ("ADC 1", "RS485 3"); names stay labels in the Labels table with their periods, as before.
+- insertPressure(dict of id: pressure) and getPressure(id, ...) replace the functions with fixed columns. PressureRS485Table is removed.
+- New table DatabaseInfo stores that the migration is done.
+
+Migration at the first start (DB.migratePressure), the old tables Pressure and PressureRS485 are not changed:
+- Before: the database is closed and copied to DB/backup/before_pressure_migration_<date>_<time>, the copy is read completely (checksums). Without a
+  good copy (e.g. no disk space) there is no migration.
+- PITBUL, LSD, ESD, Prevac -> ADC 1-4, GaugeNN -> RS485 N, with all names and their times. A pressure of 0 meant "no reading" and is copied as NULL.
+- One transaction, every gauge is compared with a hash over time and pressure of all rows. On any error nothing is changed, a message is shown, new
+  readings are logged normally, and it is tried again at the next start.
+- Time for the 1.4 GB database: about 17 s including the copy. The file grows by about 0.6 GB because the old tables stay.
+
+Behaviour:
+- ADC gauges without a reading are logged as NULL instead of 0, removed gauges are not logged anymore. Averages in the History are not pulled down by
+  zeros anymore and the curve shows a gap.
+- The same name on an ADC gauge and an RS485 gauge is one curve in the History (e.g. a chamber whose gauge moved to the bus).
+- The History has one "Pressure" group instead of two.
+- Pressure gauge names dialog lists the gauges of the panel and of the database instead of a fixed list.
+- The addresses 1-16 are now a property of the RS485 gauges (Windows/Pressure.py), not of the database.
+- Restoring a backup from before this version moves its pressure data as well (no second copy, the backup still exists).
+
+Tested on scratch copies of the backup of 2.11.2026 with an added RS485 table (the live database was not opened): content of every gauge
+identical (hash), old tables unchanged, names and periods, gap from NULL, no disk space, error inside the transaction with rollback and retry
+without duplicated labels, no second migration, unknown gauge ids, History with buckets/envelope/export (30 days in 0.06 s, as fast as before), logging from the panel,
+names dialog, restore of an old backup, new empty database. Startup test passes.
+
+README: database section rewritten, TODOs updated and extended.
+
 ## v0.1.89 (2026-11-02)
 
-**Database backups and restore (menu Database > Backups...)**
+**Database backups and restore (menu Database > Backups...)** (b1e6a75)
 
 Backup (DB/backup.py, DatabaseBackup):
 - Made while the program is running and logging: DuckDB copies a consistent state into a new file (ATTACH + COPY FROM

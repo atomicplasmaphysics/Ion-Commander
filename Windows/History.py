@@ -74,7 +74,7 @@ class HistoryWindow(TabWidget):
         self.selection_listwidgets: list[QListWidget] = []
 
         for i, table in enumerate(self.database.tables):
-            selection_groupbox = QGroupBox(table.name)
+            selection_groupbox = QGroupBox(table.title)
             self.selection_hbox.addWidget(selection_groupbox)
 
             selection_groupbox_vbox = QVBoxLayout()
@@ -289,7 +289,7 @@ class HistoryWindow(TabWidget):
             for column_name, _, start_time, end_time in periods:
                 start = f'{datetime.fromtimestamp(start_time):%Y-%m-%d %H:%M}' if start_time else 'beginning'
                 end = f'{datetime.fromtimestamp(end_time):%Y-%m-%d %H:%M}' if end_time is not None else 'now'
-                tooltip.append(f'  {table_name}.{column_name}: {start} to {end}')
+                tooltip.append(f'  {column_name}: {start} to {end}')
             if periods[-1][3] is not None:
                 text += f' (until {datetime.fromtimestamp(periods[-1][3]):%Y-%m-%d})'
 
@@ -324,7 +324,7 @@ class HistoryWindow(TabWidget):
             # the next name starts at <period_end>
             first = max(start_time, period_start)
             last = end_time if period_end is None else min(end_time, period_end - 1)
-            data = self.database.getData(table_index, ['Time', column_name], first, last, bucket_seconds, envelope) if first <= last else False
+            data = self.database.getPressure(column_name, first, last, bucket_seconds, envelope) if first <= last else False
             if data is False:
                 continue
 
@@ -427,7 +427,7 @@ class HistoryWindow(TabWidget):
                         continue
                     values = self.nameData(i, item.data(Qt.ItemDataRole.UserRole), start_time, end_time, bucket_seconds, envelope)
                     if values is not None:
-                        series.append((f'{table.name}: {self.nameLabel(item)}', *values.T))
+                        series.append((f'{table.title}: {self.nameLabel(item)}', *values.T))
                 continue
 
             checked = [0]
@@ -470,7 +470,7 @@ class HistoryWindow(TabWidget):
                         continue
                     values = self.nameData(i, item.data(Qt.ItemDataRole.UserRole), start_time, end_time, gaps=False)
                     if values is not None:
-                        labels.append(f'{table.name}: {self.nameLabel(item)}')
+                        labels.append(f'{table.title}: {self.nameLabel(item)}')
                         datas.append(values)
                 continue
 
@@ -584,7 +584,7 @@ class HistoryWindow(TabWidget):
         if current in labels:
             self.combobox_fit_series.setCurrentIndex(labels.index(current))
         else:
-            pressures = [i for i, label in enumerate(labels) if label.startswith(self.database.pressure_table.name)]
+            pressures = [i for i, label in enumerate(labels) if label.startswith(self.database.pressure_table.title)]
             if pressures:
                 self.combobox_fit_series.setCurrentIndex(pressures[0])
 

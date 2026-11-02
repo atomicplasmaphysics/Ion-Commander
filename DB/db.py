@@ -1,9 +1,11 @@
 from __future__ import annotations
 from sqlite3 import connect as connect_sqlite3, OperationalError, Connection, Cursor
-from duckdb import connect as connect_duckdb, CatalogException, DuckDBPyConnection
+from duckdb import connect as connect_duckdb, CatalogException, DuckDBPyConnection, Error as DuckDBError
 
 from datetime import datetime, timedelta
 from pathlib import Path
+from shutil import copy2, disk_usage
+import os
 
 from enum import Enum, auto
 from math import isfinite
@@ -14,12 +16,33 @@ import numpy as np
 from Config.GlobalConf import GlobalConf, DefaultParams
 
 
+def verifyDatabase(path: Path) -> dict[str, int]:
+    """
+    Opens a database file read-only and reads all its data. DuckDB checks the checksum of every block that is read, so this
+    finds damaged files.
+
+    :param path: path of database file
+    :returns: number of rows of every table as dictionary of {table name: rows}
+    """
+
+    connection = connect_duckdb(str(path), read_only=True)
+    try:
+        tables = [row[0] for row in connection.execute(
+            '''SELECT table_name FROM information_schema.tables WHERE table_catalog = current_database() AND table_schema = 'main';'''
+        ).fetchall()]
+        return {table: connection.execute(f'''SELECT count(*), bit_xor(hash(COLUMNS(*))) FROM "{table}";''').fetchone()[0] for table in tables}
+    finally:
+        connection.close()
+
+
 class Tables:
     """
     Metadata for tables
     """
 
     name = ''
+    # name shown in the GUI (the name of the table if empty)
+    title = ''
     structure = {
         'Time': '''BIGINT DEFAULT CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)''',
     }
@@ -32,6 +55,7 @@ class Tables:
 
     def __init__(self):
         self.variables = []
+        self.title = self.title or self.name
 
         if not self.name:
             raise ValueError('No name defined')
@@ -136,7 +160,7 @@ class Tables:
 
         return f'''INSERT INTO {self.name} ({','.join(self.variables)}) VALUES ({','.join(['?'] * len(self.variables))});'''
 
-    def get(self, column_ids: tuple[int], start_time: int | None, end_time: int | None, bucket_seconds: int | None = None, envelope: bool = False) -> tuple[list, str]:
+    def get(self, column_ids: tuple[int], start_time: int | None, end_time: int | None, bucket_seconds: int | None = None, envelope: bool = False, where: str = '') -> tuple[list, str]:
         """
         SQL query to get columns of data within given timeframe
 
@@ -145,6 +169,7 @@ class Tables:
         :param end_time: end time as timestamp
         :param bucket_seconds: if > 1 and the first column is "Time", the data is averaged in time buckets of this size (downsampling)
         :param envelope: with buckets: return avg, min and max of every column (columns: Time, c1_avg, c1_min, c1_max, c2_avg, ...)
+        :param where: additional SQL condition
 
         :returns: list of columns, sql query
         """
@@ -158,7 +183,7 @@ class Tables:
                 raise ValueError(f'Column id ({column_id}) is invalid, must be in range (0 .. {len(column_names_all)})')
             column_names.append(column_names_all[column_id])
 
-        conditions = []
+        conditions = [where] if where else []
         if start_time is not None:
             conditions.append(f'Time >= {int(start_time)}')
         if end_time is not None:
@@ -182,42 +207,47 @@ class Tables:
 
 
 class PressureTable(Tables):
-    name = 'Pressure'
+    """
+    Pressures of all gauges, independent of how they are connected: one row per reading with the id of the gauge, so there is no
+    limit for the number of gauges and adding a gauge or a new kind of connection does not change the table.
+
+    The id says where the gauge is connected ("ADC 1", "RS485 3"). The names of the gauges are only labels (see <LabelsTable>, the id is
+    the column name there), so renaming a gauge does not touch the data. A reading without a pressure is stored as NULL (a gap in the History).
+    """
+
+    name = 'PressureReadings'
+    title = 'Pressure'
     structure = {
         'Time': '''BIGINT DEFAULT CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)''',
-        'PITBUL': 'FLOAT default 0',
-        'LSD': 'FLOAT default 0',
-        'ESD': 'FLOAT default 0',
-        'Prevac': 'FLOAT default 0',
+        'Gauge': 'VARCHAR',
+        'Pressure': 'FLOAT',
     }
     track_names = True
 
-    def __init__(self):
-        super().__init__()
-
-
-class PressureRS485Table(Tables):
-    """
-    Pressures of the gauges on the RS485 bus. There is one fixed column for every address of the bus, so adding gauges does
-    not change the structure of the table. The names of the gauges are only labels (see <LabelsTable>), so renaming
-    a gauge does not touch the data. A gauge without a reading is stored as NULL.
-    """
-
-    name = 'PressureRS485'
-    addresses = range(1, 17)
-    structure = {
-        'Time': '''BIGINT DEFAULT CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)''',
-        **{f'Gauge{address:02d}': 'FLOAT' for address in addresses},
+    # tables of older versions with one column per gauge {table name: {column name: id of gauge}}, see <DB.migratePressure>
+    legacy_tables = {
+        'Pressure': {'PITBUL': 'ADC 1', 'LSD': 'ADC 2', 'ESD': 'ADC 3', 'Prevac': 'ADC 4'},
+        'PressureRS485': {f'Gauge{address:02d}': f'RS485 {address}' for address in range(1, 17)},
     }
-    track_names = True
 
     def __init__(self):
         super().__init__()
 
     @staticmethod
-    def column(address: int) -> str:
-        """Returns name of the column of an address"""
-        return f'Gauge{address:02d}'
+    def gaugeADC(channel: int) -> str:
+        """Returns id of the gauge on a channel of the ADC"""
+        return f'ADC {channel + 1}'
+
+    @staticmethod
+    def gaugeRS485(address: int) -> str:
+        """Returns id of the gauge with an address on the RS485 bus"""
+        return f'RS485 {address}'
+
+    @staticmethod
+    def gaugeSortKey(gauge: str) -> tuple[str, int, str]:
+        """Returns key to sort the ids of gauges by connection and number"""
+        connection, _, number = gauge.rpartition(' ')
+        return connection, int(number) if number.isdigit() else 0, gauge
 
 
 class PSUTable(Tables):
@@ -365,6 +395,22 @@ class LabelsTable(Tables):
         super().__init__()
 
 
+class DatabaseInfoTable(Tables):
+    """
+    Information about the database itself, e.g. which migrations are done
+    """
+
+    name = 'DatabaseInfo'
+    structure = {
+        'Time': '''BIGINT DEFAULT CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)''',
+        'Name': 'VARCHAR',
+        'Value': 'VARCHAR',
+    }
+
+    def __init__(self):
+        super().__init__()
+
+
 class DB:
     """
     Database class for storing and accessing data in the database
@@ -381,6 +427,7 @@ class DB:
         duckdb = auto()
 
     default_last_seconds = 300
+    pressure_migrated_name = 'pressure_migrated'
 
     def __init__(
         self,
@@ -412,7 +459,6 @@ class DB:
         self.new_commit_time = datetime.now()
 
         self.pressure_table = PressureTable()
-        self.pressure_rs485_table = PressureRS485Table()
         self.psu_table = PSUTable()
         self.laser_table = LaserTable()
         self.power_meter_table = PowerMeterTable()
@@ -421,7 +467,6 @@ class DB:
         self.delay_stage_table = DelayStageTable()
         self.tables = [
             self.pressure_table,
-            self.pressure_rs485_table,
             self.psu_table,
             self.laser_table,
             self.power_meter_table,
@@ -433,13 +478,18 @@ class DB:
         # tables with meta information (not plottable in the History tab)
         self.events_table = EventsTable()
         self.labels_table = LabelsTable()
+        self.info_table = DatabaseInfoTable()
         self.meta_tables = [
             self.events_table,
-            self.labels_table
+            self.labels_table,
+            self.info_table
         ]
 
         # cache of the latest labels {table_name: {column_name: (label, unit)}}
         self.labels_cache: dict[str, dict[str, tuple[str, str]]] = {}
+
+        # why the old pressure data could not be moved to the new table (tried again at the next start), empty if there is no problem
+        self.migration_error = ''
 
         if not no_setup:
             self.setUp()
@@ -552,8 +602,22 @@ class DB:
 
         self.connection.commit()
 
-    def setUp(self):
-        """Sets up all tables"""
+    def setUp(self, backup_before_migration: bool = True):
+        """
+        Sets up all tables
+
+        :param backup_before_migration: makes a copy of the database file if old data has to be moved to a new table
+        """
+
+        migrate = self.needsPressureMigration()
+        self.migration_error = ''
+        if migrate and backup_before_migration:
+            try:
+                self.backupBeforeMigration()
+            except (DuckDBError, OSError) as error:
+                migrate = False
+                self.migration_error = f'No copy of the database could be made before moving the data: {error}'
+                GlobalConf.logger.error(f'DB: {self.migration_error}')
 
         for table in self.tables + self.meta_tables:
             # check if table exists and if not create it
@@ -575,6 +639,121 @@ class DB:
                 if not self.cursor.fetchone():
                     GlobalConf.logger.info(f'DB: Index for table "{table.name}" on "{table.index}" did not exist, will create it...')
                     self._execute(table.create_index())
+
+        if migrate:
+            self.migratePressure()
+
+    def existingTables(self) -> list[str]:
+        """Returns the names of the tables in the database file"""
+
+        return [row[0] for row in self._execute_return(
+            '''SELECT table_name FROM information_schema.tables WHERE table_catalog = current_database() AND table_schema = 'main';'''
+        )]
+
+    def needsPressureMigration(self) -> bool:
+        """Returns if the database has old pressure tables that were not moved to the table with all gauges yet"""
+
+        if self.db_type != DB.DBType.duckdb or self.connection is None:
+            return False
+        tables = self.existingTables()
+        if not set(PressureTable.legacy_tables) & set(tables):
+            return False
+        if self.info_table.name not in tables:
+            return True
+        return not self._execute_return(f'''SELECT 1 FROM {self.info_table.name} WHERE Name = '{self.pressure_migrated_name}';''')
+
+    def backupBeforeMigration(self):
+        """Closes the database, makes a checked copy of the file in the backup folder and opens the database again"""
+
+        folder = self.database_path.parent / DefaultParams.db_backup_folder / f'before_pressure_migration_{datetime.now():%Y-%m-%d_%H-%M-%S}'
+        target = folder / self.database_path.name
+        part = folder / f'{self.database_path.name}.part'
+        GlobalConf.logger.info(f'DB: Copying the database to "{target}" before moving the pressure data')
+
+        self.close()
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            size = self.getSize()
+            if disk_usage(folder).free < size * 2:
+                raise OSError(f'Not enough free disk space, {size * 2 / 1024 ** 3:.1f} GB are needed')
+            copy2(self.database_path, part)
+            wal_path = self.database_path.with_name(f'{self.database_path.name}.wal')
+            if wal_path.exists():
+                copy2(wal_path, part.with_name(f'{part.name}.wal'))
+            verifyDatabase(part)
+            os.replace(part, target)
+            if part.with_name(f'{part.name}.wal').exists():
+                os.replace(part.with_name(f'{part.name}.wal'), target.with_name(f'{target.name}.wal'))
+        except (DuckDBError, OSError):
+            part.unlink(missing_ok=True)
+            part.with_name(f'{part.name}.wal').unlink(missing_ok=True)
+            raise
+        finally:
+            self.connect()
+
+    def migratePressure(self):
+        """
+        Copies the readings and names of the old pressure tables (one column per gauge) to the table with all gauges. The old tables are not
+        changed. It is one transaction: either everything is copied and checked, or nothing is changed and it is tried again at the next start.
+        A pressure of 0 was stored if there was no reading, it is copied as NULL.
+        """
+
+        started = datetime.now()
+        table = self.pressure_table.name
+        labels = self.labels_table.name
+        cursor = self.connection.cursor()
+        cursor.execute('BEGIN TRANSACTION;')
+        try:
+            existing = self.existingTables()
+            for legacy_table, gauges in PressureTable.legacy_tables.items():
+                if legacy_table not in existing:
+                    continue
+
+                legacy_labels = cursor.execute(
+                    f'''SELECT Time, ColumnName, Label, Unit FROM {labels} WHERE TableName = ? ORDER BY Time, rowid;''', (legacy_table, )
+                ).fetchall()
+                named_columns = {row[1] for row in legacy_labels}
+
+                for column, gauge in gauges.items():
+                    value = f'NULLIF("{column}", 0)'
+                    # columns of gauges that never existed only have rows without a reading
+                    where = '' if column in named_columns else f' WHERE {value} IS NOT NULL'
+                    checksum = 'count(*), bit_xor(hash(Time, {}))'
+                    expected = cursor.execute(f'''SELECT {checksum.format(value)} FROM "{legacy_table}"{where};''').fetchone()
+                    before = cursor.execute(f'''SELECT {checksum.format('Pressure')} FROM {table} WHERE Gauge = ?;''', (gauge, )).fetchone()
+                    cursor.execute(f'''INSERT INTO {table} (Time, Gauge, Pressure) SELECT Time, ?, {value} FROM "{legacy_table}"{where};''', (gauge, ))
+                    after = cursor.execute(f'''SELECT {checksum.format('Pressure')} FROM {table} WHERE Gauge = ?;''', (gauge, )).fetchone()
+
+                    copied = (after[0] - before[0], (after[1] or 0) ^ (before[1] or 0))
+                    if copied != (expected[0], expected[1] or 0):
+                        raise RuntimeError(f'Check of "{legacy_table}.{column}" failed: expected {expected}, copied {copied}')
+
+                # a first name from a start with a failed migration is replaced by the old names
+                for column in named_columns & set(gauges):
+                    cursor.execute(f'''DELETE FROM {labels} WHERE TableName = ? AND ColumnName = ? AND Time = 0;''', (table, gauges[column]))
+                for time, column, label, unit in legacy_labels:
+                    if column in gauges:
+                        cursor.execute(
+                            f'''INSERT INTO {labels} (Time, TableName, ColumnName, Label, Unit) VALUES (?, ?, ?, ?, ?);''',
+                            (time, table, gauges[column], label, unit)
+                        )
+
+            cursor.execute(f'''INSERT INTO {self.info_table.name} (Name, Value) VALUES (?, ?);''', (self.pressure_migrated_name, GlobalConf.version))
+            cursor.execute('COMMIT;')
+        except Exception as error:
+            try:
+                cursor.execute('ROLLBACK;')
+            except DuckDBError:
+                pass
+            self.migration_error = f'The old pressure data could not be moved to the new table: {error}'
+            GlobalConf.logger.error(f'DB: {self.migration_error}')
+            return
+        finally:
+            cursor.close()
+            self.labels_cache.pop(table, None)
+
+        GlobalConf.logger.info(f'DB: Old pressure data moved to "{table}" in {(datetime.now() - started).total_seconds():.1f} s')
+        self.insertEvent('Database', 'pressure_migrated', f'Old pressure data moved to "{table}", the old tables are unchanged')
 
     def updateColumns(self):
         """Updates all columns of all tables. WARNING: will delete old columns that are not used"""
@@ -664,68 +843,50 @@ class DB:
             return False
         return column_names, np.array(results)
 
-    def insertPressure(
-        self,
-        pitbul: float,
-        lsd: float,
-        esd: float,
-        prevac: float
-    ):
+    def insertPressure(self, pressures: dict[str, float | None]):
         """
-        Inserts Pressure values
+        Inserts the pressure values of gauges, one row per gauge
 
-        :param pitbul: pressure for PITBUL in [mbar]
-        :param lsd: pressure for LSD in [mbar]
-        :param esd: pressure for ESD in [mbar]
-        :param prevac: pressure for prevacuum in [mbar]
+        :param pressures: dictionary of {id of gauge: pressure in [mbar]}, None is stored as NULL (no reading)
         """
 
-        self._execute(self.pressure_table.insert(pitbul, lsd, esd, prevac))
+        if not pressures:
+            return
+
+        parameters = []
+        for gauge, pressure in pressures.items():
+            parameters += [gauge, pressure if pressure is not None and isfinite(pressure) else None]
+        placeholders = ', '.join(['(?, ?)'] * len(pressures))
+        self._execute_parameterized(f'''INSERT INTO {self.pressure_table.name} (Gauge, Pressure) VALUES {placeholders};''', parameters)
 
     def getPressure(
         self,
-        columns: int | tuple[int] | list[str] | None = None,
+        gauge: str,
         start_time: int | None = None,
-        end_time: int | None = None
+        end_time: int | None = None,
+        bucket_seconds: int | None = None,
+        envelope: bool = False
     ) -> bool | tuple[list, np.ndarray]:
         """
-        Get Pressure values
+        Get pressure values of a gauge
 
-        :param columns: list of name of columns, tuple of ids of columns or None(=all columns)
+        :param gauge: id of gauge
         :param start_time: start time as timestamp
         :param end_time: end time as timestamp
+        :param bucket_seconds: average data in time buckets of this size (None or <= 1: raw data)
+        :param envelope: with buckets, also return min and max of every bucket (3 value columns: avg, min, max)
 
-        :returns: tuple of column names and column values
+        :returns: tuple of column names and column values (with the time in the first column)
         """
 
-        return self.getData(self.tables.index(self.pressure_table), columns, start_time, end_time)
-
-    def insertPressureRS485(self, pressures: dict[int, float | None]):
-        """
-        Inserts pressure values of the gauges on the RS485 bus
-
-        :param pressures: dictionary of {address: pressure in [mbar]}, missing gauges and None are stored as NULL
-        """
-
-        self._execute(self.pressure_rs485_table.insert(*[pressures.get(address) for address in self.pressure_rs485_table.addresses]))
-
-    def getPressureRS485(
-        self,
-        columns: int | tuple[int] | list[str] | None = None,
-        start_time: int | None = None,
-        end_time: int | None = None
-    ) -> bool | tuple[list, np.ndarray]:
-        """
-        Get pressure values of the gauges on the RS485 bus
-
-        :param columns: list of name of columns, tuple of ids of columns or None(=all columns)
-        :param start_time: start time as timestamp
-        :param end_time: end time as timestamp
-
-        :returns: tuple of column names and column values
-        """
-
-        return self.getData(self.tables.index(self.pressure_rs485_table), columns, start_time, end_time)
+        gauge_sql = gauge.replace("'", "''")
+        column_names = self.pressure_table.column_names()
+        column_ids = (column_names.index('Time'), column_names.index('Pressure'))
+        names, query = self.pressure_table.get(column_ids, start_time, end_time, bucket_seconds, envelope, f"Gauge = '{gauge_sql}'")
+        results = self._execute_return(query)
+        if not results:
+            return False
+        return names, np.array(results)
 
     def insertPSU(
         self,
@@ -1165,7 +1326,8 @@ class DB:
         old_labels = self.getLabels(table_name)
         changed = False
         for column_name, label in labels.items():
-            if column_name not in tables[table_name].structure:
+            # tables with names: the "column" is an id of a row (e.g. of a pressure gauge), so all are valid
+            if not tables[table_name].track_names and column_name not in tables[table_name].structure:
                 GlobalConf.logger.error(f'DB: Can not set label "{label}", column "{column_name}" does not exist in table "{table_name}"')
                 continue
 
@@ -1230,13 +1392,15 @@ def main():
     db = DB(debug=True)
 
     start_time = time()
-    pressure = db.getPressure()
+    gauges = ['ADC 1', 'ADC 2', 'ADC 4']
+    pressures = {gauge: db.getPressure(gauge) for gauge in gauges}
     print(f'getPressure(): took {time() - start_time:.2f} seconds')
 
-    if pressure is not False:
-        plt.plot(pressure[:, 0], pressure[:, 1], label='PITBUL')
-        plt.plot(pressure[:, 0], pressure[:, 2], label='LSD')
-        plt.plot(pressure[:, 0], pressure[:, 3], label='prevac')
+    if any(pressure is not False for pressure in pressures.values()):
+        for gauge, pressure in pressures.items():
+            if pressure is not False:
+                values = pressure[1].astype(float)
+                plt.plot(values[:, 0], values[:, 1], label=gauge)
         plt.legend(loc='upper right')
         plt.yscale('log')
         plt.show()
@@ -1379,7 +1543,8 @@ def setup_duckdb_naive():
     db_sqlite3 = DB(debug=True, no_setup=True, db_file='Laserlab.db', db_type=DB.DBType.sqlite3)
     db_duckdb = DB(debug=True, db_type=DB.DBType.duckdb)
 
-    for device in ['Pressure', 'PSU', 'Laser', 'PowerMeter',  'EBIS']:
+    # the pressures have a different structure now, use setup_duckdb() for them
+    for device in ['PSU', 'Laser', 'PowerMeter',  'EBIS']:
         print(f'Working on migrating "{device}"')
         print(' .reading data')
         data = db_sqlite3.__getattribute__(f'get{device}')(
@@ -1404,6 +1569,9 @@ def setup_duckdb():
     db_duckdb._execute('LOAD sqlite;')
 
     db_duckdb._execute(f'''ATTACH '{Path(__file__).parents[1] / DefaultParams.db_folder / 'Laserlab_backup.db'}' AS sqlite_db (TYPE SQLITE);''')
+
+    # copied to the old pressure table, it is moved to the table with all gauges at the next start
+    db_duckdb._execute('''CREATE TABLE IF NOT EXISTS Pressure (Time BIGINT, PITBUL FLOAT, LSD FLOAT, ESD FLOAT, Prevac FLOAT);''')
 
     for table in ['Pressure', 'PSU', 'Laser', 'PowerMeter', 'EBIS']:
         print(f'Copying table {table} ...')

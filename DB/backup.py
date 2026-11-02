@@ -7,11 +7,11 @@ from pathlib import Path
 from typing import BinaryIO, NamedTuple
 from zipfile import ZipFile, ZIP_DEFLATED, BadZipFile
 
-from duckdb import connect as connect_duckdb, Error as DuckDBError, InterruptException
+from duckdb import Error as DuckDBError, InterruptException
 
 from Config.GlobalConf import GlobalConf, DefaultParams
 
-from DB.db import DB
+from DB.db import DB, PressureTable, verifyDatabase
 
 
 class BackupError(Exception):
@@ -28,25 +28,6 @@ class Backup(NamedTuple):
     path: Path
     time: datetime
     size: int
-
-
-def verifyDatabase(path: Path) -> dict[str, int]:
-    """
-    Opens a database file read-only and reads all its data. DuckDB checks the checksum of every block that is read, so this
-    finds damaged files.
-
-    :param path: path of database file
-    :returns: number of rows of every table as dictionary of {table name: rows}
-    """
-
-    connection = connect_duckdb(str(path), read_only=True)
-    try:
-        tables = [row[0] for row in connection.execute(
-            '''SELECT table_name FROM information_schema.tables WHERE table_catalog = current_database() AND table_schema = 'main';'''
-        ).fetchall()]
-        return {table: connection.execute(f'''SELECT count(*), bit_xor(hash(COLUMNS(*))) FROM "{table}";''').fetchone()[0] for table in tables}
-    finally:
-        connection.close()
 
 
 class DatabaseBackup:
@@ -242,7 +223,7 @@ class DatabaseBackup:
                     self._copyStream(source, target)
 
             rows = verifyDatabase(prepared)
-            known_tables = {table.name for table in self.database.tables} | {'Pressure'}
+            known_tables = {table.name for table in self.database.tables} | set(PressureTable.legacy_tables)
             if not known_tables & set(rows):
                 raise BackupError(f'"{backup.name}" is not a database of this program, it has the tables: {", ".join(rows) or "none"}')
         except (DuckDBError, OSError, BadZipFile) as error:
@@ -279,7 +260,8 @@ class DatabaseBackup:
             os.replace(prepared, database_path)
             restored = True
             self.database.connect()
-            self.database.setUp()
+            # the backup still exists, so no copy is needed if old data is moved to a new table
+            self.database.setUp(backup_before_migration=False)
         except Exception as error:
             GlobalConf.logger.error(f'Backup: Restore failed, putting the old database back: {error}')
             if self.database.connection is not None:
@@ -292,7 +274,7 @@ class DatabaseBackup:
                 if saved_wal_path.exists():
                     os.replace(saved_wal_path, wal_path)
             self.database.connect()
-            self.database.setUp()
+            self.database.setUp(backup_before_migration=False)
             self._remove(prepared)
             raise BackupError(f'The backup could not be opened, the old database is used again: {error}') from error
 

@@ -1,6 +1,6 @@
 from math import ceil
 from time import monotonic
-from typing import Callable
+from typing import Callable, Iterable
 
 
 from serial import SerialException
@@ -16,7 +16,7 @@ from PyQt6.QtCore import Qt, QTimer, QSize, QEvent, QObject, pyqtSignal
 from Config.GlobalConf import GlobalConf, DefaultParams
 from Config.StylesConf import Colors
 
-from DB.db import DB, PressureTable, PressureRS485Table
+from DB.db import DB, PressureTable
 
 from Socket.CommandServer import DeviceMixedPressureWrapper
 
@@ -341,7 +341,7 @@ class PressureSource(QObject):
 class PressureLucidControl(PressureSource):
     """
     Gauges with an analog output on the channels of the LucidControl ADC. The name and the type of a gauge can be changed
-    and a channel can be unused. The database column of a channel is a stable id and must not be changed.
+    and a channel can be unused.
     """
 
     # channel: (name, type of gauge), used until the gauges are changed in the GUI
@@ -351,8 +351,6 @@ class PressureLucidControl(PressureSource):
         2: ('ESD', 'Thyracont'),
         3: ('Pre-Vacuum', 'TPG300 Pirani'),
     }
-    # database columns of the channels
-    database_columns = {0: 'PITBUL', 1: 'LSD', 2: 'ESD', 3: 'Prevac'}
     channels = tuple(default_gauges)
 
     def __init__(self):
@@ -431,9 +429,8 @@ class PressureLucidControl(PressureSource):
         """
 
         if self.connection is not None:
-            # insert by database column, so the order of the gauges does not matter
-            pressures = {self.database_columns[channel]: gauge.pressure_widget.pressure for channel, gauge in self.gauges.items()}
-            db.insertPressure(*[pressures.get(column, 0) for column in db.pressure_table.variables])
+            # a pressure of 0 means that there is no reading, it is stored as NULL, so it is a gap in the history
+            db.insertPressure({PressureTable.gaugeADC(channel): gauge.pressure_widget.pressure or None for channel, gauge in self.gauges.items()})
 
 
 class PressureRS485(PressureSource):
@@ -441,6 +438,9 @@ class PressureRS485(PressureSource):
     Gauges on the RS485 bus. They are logged by their address, so the name is only a label.
     Their pressures are only read and logged: the EBIS pressure interlock uses the gauges of the LucidControl ADC.
     """
+
+    # addresses of the rotary switch of the gauges
+    addresses = range(1, 17)
 
     def __init__(self):
         super().__init__(
@@ -560,11 +560,6 @@ class PressureRS485(PressureSource):
 
         return {gauge.name: self.readings.get(address, (None, None))[0] for address, gauge in self.gauges.items()}
 
-    def databaseLabels(self) -> dict[str, tuple[str, str]]:
-        """Returns the labels of the pressure gauges for the database as {database_column: (name, unit)}"""
-
-        return {PressureRS485Table.column(address): (gauge.name, 'mbar') for address, gauge in self.gauges.items()}
-
     def log(self, db: DB):
         """
         Called to log all important value
@@ -573,9 +568,9 @@ class PressureRS485(PressureSource):
         """
 
         # a gauge without an answer is stored as NULL, so it is a gap in the history and not a pressure of 0
-        pressures = {address: pressure for address, (pressure, _) in self.readings.items()}
+        pressures = {PressureTable.gaugeRS485(address): pressure for address, (pressure, _) in self.readings.items()}
         if self.connection is not None and any(pressure is not None for pressure in pressures.values()):
-            db.insertPressureRS485(pressures)
+            db.insertPressure(pressures)
 
 
 class PressureAddGaugeDialog(QDialog):
@@ -792,11 +787,11 @@ class PressureVBoxLayout(QVBoxLayout):
 
         gauge = PressureGaugeBox(
             '',
-            f'Gauge on channel {channel + 1} of the LucidControl ADC, logged in the database column {PressureTable.name}.{PressureLucidControl.database_columns[channel]}',
+            f'Gauge on channel {channel + 1} of the LucidControl ADC, logged in the database as gauge "{PressureTable.gaugeADC(channel)}"',
             lambda: self.renameGauge(self.lucid_control, channel),
             lambda: self.removeGauge(self.lucid_control, channel)
         )
-        gauge.key_text = f'ADC {channel + 1}'
+        gauge.key_text = PressureTable.gaugeADC(channel)
         gauge.combobox_type = ComboBox(entries=list(pressure_gauge_types), default=list(pressure_gauge_types).index(gauge_type))
         gauge.combobox_type.setToolTip('Type of the gauge, used to convert the voltage of the channel to the pressure')
         gauge.combobox_type.currentIndexChanged.connect(lambda: self.gaugeTypeChanged(channel))
@@ -822,11 +817,11 @@ class PressureVBoxLayout(QVBoxLayout):
 
         gauge = PressureGaugeBox(
             '',
-            f'Gauge with address {address} on the RS485 bus, logged in the database column {PressureRS485Table.name}.{PressureRS485Table.column(address)}',
+            f'Gauge with address {address} on the RS485 bus, logged in the database as gauge "{PressureTable.gaugeRS485(address)}"',
             lambda: self.renameGauge(self.rs485, address),
             lambda: self.removeGauge(self.rs485, address)
         )
-        gauge.key_text = f'RS485 {address}'
+        gauge.key_text = PressureTable.gaugeRS485(address)
         gauge.button_degas = IconButton()
         gauge.button_degas.setIcon(getIcon('flame.svg'))
         gauge.button_degas.clicked.connect(lambda: self.rs485.degasPressed(address))
@@ -880,7 +875,7 @@ class PressureVBoxLayout(QVBoxLayout):
         """Asks for a new gauge and adds it"""
 
         channels = [channel for channel in PressureLucidControl.channels if channel not in self.lucid_control.gauges]
-        addresses = [address for address in PressureRS485Table.addresses if address not in self.rs485.gauges]
+        addresses = [address for address in PressureRS485.addresses if address not in self.rs485.gauges]
         if not channels and not addresses:
             showMessageBox(None, QMessageBox.Icon.Information, 'All used!', 'All channels of the ADC and all addresses of the bus are already used.')
             return
@@ -1046,32 +1041,28 @@ class PressureVBoxLayout(QVBoxLayout):
         return {gauge.name: gauge.pressure_widget.pressure for gauge in self.lucid_control.gauges.values()}
 
     def databaseLabels(self) -> dict[str, tuple[str, str]]:
-        """Returns the labels of the gauges on the ADC for the database as {database_column: (name, unit)}"""
-        return {PressureLucidControl.database_columns[channel]: (gauge.name, 'mbar') for channel, gauge in self.lucid_control.gauges.items()}
+        """Returns the labels of all gauges for the database as {id of gauge: (name, unit)}"""
+        return {gauge.key_text: (gauge.name, 'mbar') for gauge in self.allGauges()}
 
-    def databaseGauges(self) -> list[tuple[str, str, str, str | None]]:
-        """Returns all possible gauges as (table name, column name, text of gauge, current name or None if it is not shown)"""
+    def databaseGauges(self, stored_gauges: Iterable[str]) -> list[tuple[str, str, str, str | None]]:
+        """
+        Returns the gauges in the panel and in the database as (table name, id of gauge, text of gauge, current name or None if it is not shown)
 
-        gauges = []
-        for channel, column in PressureLucidControl.database_columns.items():
-            gauge = self.lucid_control.gauges.get(channel)
-            gauges.append((PressureTable.name, column, f'ADC {channel + 1}', gauge.name if gauge is not None else None))
-        for address in PressureRS485Table.addresses:
-            gauge = self.rs485.gauges.get(address)
-            gauges.append((PressureRS485Table.name, PressureRS485Table.column(address), f'RS485 {address}', gauge.name if gauge is not None else None))
-        return gauges
+        :param stored_gauges: ids of the gauges in the database
+        """
+
+        names = {gauge.key_text: gauge.name for gauge in self.allGauges()}
+        return [(PressureTable.name, key, key, names.get(key)) for key in sorted({*names, *stored_gauges}, key=PressureTable.gaugeSortKey)]
 
     def setGaugeNames(self, names: dict[tuple[str, str], str]):
         """
         Sets the names of the gauges after they were changed in the database
 
-        :param names: {(table name, column name): name}
+        :param names: {(table name, id of gauge): name}
         """
 
-        gauges = [(PressureTable.name, PressureLucidControl.database_columns[channel], gauge) for channel, gauge in self.lucid_control.gauges.items()]
-        gauges += [(PressureRS485Table.name, PressureRS485Table.column(address), gauge) for address, gauge in self.rs485.gauges.items()]
-        for table, column, gauge in gauges:
-            name = names.get((table, column), gauge.name)
+        for gauge in self.allGauges():
+            name = names.get((PressureTable.name, gauge.key_text), gauge.name)
             if name != gauge.name:
                 old_name = gauge.name
                 self._setGaugeName(gauge, name)

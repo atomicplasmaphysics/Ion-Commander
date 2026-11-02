@@ -15,6 +15,7 @@ from Socket.CommandServer import CommandServer
 
 from Utility.Layouts import TabWidget, VBoxTitleLayout
 from Utility.AutoReconnect import EventLog
+from Utility.Dialogs import showMessageBox
 
 from Windows.Control import ControlWindow
 from Windows.Monitor import MonitorWindow
@@ -195,6 +196,20 @@ class MainWindow(QMainWindow):
 
         # restore popped out panels after the main window is shown
         QTimer.singleShot(0, self.restorePopouts)
+        QTimer.singleShot(0, self.showMigrationError)
+
+    def showMigrationError(self):
+        """Shows if the old pressure data could not be moved to the new table"""
+
+        if self.database.migration_error:
+            showMessageBox(
+                None,
+                QMessageBox.Icon.Warning,
+                'Old pressure data not moved!',
+                'The old pressure data is not shown in the History tab, it is unchanged in the database. '
+                'New readings are logged normally. It is tried again at the next start.',
+                self.database.migration_error
+            )
 
     def restorePopouts(self):
         """Pops out the panels that were popped out when the application was closed"""
@@ -275,7 +290,6 @@ class MainWindow(QMainWindow):
 
         pressure = self.control_window.pressure_group_vbox
         self.database.updateLabels(self.database.pressure_table.name, pressure.databaseLabels())
-        self.database.updateLabels(self.database.pressure_rs485_table.name, pressure.rs485.databaseLabels())
         self.database.updateLabels(self.database.psu_table.name, self.control_window.psu_group_vbox.databaseLabels())
         self.database.updateLabels(self.database.electrometer_table.name, {'Current': ('Electrometer Current', 'A')})
         self.database.updateLabels(self.database.delay_stage_table.name, {'Delay': ('Delay Stage Delay', 'ps')})
@@ -285,7 +299,7 @@ class MainWindow(QMainWindow):
         """Opens the dialog to assign the readings of the pressure gauges to names"""
 
         pressure = self.control_window.pressure_group_vbox
-        dialog = GaugeNamesDialog(self.database, pressure.databaseGauges())
+        dialog = GaugeNamesDialog(self.database, pressure.databaseGauges(self.database.getLabels(self.database.pressure_table.name)))
         if dialog.exec() == QDialog.DialogCode.Accepted:
             pressure.setGaugeNames(dialog.currentNames())
             self.updateDatabaseLabels()
@@ -310,6 +324,7 @@ class MainWindow(QMainWindow):
         self.database.insertEvent('Database', 'restored', f'Restored backup "{backup.name}", the previous database is now "{saved_path.name}"')
         self.updateDatabaseLabels()
         self.updateDatabaseSize()
+        self.showMigrationError()
 
     def calibrateDelayStage(self):
         """Opens the dialog to calibrate the delay stage (the panel stays usable, e.g. to switch on the motor)"""

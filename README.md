@@ -139,19 +139,25 @@ Maybe get some popcorn while figuring it out 🍿
 
 ## Database
 All values are logged once per second into a [DuckDB](https://duckdb.org/) file (`DB/Laserlab.duckdb`).
-- **Data tables** (`Pressure`, `PressureRS485`, `PSU`, `Laser`, `PowerMeter`, `EBIS`): one row per second, one column per value. The column names are
-  *stable ids* - never rename them, otherwise the old data does not match anymore. `PressureRS485` has one column per bus address
-  (`Gauge01` ... `Gauge16`, empty if there was no reading); columns without a name are hidden in the History tab.
+- **Data tables** (`PSU`, `Laser`, `PowerMeter`, `EBIS`, ...): one row per second, one column per value. The column names are
+  *stable ids* - never rename them, otherwise the old data does not match anymore.
+- **`PressureReadings`**: the pressures of all gauges in one table, shown as "Pressure" in the History tab. One row per reading with `Time`, `Gauge` and `Pressure`, so
+  there is no fixed number of gauges and a new gauge or a new kind of connection needs no change of the table. `Gauge` is a stable id that says where the gauge is
+  connected (`ADC 1`, `RS485 3`), it is not the name. A reading without a pressure is stored as NULL (a gap in the History).
 - **`Labels`**: the human readable name (and unit) of every column, with the time from which it is valid. If something is renamed in the
   GUI (e.g. a pressure gauge with its Rename button - only the name, not the database column), a new label row is
   written. The History tab always shows the current name and lists the previous names in the tooltip.
-  Pressure gauges (`Pressure`, `PressureRS485`): every name is its own entry in the History tab and only shows the readings of the time
-  when a gauge had this name (e.g. the same gauge first on "PITBUL", later on "ThoriumClock"). With `Database > Pressure gauge names...` the
+  Pressure gauges: every name is its own entry in the History tab and only shows the readings of the time when a gauge had this name (e.g. the same
+  gauge first on "PITBUL", later on "ThoriumClock", or a chamber that moved from the ADC to the RS485 bus). With `Database > Pressure gauge names...` the
   readings can be assigned to other names or get no name (empty label, e.g. tests). This only changes `Labels`, never the readings.
 - **`Events`**: things that happen once (interlock trips, lost connections, ...) with source, type, message and a value.
 
-Old data needs no migration: the data tables and their columns stay exactly the same, only the `Labels` and `Events` tables are
-added. The first label of a column is stored as valid from the beginning (time 0), so it also describes all data logged before.
+The first label of a column is stored as valid from the beginning (time 0), so it also describes all data logged before.
+
+**Old pressure tables:** `Pressure` (columns `PITBUL`, `LSD`, `ESD`, `Prevac`) and `PressureRS485` (`Gauge01` ... `Gauge16`) of older versions are copied once to `PressureReadings` at
+the first start, with their names: `PITBUL` to `Prevac` become `ADC 1` to `ADC 4`, `GaugeNN` becomes `RS485 N`. A pressure of 0 meant "no reading" and becomes NULL. Before that, a checked copy of the
+database file is stored in `DB/backup/before_pressure_migration_<date>_<time>`. The copy is one transaction that is compared with a hash of every value, if anything is wrong nothing is
+changed, a message is shown and it is tried again at the next start. `DatabaseInfo` stores that it is done. The old tables stay unchanged and are not used anymore, they can only be deleted by hand.
 
 New tables are created automatically at startup, existing tables are never changed automatically.
 Adding a new column to an existing table needs `DB.addNewColumns()` (make a copy of the database file first and close the GUI,
@@ -305,7 +311,9 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [ ] History: several fits at the same time (one per curve) and fit results as CSV
 - [ ] Electrometer: log values with zero check on as well (with a flag), so the History shows that the instrument was connected
 - [ ] History: store prediction fits as events/notes and show the predicted curve after a restart
-- [ ] Database no fixed names of Pressure gauges and no fixed length (currently 4: PITBUL, LSD, ESD, PreVac) → one Pressure DB for LucidControl & RS485 bus!
+- [x] Database no fixed names of Pressure gauges and no fixed length → one table `PressureReadings` for LucidControl & RS485 bus, old data is moved automatically
+- [ ] Database: option to delete the old tables `Pressure` and `PressureRS485` after checking the migration (about 0.6 GB are stored twice until then)
+- [ ] Pressure panel: add gauges of other devices (e.g. TPG300 directly) now that the table does not depend on the connection
 - [x] Database backups and restores: menu `Database > Backups...`, made while logging, optionally zipped, checked after copying; a restore keeps the previous database in the backup folder
 - [ ] Backups: automatic backup at a selectable interval, and delete old ones automatically (keep the last N)
 - [ ] Backups: option to store them on another disk or network drive (currently `DB/backup` on the same disk as the database)
