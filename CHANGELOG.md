@@ -2,9 +2,46 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.89 (2026-11-02)
+
+**Database backups and restore (menu Database > Backups...)**
+
+Backup (DB/backup.py, DatabaseBackup):
+- Made while the program is running and logging: DuckDB copies a consistent state into a new file (ATTACH + COPY FROM
+  DATABASE) in a background thread. A plain file copy of a database in use could be damaged, so it is not used.
+- Stored in DB/backup/ as <database>_<date>_<time>.duckdb, optionally as .duckdb.zip. Unfinished files end in ".part" and are
+  removed on failure or cancel, so every file in the list is complete.
+- Every backup is checked before it gets its final name: it is opened read-only, all data of all tables is read (DuckDB verifies
+  the checksums of all blocks) and the number of rows is compared to the database.
+- Refused if there is not enough free disk space.
+- Time for the 1.4 GB database: 9 s plain (1.26 GB), 57 s as zip (0.80 GB).
+
+Restore:
+- First part in the background, the database in use is not touched: copies/unpacks the backup next to the database as
+  ".restore" and checks it the same way (readable, checksums, contains the tables of this program).
+- Second part (quick, in the GUI thread): closes the database, MOVES the current database into the backup folder as
+  before_restore_<date>_<time>_<name>, puts the prepared file in place and opens it. Nothing is deleted: the previous
+  database is listed like any other backup and can be restored again.
+- If the restored file can not be used (e.g. wrong columns), the previous database is put back and used again.
+- No restart needed: the labels are stored again and a "restored" event is logged.
+- Backups in subfolders of DB/backup (e.g. the manual DB/backup/2.11.2026/laserlab.duckdb) are listed as well.
+
+GUI (Windows/DatabaseBackups.py): list of backups, Create backup, As zip file, Restore... (asks first), Cancel, Open folder. The dialog can
+be closed while a backup runs. Closing the program during a backup asks first, and the unfinished backup is removed.
+
+DB/db.py: DB.connect() split from __init__, so the same DB object is used after a restore.
+.gitignore: DB/backup/ is not committed.
+
+Tested on scratch copies of the backup of 2.11.2026 only (the live database was not opened): backup while another thread inserts every
+50 ms (all inserts worked), all tables of the copy identical (hash over all columns), cancel during copying and during unpacking,
+random file / foreign database / file with damaged blocks are refused, restore from zip (row logged after the backup is gone and still in the
+moved database), wrong columns put the previous database back, dialog with worker thread.
+
+README: backups documented, TODOs updated and extended.
+
 ## v0.1.88 (2026-11-02)
 
-**Pressure: 5 significant digits**
+**Pressure: 5 significant digits** (b7779c6)
 
 - PressureWidget shows 5 significant digits (1.2346 x 10^-8 mbar instead of 1.23 x 10^-8 mbar). The minimum width of the
   label in the gauge box is measured with the longer text, so the box does not change its width with the pressure.

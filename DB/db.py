@@ -403,23 +403,11 @@ class DB:
                 raise ValueError(f'Provided database type "{db_type}" is not supported!')
 
         self.database_path = Path(__file__).parents[1] / DefaultParams.db_folder / db_file
+        self.db_type = db_type
         self.connection: Connection | DuckDBPyConnection | None = None
         self.cursor: Cursor | DuckDBPyConnection | None = None
 
-        try:
-            if db_type == DB.DBType.sqlite3:
-                self.connection = connect_sqlite3(self.database_path)
-            elif db_type == DB.DBType.duckdb:
-                self.connection = connect_duckdb(self.database_path)
-            else:
-                GlobalConf.logger.error(f'Provided database type "{db_type}" is not supported!')
-                raise ValueError(f'Provided database type "{db_type}" is not supported!')
-            GlobalConf.logger.info(f'Using database system "{db_type}"')
-
-            self.cursor = self.connection.cursor()
-
-        except (OperationalError, CatalogException) as error:
-            GlobalConf.logger.error(f'DB: Can not connect to database in file "{self.database_path}" because: {error}')
+        self.connect()
 
         self.new_commit_time = datetime.now()
 
@@ -455,6 +443,27 @@ class DB:
 
         if not no_setup:
             self.setUp()
+
+    def connect(self):
+        """Opens the database file"""
+
+        try:
+            if self.db_type == DB.DBType.sqlite3:
+                self.connection = connect_sqlite3(self.database_path)
+            elif self.db_type == DB.DBType.duckdb:
+                self.connection = connect_duckdb(self.database_path)
+            else:
+                GlobalConf.logger.error(f'Provided database type "{self.db_type}" is not supported!')
+                raise ValueError(f'Provided database type "{self.db_type}" is not supported!')
+            GlobalConf.logger.info(f'Using database system "{self.db_type}"')
+
+            self.cursor = self.connection.cursor()
+
+        except (OperationalError, CatalogException) as error:
+            GlobalConf.logger.error(f'DB: Can not connect to database in file "{self.database_path}" because: {error}')
+
+        # the labels can be different in a restored database
+        self.labels_cache = {}
 
     def _execute(self, query: str, force_commit: bool = False):
         """

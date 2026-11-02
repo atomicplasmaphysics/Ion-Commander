@@ -159,6 +159,13 @@ DuckDB allows only one process to open the file).
 
 The size of the database is shown in the menu `Database`.
 
+### Backups
+`Database > Backups...` creates a backup in `DB/backup` while the program keeps logging, optionally as zip file (about a third smaller, takes several times longer).
+Every backup is read completely and compared to the database before it appears in the list (DuckDB checks the checksums of all blocks).
+`Restore...` replaces the database by the selected backup without a restart. The database in use is not deleted: it is moved to
+`DB/backup/before_restore_<date>_<time>_<name>` and listed as well, so a restore can be undone. Delete old backups by hand with `Open folder`.
+Do not copy the database file by hand while the program is running, such a copy can be damaged.
+
 ## TODOs
 - [x] Make LogNorm stuff working
 - [x] Better fitting routine and better starting parameters
@@ -299,7 +306,9 @@ The size of the database is shown in the menu `Database`.
 - [ ] Electrometer: log values with zero check on as well (with a flag), so the History shows that the instrument was connected
 - [ ] History: store prediction fits as events/notes and show the predicted curve after a restart
 - [ ] Database no fixed names of Pressure gauges and no fixed length (currently 4: PITBUL, LSD, ESD, PreVac) → one Pressure DB for LucidControl & RS485 bus!
-- [ ] Database backups and restores: copy the database in a backup folder (zipped maybe) and also allow to restore it
+- [x] Database backups and restores: menu `Database > Backups...`, made while logging, optionally zipped, checked after copying; a restore keeps the previous database in the backup folder
+- [ ] Backups: automatic backup at a selectable interval, and delete old ones automatically (keep the last N)
+- [ ] Backups: option to store them on another disk or network drive (currently `DB/backup` on the same disk as the database)
 
 ### GUI
 - [x] Add tooltips to everything (all device panels, History, Analyse, tabs, menus, settings)

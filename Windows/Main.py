@@ -1,9 +1,10 @@
 from datetime import datetime
+from pathlib import Path
 
 
 from PyQt6.QtCore import QCoreApplication, QPoint, QTimer, QSize, Qt, QUrl
 from PyQt6.QtGui import QCloseEvent, QPixmap, QDesktopServices
-from PyQt6.QtWidgets import QMainWindow, QTabWidget, QApplication, QSplashScreen, QLabel, QDialog
+from PyQt6.QtWidgets import QMainWindow, QTabWidget, QApplication, QSplashScreen, QLabel, QDialog, QMessageBox
 
 
 from Config.GlobalConf import GlobalConf, DefaultParams
@@ -26,6 +27,7 @@ from Windows.Analyse import AnalyseWindow
 from Windows.Simulation import SimulationWindow
 from Windows.Settings import SettingsDialog
 from Windows.GaugeNames import GaugeNamesDialog
+from Windows.DatabaseBackups import DatabaseBackupsDialog
 from Windows.DelayStageCalibration import DelayStageCalibrationDialog
 
 
@@ -135,6 +137,10 @@ class MainWindow(QMainWindow):
         self.action_gauge_names = self.menu_database.addAction('Pressure gauge names...')
         self.action_gauge_names.setToolTip('Assign the readings of the pressure gauges to names (e.g. chambers) and delete names of tests')
         self.action_gauge_names.triggered.connect(self.editGaugeNames)
+        self.database_backups: DatabaseBackupsDialog | None = None
+        self.action_database_backups = self.menu_database.addAction('Backups...')
+        self.action_database_backups.setToolTip('Create a backup of the database while the logging continues, or restore a backup')
+        self.action_database_backups.triggered.connect(self.showDatabaseBackups)
         self.menu_database.aboutToShow.connect(self.updateDatabaseSize)
         self.updateDatabaseSize()
 
@@ -284,6 +290,27 @@ class MainWindow(QMainWindow):
             pressure.setGaugeNames(dialog.currentNames())
             self.updateDatabaseLabels()
 
+    def showDatabaseBackups(self):
+        """Opens the dialog for the backups of the database (a running backup stays in the dialog when it is closed)"""
+
+        if self.database_backups is None:
+            self.database_backups = DatabaseBackupsDialog(self.database, self.databaseRestored)
+        self.database_backups.updateTable()
+        self.database_backups.show()
+        self.database_backups.raise_()
+
+    def databaseRestored(self, backup: Path, saved_path: Path):
+        """
+        The database was replaced by a backup
+
+        :param backup: path of the backup
+        :param saved_path: path of the database that was used until now
+        """
+
+        self.database.insertEvent('Database', 'restored', f'Restored backup "{backup.name}", the previous database is now "{saved_path.name}"')
+        self.updateDatabaseLabels()
+        self.updateDatabaseSize()
+
     def calibrateDelayStage(self):
         """Opens the dialog to calibrate the delay stage (the panel stays usable, e.g. to switch on the motor)"""
 
@@ -363,6 +390,13 @@ class MainWindow(QMainWindow):
         :param event: close event
         """
 
+        if self.database_backups is not None and self.database_backups.isBusy():
+            answer = QMessageBox.question(self, 'Backup is running', 'A database backup is running. Stop it and close the program?')
+            if answer != QMessageBox.StandardButton.Yes:
+                event.ignore()
+                return
+            self.database_backups.cancelAndWait()
+
         # show splash screen while shutting down
         screen = QApplication.primaryScreen().availableVirtualGeometry()
         splash_size = QSize(int(min(766, screen.width() * 0.5)), int(min(383, screen.height() * 0.5)))
@@ -385,6 +419,9 @@ class MainWindow(QMainWindow):
             dimensions = (GlobalConf.window_maximized_value, GlobalConf.window_maximized_value)
 
         GlobalConf.updateWindowSizeCenter(*dimensions, *center)
+
+        if self.database_backups is not None:
+            self.database_backups.close()
 
         self.database.close()
         self.server.stopServer()

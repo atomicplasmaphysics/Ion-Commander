@@ -7,10 +7,12 @@
 
 Log/logs/*
 
+# databases
 DB/*.db
 DB/*.db-journal
 DB/*.duckdb
 DB/*.duckdb.wal
+DB/backup/
 
 Tips/entries/*
 Tips/images/*

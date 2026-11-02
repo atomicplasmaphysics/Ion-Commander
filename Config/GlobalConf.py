@@ -93,6 +93,7 @@ class DefaultParams:
 
     # database parameters
     db_folder = 'DB'
+    db_backup_folder = 'backup'
     db_file_sqlite3 = 'Laserlab.db'
     db_file_duckdb = 'Laserlab.duckdb'
 
@@ -304,7 +305,7 @@ class GlobalConf:
     title = 'Ion Commander'
 
     # version (single source of truth - update only here)
-    version = '0.1.88'
+    version = '0.1.89'
 
     # logger
     logger = logging.getLogger(title)
