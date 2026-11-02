@@ -884,7 +884,7 @@ PRINT starting the laser scan
 # commands will be set one after another
 # '%' can be used as placeholder and following arguments will be placed inside
 # basic math with '%' is calculated, e.g. -%, %+5, %*10, (%-1)/2, abs(%), max(%,0) (no spaces in the command)
-LASER:rfSet(%) 23, 24
+LASER:rlSet(%) 23, 24
 
 # %1, %2, ... are the values of the enclosing loop lines (%1: line without tab, %2: line with one tab, ...)
 # VAR <name> <values> loops the indented block over the values ($name in the commands, no step of its own),
@@ -899,9 +899,9 @@ PSU:voltageSet(0,%) 0:$umax:50
 
 # the total code will actually perform following commands:
 # (0: wait)
-# 1: LASER:rfSet(23) AND LASER:rrSet(10)
+# 1: LASER:rlSet(23) AND LASER:rrSet(10)
 # 2: LASER:rrSet(1)
-# 3: LASER:rfSet(24) AND LASER:rrSet(10)
+# 3: LASER:rlSet(24) AND LASER:rrSet(10)
 # 4: LASER:rrSet(1)
     """
 

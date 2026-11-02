@@ -10,7 +10,8 @@ from PyQt6.QtWidgets import (
     QSplitter, QWidget, QBoxLayout, QVBoxLayout, QPushButton, QLabel, QInputDialog, QMessageBox, QToolBar, QProgressBar,
     QHBoxLayout, QSizePolicy
 )
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import Qt, QTimer, QUrl
+from PyQt6.QtGui import QDesktopServices
 
 
 from Config.GlobalConf import GlobalConf, DefaultParams
@@ -176,6 +177,11 @@ class ScriptsWindow(TabWidget):
         )
         self.output_folder.setPath(GlobalConf.settings.value(self.output_folder_name, defaultValue=str(Path(self.path_scripts) / 'results'), type=str))
         self.output_hbox.addWidget(self.output_folder)
+        self.output_open_button = IconButton()
+        self.output_open_button.setIcon(getIcon('open_external.svg'))
+        self.output_open_button.setToolTip('Open output: opens the output folder with the results and logs of the scripts in the file explorer')
+        self.output_open_button.clicked.connect(self.openOutputFolder)
+        self.output_hbox.addWidget(self.output_open_button)
 
         # Script output
         self.script_output = FileEditor(self, line_numbering=False, highlighting=False)
@@ -219,6 +225,18 @@ class ScriptsWindow(TabWidget):
             return None
         GlobalConf.settings.setValue(self.output_folder_name, folder)
         return folder
+
+    def openOutputFolder(self):
+        """Opens the output folder in the file explorer (it does not exist before the first run)"""
+
+        folder = Path(self.output_folder.path or Path(self.path_scripts) / 'results').resolve()
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            GlobalConf.logger.warning(f'Output folder "{folder}" could not be created because of: {error}')
+            self.writeStatusBar(f'Output folder "{folder}" could not be created')
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def addNewScript(self):
         """Add new script"""

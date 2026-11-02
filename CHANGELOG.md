@@ -2,9 +2,31 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.93 (2026-11-02)
+
+**Scripts: new example with all features, button to open the output folder**
+
+Scripts/example.lsd rewritten, it shows all features of the script language in numbered sections:
+PRINT, WAIT (one step, seconds, values, variables, math), commands, several commands in one step, value lists, ranges (also downwards), math in the arguments,
+nested loops with %1 and %2, ranges that depend on the outer loop, VAR as variable and as loop, results files.
+- All active lines only read values (61 steps, about 1 min), so it can simply be run. A device that is not connected only answers with an error.
+- The last section has scans that change something, commented out: PSU ramp with electrometer, 2D scan, EBIS with power meter, laser RF level and
+  repetition rate, delay scan with one list mode file per delay. No shutter, laser start or output on commands. It says that the EBIS potential differences are not checked for scripts.
+
+Scripts tab (Windows/Scripts.py): icon button next to the output folder, with tooltip. It opens the output folder in the file explorer and creates it
+if it does not exist yet (before the first run). It also works while a script runs.
+
+Socket/ScriptServer.py: the sample in main() still used the nonexistent LASER:rfSet, now rlSet.
+
+Tested in a scratch folder: the example parses, all functions exist in the device catalog, only an explicit list of reading functions is sent, and every step was compared with the comments of the example.
+A complete run against a fake server on its own port sent exactly the expected commands and wrote CSV and log (the CommandServer of the running GUI was not used, no device was used). With
+the "#" removed, all scans parse and all functions exist (only COBOLD is reported, it is disabled). Button: default folder, other folder, folder that can not be created, enabled during a run.
+
+README: example and button documented, DELAY added to the devices, TODOs updated and extended.
+
 ## v0.1.92 (2026-11-02)
 
-**Pressure: small buttons to move the gauges up and down in the panel**
+**Pressure: small buttons to move the gauges up and down in the panel** (8d33a7e)
 
 Windows/Pressure.py:
 - Every gauge has two small stacked arrow buttons at the right end of its row of buttons. They are half as high as the other buttons, so the group box

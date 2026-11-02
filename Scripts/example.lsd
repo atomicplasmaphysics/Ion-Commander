@@ -1,22 +1,151 @@
-TIME 10
-# first line always has to specify the interval of the commands
-# lines with a '#' are treated as comment and are ignored
-# in-line comments do not work
-# empty lines will also be ignored
+TIME 1
+# =====================================================================================================================
+# Example of all features of the script language. You can simply press Run:
+# all active lines only READ values, nothing is changed on the devices (see section 10 for scans that change something).
+# A device that is not connected only answers with an error, the script continues.
+#
+# Rules:
+# - The first line must be "TIME <seconds>": the time of one step (also decimals, e.g. TIME 0.5).
+# - Lines starting with "#" are comments and empty lines are ignored. Comments behind a command do NOT work.
+# - No spaces inside a command: the first space separates the command from its values.
+#
+# In the editor: Ctrl+Space lists devices and functions (e.g. "voltS" finds voltageSet), hovering over a function shows
+# its documentation, typos are underlined in red. Below the editor: number of steps and planned duration of the script.
+# =====================================================================================================================
 
-# sleep statement does nothing for a 'cycle'
+
+# --- 1. PRINT: text in the output and in the results, takes no time ---------------------------------------------------
+PRINT Example script started
+
+
+# --- 2. WAIT: a step without a command --------------------------------------------------------------------------------
+# one step (the time of TIME)
 WAIT
+# this step takes 2 s instead of the time of TIME
+WAIT 2
 
-# commands will be set one after another
-# '%' can be used as placeholder and following arguments will be placed inside
-LASER:rlSet(%) 23, 24
 
-# Tabs '	' are treated as loops
-	LASER:rrSet(%) 10, 1
+# --- 3. Commands: DEVICE:function(arguments) --------------------------------------------------------------------------
+# Devices: PSU, EBIS, LASER, DELAY, PRESSURE, POWER, ELECTROMETER, CAMERA
+PRESSURE:getPressure(0)
+PSU:measureVoltage(0)
+ELECTROMETER:getLastData()
+POWER:measurePower()
+DELAY:getTime()
+CAMERA:getExposure()
+# ";" = several commands in ONE step
+LASER:rlGet();LASER:rrGet();LASER:chtGet()
 
-# the total code will actually perform following commands:
-# (0: wait)
-# 1: LASER:rlSet(23) AND LASER:rrSet(10)
-# 2: LASER:rrSet(1)
-# 3: LASER:rlSet(24) AND LASER:rrSet(10)
-# 4: LASER:rrSet(1)
+
+# --- 4. Values: "%" is replaced by every value, one step per value ----------------------------------------------------
+# a list: channels 0, 1, 3
+PRESSURE:getPressure(%) 0, 1, 3
+# a range start:stop:step (stop is included): channels 0, 1, 2, 3
+PRESSURE:getPressure(%) 0:3:1
+# downwards: channels 3, 2, 1, 0
+PRESSURE:getPressure(%) 3:0:-1
+
+
+# --- 5. Math in the arguments: + - * / // ** ( ) abs() round() min() max() --------------------------------------------
+# channels 0, 1
+PRESSURE:getPressure(%-1) 1, 2
+# channels 0, 2
+PRESSURE:getPressure(%*2) 0, 1
+# channels 1, 2
+PRESSURE:getPressure((%+2)//2) 0, 2
+# channels 0, 3
+PRESSURE:getPressure(max(%,0)) -1, 3
+# channels 2, 1
+PRESSURE:getPressure(abs(%)) -2, 1
+
+
+# --- 6. Loops: a block with one more tab is executed for every value of the line directly above -----------------------
+# The first step of the block is executed together with that line, the following steps come after it. So this gives:
+#   measureVoltage(0) and WAIT 2 in one step, measureCurrent(0), measureVoltage(1) and WAIT 2 in one step, measureCurrent(1)
+PSU:measureVoltage(%) 0, 1
+	WAIT 2
+	PSU:measureCurrent(%1)
+
+# %1, %2, ... = value of the loop line with 0, 1, ... tabs. "%" is always the value of its own line.
+# Here 2 x 2 = 4 steps with the pressure channels 0, 1, 1, 2 (PRINT replaces the placeholders, but does not calculate):
+PSU:measureVoltage(%) 0, 1
+	PRESSURE:getPressure(%1+%) 0, 1
+		PRINT voltage channel %1, pressure offset %2
+
+# A range can also depend on the loop above: channel 0 for outer = 0, then channels 0, 1 for outer = 1
+PRINT Range from the outer loop
+VAR outer 0, 1
+	PSU:readVoltage(%) 0:$outer:1
+
+
+# --- 7. VAR: variables and loops without a step of their own ----------------------------------------------------------
+# VAR without a block: variable for the following lines. Math with other variables and in ranges works as well.
+VAR channel 1
+PSU:measureVoltage($channel)
+VAR last $channel+2
+PRESSURE:getPressure(%) 0:$last:1
+
+# VAR with a block: loop over the values. A variable that is set in a block is only valid in this block.
+VAR gauge 0, 1
+	PRINT gauge $gauge
+	PRESSURE:getPressure($gauge);PSU:measureCurrent($gauge)
+
+
+# --- 8. WAIT with values and variables --------------------------------------------------------------------------------
+# wait times as values: 1 s, then 2 s
+WAIT % 1, 2
+# from a variable and with math: 1 s, then 2 s
+VAR pause 1
+WAIT $pause
+WAIT $pause*2
+# from a loop: 1 s for the first value, 2 s for the second value
+VAR factor 1, 2
+	PSU:measureVoltage(0)
+	WAIT $factor*$pause
+
+
+# --- 9. Results -------------------------------------------------------------------------------------------------------
+# Every run writes into the output folder below the editor (the button next to it opens the folder):
+#   <script>_<date>_<time>.csv: every command with time_s, step, command, state, answer, value
+#                               (state 0 = no error, value = first number of the answer, PRINT texts are rows as well)
+#   <script>_<date>_<time>.log: the output that is shown below the editor
+PRINT Example script finished
+
+
+# --- 10. Scans that CHANGE something: remove the "#" at the beginning of the lines of a scan to use it ----------------
+# Check the polarity and the output state of the channels first!
+# The EBIS potential differences of the preferences are NOT checked for scripts, the limits of the panels neither.
+# Strings in arguments are only replaced, not calculated, e.g. 'run_%.lmf'.
+
+# Ramp of 2 PSU channels with the same value, the voltages and the electrometer are read after waiting one step:
+#PSU:voltageSet(2,%);PSU:voltageSet(3,%) 0:100:10
+#	WAIT
+#	PSU:measureVoltage(2);PSU:measureVoltage(3);ELECTROMETER:readAverage(10)
+#PSU:voltageSet(2,0);PSU:voltageSet(3,0)
+
+# 2D scan: channel 1 around the half of channel 0
+#VAR umax 100
+#PSU:voltageSet(0,%) 0:$umax:10
+#	PSU:voltageSet(1,%1/2+%) -2:2:1
+#		WAIT 2
+#		ELECTROMETER:readAverage(10)
+#PSU:voltageSet(0,0);PSU:voltageSet(1,0)
+
+# EBIS drift tube with the power meter
+#EBIS:voltageSet(1,%) 0:50:5
+#	WAIT 5
+#	POWER:measurePower()
+#EBIS:voltageSet(1,0)
+
+# Laser: RF level and repetition rate
+#LASER:rlSet(%) 23, 24
+#	LASER:rrSet(%) 10, 1
+#		WAIT % 2
+#		POWER:measurePower()
+
+# Delay scan in ps with a stored list mode file for every delay (COBOLD only works if the Measure tab is enabled)
+#DELAY:moveToTime(%) 0:10:0.5
+#	WAIT 5
+#	COBOLD:startMeasurement('D:/data/delay_%1.lmf')
+#	WAIT 60
+#	COBOLD:stopMeasurement()

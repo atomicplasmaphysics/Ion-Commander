@@ -39,8 +39,9 @@ For further information read the description of the `compile\pyinstaller.py` fil
 
 ## Scripts
 Scripts (tab `Scripts`, files `Scripts/*.lsd`) send commands to the devices via the CommandServer (`DEVICE:function(arguments)`,
-the functions are the ones of the classes in `Connection/`). Devices: `PSU`, `EBIS`, `LASER`, `PRESSURE`, `POWER`, `ELECTROMETER`,
+the functions are the ones of the classes in `Connection/`). Devices: `PSU`, `EBIS`, `LASER`, `DELAY`, `PRESSURE`, `POWER`, `ELECTROMETER`,
 `CAMERA` (`COBOLD` is not available while the Measure tab is disabled).
+**`Scripts/example.lsd` shows all features.** It only reads values, so it can simply be run; its last section has scans that change something (commented out).
 ```
 TIME 3                                         # first line: interval between the steps in seconds
 PRINT Wien filter scan                         # writes the text into the output and the results (takes no time)
@@ -84,7 +85,7 @@ functions (typos) and the faulty line of the syntax check are underlined in red.
 Every command and its answer is written to `<output folder>/<script>_<date>_<time>.csv`
 (columns `time_s, step, command, state, answer, value`; `value` is the first number of the answer, e.g. the current;
 `PRINT` texts are rows with the command `PRINT`), the output of the run to `<script>_<date>_<time>.log`.
-The output folder is selected in the Scripts tab (default `Scripts/results`, remembered).
+The output folder is selected in the Scripts tab (default `Scripts/results`, remembered), the button next to it opens the folder in the file explorer.
 Example: `Scripts/PSU ramp electrometer.lsd` (symmetric ramp of two PSU channels, electrometer read after every step).
 
 ## Measurements with CoboldPC
@@ -256,6 +257,10 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [ ] Pressure: also use the order of the panel in the gauge list of the EBIS interlock
 
 ### Scripts / CommandServer
+- [x] Example script with all features (`Scripts/example.lsd`), only reads values
+- [x] Scripts tab: button to open the output folder
+- [ ] Scripts tab: button to open the `.csv` or `.log` of the last run directly
+- [ ] Scripts: warn before a run if the script changes something on a device (the catalog could mark functions as read-only), and a read-only test mode
 - [ ] Add message framing to the socket protocol (e.g. newline-terminated), so multiple commands sent quickly are not merged into one `recv`
 - [ ] Add a timeout for answers in the ScriptServer, so a non-answering device does not block the script forever
 - [x] Ranges for scans in scripts (`start:stop:step`) and results of every command saved as CSV
