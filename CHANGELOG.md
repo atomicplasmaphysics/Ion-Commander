@@ -2,9 +2,40 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.95 (2026-11-03)
+
+**Scripts: check of the arguments and dry run**
+
+Argument check (Utility/ScriptEditor.py):
+- The arguments of every call are compared with the signature of the function (without self), like Python would do it
+  when the CommandServer calls the function: missing arguments (PSU:voltageSet(5) misses the voltage), too many
+  arguments, unknown keyword arguments, missing brackets (PSU:measureVoltage). Placeholders and variables (%, %1, $u)
+  and math count as one value. Calls that can not be parsed are left to the parser/CommandServer as before.
+- Before, such a command was sent and failed in the worker thread of the device; the script did not see the error.
+- The call is underlined in red in the editor, hovering shows the reason and the documentation of the function, the
+  info label next to Run shows the first problem (all in its tooltip).
+- New: CommandPart, splitCommand() (";" inside brackets or strings is kept, like the parser), commandParts(),
+  argumentError(), ScriptCatalog.checkCall() for a command as it is sent; ScriptFunction has the signature object.
+
+Dry run (Windows/Scripts.py, Socket/ScriptServer.py):
+- New button "Dry run" (icon list-checks, tooltip) next to Run: lists every step with its number, planned start time
+  (h:mm:ss.s) and the commands exactly as they would be sent, nothing is sent. Every command is checked with
+  checkCall(), problems are marked with "^" and counted; at the end the planned end and the number of problems.
+- Only the first 10000 steps are listed and checked (a script can have up to a million steps).
+- If the script has a syntax error, the error is shown instead. Disabled while a script runs.
+- dryRun() and formatClock() in Socket/ScriptServer.py (no GUI needed).
+
+Tested in scratch folders (nothing sent, no device): 17 cases of the check (missing/too many/unknown keyword/brackets,
+placeholders, variables, math, several commands, strings with ";" and ":"), the example has no problems (also the
+commented scans except the disabled COBOLD), dry run of the example (61 steps, 1:02) and of a faulty script
+(3 problems), 20000 steps with the limit, underline position, tooltip, button states, screenshot. Example run test
+and GUI startup test: ALL OK.
+
+README: argument check and dry run documented, TODOs updated and extended.
+
 ## v0.1.94 (2026-11-03)
 
-**Camera: no more "GenTL producer does not implement ..." messages at startup**
+**Camera: no more "GenTL producer does not implement ..." messages at startup** (ef3cd55)
 
 Every time harvesters opens the Spinnaker GenTL producer (listing the cameras at startup, connecting), the genicam module
 wrote 5 red lines to the console: "GenTL producer does not implement DSAnnounceCompositeBuffer / DSGetNumFlows /

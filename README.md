@@ -80,7 +80,11 @@ The script editor highlights comments (grey), statements, devices, functions, nu
 While typing, statements and devices are completed at the beginning of a line, and after `DEVICE:` the functions of the device
 (`Ctrl+Space` opens the list, `Enter`/`Tab` inserts, `voltS` also finds `voltageSet`); the documentation of the selected
 function is shown next to the list, its signature while typing the arguments, and when hovering over a function. Unknown devices or
-functions (typos) and the faulty line of the syntax check are underlined in red.
+functions (typos), calls whose arguments do not fit the function (e.g. `PSU:voltageSet(5)` misses the voltage, `PSU:measureVoltage`
+misses the brackets) and the faulty line of the syntax check are underlined in red; hovering shows the reason.
+
+**Dry run** (button next to Run): lists every step with its number, planned start time and the commands exactly as they would be
+sent, without sending anything. Commands with an unknown function or wrong arguments are marked with `^` (the first 10000 steps).
 
 Every command and its answer is written to `<output folder>/<script>_<date>_<time>.csv`
 (columns `time_s, step, command, state, answer, value`; `value` is the first number of the answer, e.g. the current;
@@ -277,9 +281,11 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Script editor: syntax highlighting (comments grey, statements, devices, functions, numbers, strings, placeholders) for the light and the dark theme
 - [x] Script editor: autocomplete of statements, devices and their functions (from the connection classes), documentation next to the list, signature while typing the arguments, tooltip when hovering
 - [x] Script check: unknown devices/functions are underlined and listed in the info label (found `LASER:rfSet` in `example.lsd`/README, correct is `LASER:rlSet`)
-- [ ] Script check: compare the number of arguments with the signature of the function (e.g. `PSU:voltageSet(5)` misses the voltage)
+- [x] Script check: compare the number of arguments with the signature of the function (e.g. `PSU:voltageSet(5)` misses the voltage, also unknown keywords and missing brackets)
+- [ ] Script check: also check the types/ranges of constant arguments (e.g. channel numbers of the PSU, voltage limits of the panels)
 - [ ] Script editor: show the channel names of PSU/EBIS while typing the channel argument, search/replace (Ctrl+F) and comment/uncomment lines (Ctrl+/)
-- [ ] Dry-run of a script that lists all steps without sending them
+- [x] Dry-run of a script that lists all steps without sending them (button "Dry run", with planned start times and the check of every command)
+- [ ] Dry run: save the list as file and simulate the answers (e.g. with the virtual devices) to test the CSV of a script
 - [x] Progress bar with the time until the next step and the remaining time
 - [ ] Script steps that take longer than the interval: warn and show the real remaining time (the plan assumes commands take no time)
 - [x] Allow multiple commands at each timestep (`A;B`)

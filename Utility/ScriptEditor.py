@@ -1,3 +1,4 @@
+import ast
 import inspect
 import re
 from functools import lru_cache
@@ -19,6 +20,7 @@ class ScriptFunction(NamedTuple):
     parameters: list[str]  # parameter names (without self)
     signature: str  # full signature with annotations and defaults (without self)
     doc: str  # docstring
+    call_signature: inspect.Signature | None = None  # signature without self (check of the arguments), None if unknown
 
 
 # statements of the script language (see Socket/ScriptServer.py): name -> description
@@ -33,9 +35,90 @@ SCRIPT_KEYWORDS = {
 PLACEHOLDER_PATTERN = re.compile(r'%\d*|\$[A-Za-z_]\w*')
 NUMBER_PATTERN = re.compile(r'(?<![\w$%.])[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?')
 STRING_PATTERN = re.compile(r'\'[^\']*\'?|"[^"]*"?')
-# "DEVICE:function" at the start of a command (after tabs or ";")
-COMMAND_PATTERN = re.compile(r'(?:^|;)\s*([A-Za-z_]\w*)(?::([A-Za-z_]\w*))?')
+# "DEVICE:function" at the start of a single command
+COMMAND_PATTERN = re.compile(r'\s*([A-Za-z_]\w*)(?::([A-Za-z_]\w*))?')
 INDENT_PATTERN = re.compile(r'^\t*')
+
+
+class CommandPart(NamedTuple):
+    """One command "DEVICE:function(arguments)" of a line (several are separated by ";")"""
+    device: str
+    device_start: int  # position in the command text
+    function: str  # '' if only the device is given
+    function_start: int  # position in the command text (-1 without function)
+    call: str  # "function(arguments)" ('' if only the device is given)
+
+
+def splitCommand(command: str) -> list[tuple[int, str]]:
+    """
+    Single commands of "A(1);B(2)" with their start position (";" inside brackets or quotes is kept, like the parser)
+
+    :param command: command text (the first part of a line, without the values)
+    """
+
+    parts = []
+    start = 0
+    depth = 0
+    quote = ''
+    for position, char in enumerate(command):
+        if quote:
+            if char == quote:
+                quote = ''
+        elif char in '\'"':
+            quote = char
+        elif char in '([{':
+            depth += 1
+        elif char in ')]}':
+            depth -= 1
+        elif char == ';' and depth == 0:
+            parts.append((start, command[start:position]))
+            start = position + 1
+    parts.append((start, command[start:]))
+    return [(start, text) for start, text in parts if text.strip()]
+
+
+def commandParts(command: str) -> list[CommandPart]:
+    """Devices, functions and calls of a command text, e.g. PSU:voltageSet(0,%);PSU:measureVoltage(0)"""
+
+    parts = []
+    for start, text in splitCommand(command):
+        match = COMMAND_PATTERN.match(text)
+        if match is None:
+            continue
+        function = match.group(2) or ''
+        parts.append(CommandPart(
+            match.group(1),
+            start + match.start(1),
+            function,
+            start + match.start(2) if function else -1,
+            text[match.start(2):].strip() if function else ''
+        ))
+    return parts
+
+
+def argumentError(signature: inspect.Signature, call: str) -> str:
+    """
+    Error message if the arguments of a call do not fit the parameters of the function ('' if they fit or if the call
+    can not be checked). Placeholders and variables count as one value, e.g. "voltageSet(%)" has one argument.
+
+    :param signature: signature of the function without self
+    :param call: "function(arguments)"
+    """
+
+    try:
+        node = ast.parse(PLACEHOLDER_PATTERN.sub('0', call).strip(), mode='eval').body
+    except (SyntaxError, ValueError):
+        # the syntax is checked by the parser or the CommandServer
+        return ''
+    if isinstance(node, ast.Name):
+        return 'the brackets are missing, e.g. "function()"'
+    if not isinstance(node, ast.Call) or any(isinstance(argument, ast.Starred) for argument in node.args) or any(keyword.arg is None for keyword in node.keywords):
+        return ''
+    try:
+        signature.bind(*node.args, **{keyword.arg: keyword.value for keyword in node.keywords})
+    except TypeError as error:
+        return str(error)
+    return ''
 
 
 @lru_cache(maxsize=None)
@@ -51,11 +134,14 @@ def deviceFunctions(connection_class: type) -> dict[str, ScriptFunction]:
         if name.startswith('_'):
             continue
         try:
-            parameters = list(inspect.signature(function).parameters.values())[1:]
+            full_signature = inspect.signature(function)
+            parameters = list(full_signature.parameters.values())[1:]
+            call_signature = full_signature.replace(parameters=parameters)
         except (TypeError, ValueError):
             parameters = []
+            call_signature = None
         signature = f'({", ".join(str(parameter) for parameter in parameters)})'
-        functions[name] = ScriptFunction(name, [parameter.name for parameter in parameters], signature, inspect.getdoc(function) or '')
+        functions[name] = ScriptFunction(name, [parameter.name for parameter in parameters], signature, inspect.getdoc(function) or '', call_signature)
     return functions
 
 
@@ -83,20 +169,39 @@ class ScriptCatalog:
         """Function of a device or None"""
         return self.functions(device).get(name)
 
-    def checkCommand(self, device: str, function: str | None) -> str:
-        """Error message for an unknown device or function, '' if it is known (or no devices are known)"""
+    def checkCommand(self, device: str, function: str | None, call: str = '') -> str:
+        """
+        Error message for an unknown device or function or wrong arguments, '' if it is fine (or no devices are known)
+
+        :param device: e.g. "PSU"
+        :param function: e.g. "voltageSet" ('' or None: only the device)
+        :param call: "function(arguments)" to check the number and names of the arguments ('' : not checked)
+        """
 
         if self.isEmpty():
             return ''
         if device not in self.devices:
             return f'unknown device "{device}" (devices: {", ".join(self.devices)})'
-        if function and function not in self.functions(device):
+        if not function:
+            return ''
+        known = self.function(device, function)
+        if known is None:
             return f'unknown function "{device}:{function}"'
+        if call and known.call_signature is not None:
+            error = argumentError(known.call_signature, call)
+            if error:
+                return f'wrong arguments for "{device}:{function}{known.signature}": {error}'
         return ''
+
+    def checkCall(self, command: str) -> str:
+        """Error message for a command as it is sent, e.g. "PSU:voltageSet(0,10)" ('' if it is fine)"""
+
+        messages = [self.checkCommand(part.device, part.function, part.call) for part in commandParts(command)]
+        return '; '.join(message for message in messages if message)
 
     def checkScript(self, script: str) -> list[tuple[int, str]]:
         """
-        Unknown devices/functions of a script (the parser does not know the devices)
+        Unknown devices/functions and wrong arguments in a script (the parser does not know the devices)
 
         :param script: text of the script
         :returns: [(line number, message), ...]
@@ -108,9 +213,8 @@ class ScriptCatalog:
             if line_nbr == 1 or not text or text.startswith('#') or text.split(' ')[0].upper() in SCRIPT_KEYWORDS:
                 continue
             # the command is the first part of the line (values follow after a space)
-            command = text.split(' ')[0]
-            for match in COMMAND_PATTERN.finditer(command):
-                message = self.checkCommand(match.group(1), match.group(2))
+            for part in commandParts(text.split(' ')[0]):
+                message = self.checkCommand(part.device, part.function, part.call)
                 if message:
                     problems.append((line_nbr, message))
         return problems
@@ -210,19 +314,20 @@ class ScriptHighlighter(QSyntaxHighlighter):
                 if match:
                     self.setFormat(rest_start + match.start(1), len(match.group(1)), self.formats['placeholder'])
         elif body:
-            command_end = indent + len(word)
             self.highlightValues(text, indent)
-            for match in COMMAND_PATTERN.finditer(text[indent:command_end]):
-                device, function = match.group(1), match.group(2)
-                device_start = indent + match.start(1)
-                self.setFormat(device_start, len(device), self.formats['device'])
-                if function:
-                    self.setFormat(indent + match.start(2), len(function), self.formats['function'])
-                message = self.catalog.checkCommand(device, function)
+            for part in commandParts(word):
+                device_start = indent + part.device_start
+                self.setFormat(device_start, len(part.device), self.formats['device'])
+                if part.function:
+                    self.setFormat(indent + part.function_start, len(part.function), self.formats['function'])
+                message = self.catalog.checkCommand(part.device, part.function, part.call)
                 if message.startswith('unknown device'):
-                    self.underline(device_start, len(device))
+                    self.underline(device_start, len(part.device))
+                elif message.startswith('unknown function'):
+                    self.underline(indent + part.function_start, len(part.function))
                 elif message:
-                    self.underline(indent + match.start(2), len(function))
+                    # wrong arguments: the whole call
+                    self.underline(indent + part.function_start, len(part.call))
 
         if line_nbr == self.error_line and text.strip():
             self.underline(indent, len(text) - indent)
@@ -519,13 +624,12 @@ class ScriptEditor(FileEditor):
             if word.upper() in SCRIPT_KEYWORDS and indent <= column <= indent + len(word):
                 parts.append(self.documentation(word))
             elif word.upper() not in SCRIPT_KEYWORDS:
-                for match in COMMAND_PATTERN.finditer(word):
-                    device, function = match.group(1), match.group(2)
-                    end = indent + (match.end(2) if function else match.end(1))
-                    if indent + match.start(1) <= column <= end:
-                        message = self.catalog.checkCommand(device, function)
+                for part in commandParts(word):
+                    end = indent + (part.function_start + len(part.call) if part.function else part.device_start + len(part.device))
+                    if indent + part.device_start <= column <= end:
+                        message = self.catalog.checkCommand(part.device, part.function, part.call)
                         if message:
                             parts.append(f'<span style="color: {self.highlighter.error_color.name()}">{escape(message)}</span>')
-                        else:
-                            parts.append(self.documentation(f'{device}:{function}' if function else device))
+                        if not message.startswith('unknown'):
+                            parts.append(self.documentation(f'{part.device}:{part.function}' if part.function else part.device))
         return '<br>'.join(part for part in parts if part)

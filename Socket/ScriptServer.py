@@ -3,7 +3,7 @@ import csv
 from datetime import datetime
 import operator
 import re
-from typing import NamedTuple, Self
+from typing import Callable, NamedTuple, Self
 from pathlib import Path
 from socket import socket, AF_INET, SOCK_STREAM
 from time import time, sleep
@@ -296,6 +296,52 @@ def formatDuration(seconds: float) -> str:
         return f'{minutes} min {seconds} s'
     hours, minutes = divmod(minutes, 60)
     return f'{hours} h {minutes} min'
+
+
+def formatClock(seconds: float) -> str:
+    """Time since the start of a script as h:mm:ss.s"""
+
+    minutes, seconds = divmod(max(0., seconds), 60)
+    hours, minutes = divmod(int(minutes), 60)
+    return f'{hours}:{minutes:02d}:{seconds:04.1f}'
+
+
+def dryRun(queue: 'CommandQueue', check: Callable[[str], str] | None = None, max_steps: int = 10000) -> tuple[list[str], int]:
+    """
+    Dry run of a parsed script: every step with its number, planned start time and commands. Nothing is sent.
+
+    :param queue: parsed script without error
+    :param check: returns an error message for a command as it would be sent ('' if it is fine), e.g. <ScriptCatalog.checkCall>
+    :param max_steps: only the first steps are listed and checked (a script can have up to a million steps)
+    :returns: (lines of the output, number of commands with a problem)
+    """
+
+    durations = queue.stepDurations()
+    lines = [
+        f'Dry run: nothing is sent to the devices. {len(queue.queue)} steps, planned duration {formatDuration(sum(durations))}',
+        f'{"Step":>7}  {"Start":>10}  Commands of the step (" | " separates commands that are sent in the same step)',
+    ]
+    problems = 0
+    checked: dict[str, str] = {}
+    start = 0.
+    for number, (step, duration) in enumerate(zip(queue.queue[:max_steps], durations), 1):
+        commands = stepCommands(step)
+        lines.append(f'{number:>7}  {formatClock(start):>10}  {"  |  ".join(commands)}')
+        for command in commands:
+            if check is None or isPrint(command) or command == 'WAIT' or waitSeconds(command) is not None:
+                continue
+            if command not in checked:
+                checked[command] = check(command)
+            if checked[command]:
+                problems += 1
+                lines.append(f'{"":>7}  {"":>10}  ^ problem with "{command}": {checked[command]}')
+        start += duration
+    if len(queue.queue) > max_steps:
+        lines.append(f'... {len(queue.queue) - max_steps} more steps are not listed (and not checked)')
+    lines.append(f'End at {formatClock(sum(durations))} (planned, longer if commands take longer than the interval)')
+    if check is not None:
+        lines.append(f'{problems} command{"" if problems == 1 else "s"} with a problem (marked with "^"), they would fail' if problems else 'All commands are known and have fitting arguments')
+    return lines, problems
 
 
 def splitCommands(command: str) -> list[str]:

@@ -22,7 +22,7 @@ from Utility.FileDialogs import selectFolderDialog
 from Utility.Icons import getIcon
 from Utility.ScriptEditor import ScriptEditor, ScriptCatalog
 
-from Socket.ScriptServer import ScriptServer, CommandQueue, formatDuration
+from Socket.ScriptServer import ScriptServer, CommandQueue, formatDuration, dryRun
 
 
 class ScriptsWindow(TabWidget):
@@ -135,6 +135,14 @@ class ScriptsWindow(TabWidget):
         self.script_action_run = self.toolbar.addAction(getIcon('play.svg'), 'Run')
         self.script_action_run.setToolTip('<b>Run</b> the current selected script')
         self.script_action_run.triggered.connect(lambda: self.runScript())
+
+        # Run script toolbar: dry run
+        self.script_action_dry_run = self.toolbar.addAction(getIcon('list-checks.svg'), 'Dry run')
+        self.script_action_dry_run.setToolTip(
+            '<b>Dry run</b>: lists all steps of the script with their planned start time in the output below.<br>'
+            'Nothing is sent to the devices. Commands with an unknown function or wrong arguments are marked.'
+        )
+        self.script_action_dry_run.triggered.connect(lambda: self.dryRunScript())
 
         # Run script toolbar: abort
         self.script_action_abort = self.toolbar.addAction(getIcon('abort.svg'), 'Abort')
@@ -302,6 +310,7 @@ class ScriptsWindow(TabWidget):
             self.script_editor.setToolTip('Select script first to edit')
             self.script_editor_path = ''
             self.script_action_run.setDisabled(True)
+            self.script_action_dry_run.setDisabled(True)
             self.script_action_abort.setDisabled(True)
             return
 
@@ -324,6 +333,7 @@ class ScriptsWindow(TabWidget):
         self.script_editor.setDisabled(False)
         self.script_editor.setToolTip('')
         self.script_action_run.setDisabled(False)
+        self.script_action_dry_run.setDisabled(False)
         self.checkScript()
 
     def checkScript(self):
@@ -346,11 +356,11 @@ class ScriptsWindow(TabWidget):
 
         info = f'{len(queue.queue)} steps, about {formatDuration(queue.duration())}'
         tooltip = 'Number of steps and planned duration of the script\n(longer if commands take longer than the interval)'
-        # the parser does not know the devices: unknown devices/functions are only found here (the commands would fail)
+        # the parser does not know the devices: unknown devices/functions and wrong arguments are only found here (the commands would fail)
         unknown = self.script_editor.catalog.checkScript(script)
         if unknown:
             info += f' - line {unknown[0][0]}: {unknown[0][1]}' + (f' (+{len(unknown) - 1} more)' if len(unknown) > 1 else '')
-            tooltip += '\n\nUnknown devices/functions (the commands would fail):\n' + '\n'.join(f'Line {line}: {message}' for line, message in unknown)
+            tooltip += '\n\nUnknown devices/functions or wrong arguments (the commands would fail):\n' + '\n'.join(f'Line {line}: {message}' for line, message in unknown)
         self.script_info.setText(info)
         self.script_info.setToolTip(tooltip)
         self.script_info.setStyleSheet(f'color: {Colors.color_orange}' if unknown else '')
@@ -368,6 +378,22 @@ class ScriptsWindow(TabWidget):
         else:
             self.script_run_progress.setFormat(f'Step {steps}/{steps}, {formatDuration(remaining)} left')
 
+    def dryRunScript(self):
+        """Lists all steps of the script in the output without sending anything"""
+
+        name = Path(self.script_editor_path).name if self.script_editor_path else 'script'
+        queue = CommandQueue.parseScript(self.script_editor.toPlainText())
+        self.script_output.clear()
+        self.script_run_progress.setValue(0)
+        self.script_run_progress.setFormat('%p%')
+        if queue.error:
+            self.script_output.setPlainText(f'Dry run of "{name}" not possible, the script has an error:\n{queue.error}')
+            return
+        catalog = self.script_editor.catalog
+        lines, problems = dryRun(queue, None if catalog.isEmpty() else catalog.checkCall)
+        self.script_output.setPlainText('\n'.join([f'Script "{name}"'] + lines))
+        self.writeStatusBar(f'Dry run of "{name}": {len(queue.queue)} steps' + (f', {problems} commands with a problem' if problems else ''))
+
     def disableWidgets(self, state: bool):
         """Disables needed widgets"""
 
@@ -376,6 +402,7 @@ class ScriptsWindow(TabWidget):
         self.output_folder.setDisabled(state)
 
         self.script_action_run.setDisabled(state)
+        self.script_action_dry_run.setDisabled(state)
         self.script_action_abort.setEnabled(state)
 
         self.script_update_button.setDisabled(state)
