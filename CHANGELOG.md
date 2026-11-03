@@ -2,9 +2,30 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.98 (2026-11-03)
+
+**Camera: logging of the beam position (crosshair) with the switch "Log beam"**
+
+Camera panel: new switch "Log beam" next to "Crosshair" (off at every start, so nothing is logged by default).
+While it is on, the beam of the latest image is stored in the database at every logging interval:
+centroid x/y (the position of the crosshair), FWHM x/y in pixels, maximum pixel value and saturated pixels in %.
+- Only new images are logged: if no image arrived within 2 logging intervals (at least 2 s), e.g. live image stopped,
+  the old image is not stored again. Without a beam the centroid and FWHM are NULL (a gap in the History).
+- Switching it on/off is logged as event (logging_started/logging_stopped), so it is marked in the History plots.
+
+Database: new table "Camera" (Time, Centroid_X, Centroid_Y, FWHM_X, FWHM_Y, Maximum, Saturation) with labels
+("Camera Centroid X" [px], ...). Additive only: it is created at the next start, the other tables are not changed.
+It is the last table, so the History tab shows it as new group "Camera".
+
+Tested with a copy of an old scratch database (not the live database) and synthetic images (no camera): table created,
+all other tables unchanged (checksums), centroid/FWHM of a Gaussian correct, no beam -> NULL, logging off/stale image ->
+nothing, events, History query. GUI startup test and earlier tests: ALL OK.
+
+README: camera logging described, TODOs updated and extended.
+
 ## v0.1.97 (2026-11-03)
 
-**CommandServer documentation for other programs, client, fix of a GUI crash**
+**CommandServer documentation for other programs, client, fix of a GUI crash** (eb81243)
 
 COMMANDSERVER.md (new): complete documentation of the CommandServer, so other programs (and an AI assistant) can use
 the devices without reading the code:

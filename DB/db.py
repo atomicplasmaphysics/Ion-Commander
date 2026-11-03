@@ -354,6 +354,27 @@ class DelayStageTable(Tables):
         super().__init__()
 
 
+class CameraTable(Tables):
+    """
+    Beam on the camera (only logged while "Log beam" is on in the camera panel), positions and widths in pixels.
+    Without a beam the centroid and the FWHM are NULL (a gap in the History).
+    """
+
+    name = 'Camera'
+    structure = {
+        'Time': '''BIGINT DEFAULT CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)''',
+        'Centroid_X': 'FLOAT default 0',
+        'Centroid_Y': 'FLOAT default 0',
+        'FWHM_X': 'FLOAT default 0',
+        'FWHM_Y': 'FLOAT default 0',
+        'Maximum': 'FLOAT default 0',
+        'Saturation': 'FLOAT default 0',
+    }
+
+    def __init__(self):
+        super().__init__()
+
+
 class EventsTable(Tables):
     """
     Events like interlock trips, (lost) connections or script starts.
@@ -465,6 +486,7 @@ class DB:
         self.ebis_table = EBISTable()
         self.electrometer_table = ElectrometerTable()
         self.delay_stage_table = DelayStageTable()
+        self.camera_table = CameraTable()
         self.tables = [
             self.pressure_table,
             self.psu_table,
@@ -472,7 +494,8 @@ class DB:
             self.power_meter_table,
             self.ebis_table,
             self.electrometer_table,
-            self.delay_stage_table
+            self.delay_stage_table,
+            self.camera_table
         ]
 
         # tables with meta information (not plottable in the History tab)
@@ -1131,6 +1154,36 @@ class DB:
         """
 
         return self.getData(self.tables.index(self.delay_stage_table), columns, start_time, end_time)
+
+    def insertCamera(self, x: float | None, y: float | None, fwhm_x: float | None, fwhm_y: float | None, maximum: float, saturation: float):
+        """
+        Inserts the beam on the camera
+
+        :param x: centroid x in [px] (None: no beam)
+        :param y: centroid y in [px] (None: no beam)
+        :param fwhm_x: FWHM in x in [px] (None: no beam)
+        :param fwhm_y: FWHM in y in [px] (None: no beam)
+        :param maximum: maximum pixel value
+        :param saturation: saturated pixels in [%]
+        """
+
+        self._execute(self.camera_table.insert(x, y, fwhm_x, fwhm_y, maximum, saturation))
+
+    def getCamera(
+        self,
+        columns: int | tuple[int] | list[str] | None = None,
+        start_time: int | None = None,
+        end_time: int | None = None
+    ) -> bool | tuple[list, np.ndarray]:
+        """
+        Get camera values
+
+        :param columns: list of name of columns, tuple of ids of columns or None(=all columns)
+        :param start_time: start time as timestamp
+        :param end_time: end time as timestamp
+        """
+
+        return self.getData(self.tables.index(self.camera_table), columns, start_time, end_time)
 
     def insertEvent(self, source: str, event_type: str, message: str = '', value: float = 0., force_commit: bool = True):
         """

@@ -21,7 +21,7 @@ from DB.db import DB
 from Socket.CommandServer import DeviceCameraWrapper
 
 from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, ComboBox, ReadingAgeLabel, IndicatorLedButton
-from Utility.AutoReconnect import AutoReconnect
+from Utility.AutoReconnect import AutoReconnect, EventLog
 from Utility.Dialogs import showMessageBox
 from Utility.Icons import getIcon
 
@@ -50,6 +50,9 @@ class CameraVBoxLayout(QVBoxLayout):
         self.maximum_value = 4095
         self.grab_pending = False
         self.frame_times: list[float] = []
+        # statistics of the latest image and when it arrived (monotonic), for the logging
+        self.beam_statistics: dict | None = None
+        self.beam_time = 0.
         self.image_folder = Path(__file__).parents[1] / DefaultParams.camera_folder
 
         self.live_timer = QTimer()
@@ -135,7 +138,13 @@ class CameraVBoxLayout(QVBoxLayout):
         self.button_crosshair = IndicatorLedButton('Crosshair', initial_state=True)
         self.button_crosshair.setToolTip('Show the centroid of the beam')
         self.button_crosshair.clicked.connect(self.updateCrosshair)
-        self.settings_grid.addWidgets(self.button_auto_levels, self.button_crosshair)
+        self.button_log = IndicatorLedButton('Log beam', initial_state=False)
+        self.button_log.setToolTip(
+            'Store the centroid (crosshair), FWHM, maximum and saturation of the beam in the database at every logging interval\n'
+            '(History tab, table "Camera"). Only new images are logged, so the live image must run. Off after a restart.'
+        )
+        self.button_log.clicked.connect(self.logToggled)
+        self.settings_grid.addWidgets(self.button_auto_levels, self.button_crosshair, self.button_log)
 
         # Beam statistics
         self.statistics_group_box = QGroupBox('Beam')
@@ -375,6 +384,8 @@ class CameraVBoxLayout(QVBoxLayout):
         )
 
         statistics = beamStatistics(image, self.maximum_value)
+        self.beam_statistics = statistics
+        self.beam_time = monotonic()
         saturated = statistics['saturation'] > 0
         self.status_maximum.setText(f'{statistics["maximum"]:.0f} / {self.maximum_value} ({statistics["saturation"] * 100:.2f} % saturated)')
         self.status_maximum.setStyleSheet(f'color: {Colors.color_red};' if saturated else '')
@@ -434,7 +445,30 @@ class CameraVBoxLayout(QVBoxLayout):
 
         GlobalConf.updateConnections(camera=last_connection)
 
-    def log(self, db: DB):
-        """Nothing is logged for the camera (yet)"""
+    def logToggled(self):
+        """Logging of the beam switched on/off (logged as event)"""
 
-        pass
+        if self.button_log.value():
+            EventLog.log('Camera', 'logging_started', 'Logging of the beam started')
+        else:
+            EventLog.log('Camera', 'logging_stopped', 'Logging of the beam stopped')
+
+    def log(self, db: DB):
+        """Logs the beam of the latest image if "Log beam" is on (an old image, e.g. of a stopped live image, is not logged again)"""
+
+        if not self.button_log.value() or not self.checkConnection(False) or self.beam_statistics is None:
+            return
+        # at least one image per logging interval is needed (slow cameras: a bit more)
+        if monotonic() - self.beam_time > max(2., 2 * DefaultParams.update_timer_time / 1000):
+            return
+
+        statistics = self.beam_statistics
+        beam = bool(np.isfinite(statistics['x']))
+        db.insertCamera(
+            float(statistics['x']) if beam else None,
+            float(statistics['y']) if beam else None,
+            float(2.355 * statistics['sigma_x']) if beam else None,
+            float(2.355 * statistics['sigma_y']) if beam else None,
+            float(statistics['maximum']),
+            float(statistics['saturation'] * 100)
+        )

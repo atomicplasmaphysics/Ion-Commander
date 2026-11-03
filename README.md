@@ -25,6 +25,7 @@ Optional (for the camera in the Monitor tab, the Spinnaker SDK/SpinView must be 
 - `harvesters` (`pip install harvesters`): uses the GenTL producer of the installed Spinnaker SDK (`Spinnaker_GenTL_*.cti`)
 
 Without them no camera is available.
+"Log beam" in the camera panel stores the centroid (crosshair), FWHM, maximum and saturation of the beam in the table `Camera` (History tab) at every logging interval, only while new images arrive (live image).
 With `harvesters` the Blackfly S (BFS-U3-16S2M, 1440x1080) delivers ~200 fps; the live view shows ~30 fps (`DefaultParams.camera_live_interval`).
 
 To execute the GUI, download all files from this repository and execute the `main.py` file from the console.
@@ -235,7 +236,10 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Implement camera in the Monitor tab (FLIR/Teledyne via PySpin or harvesters, beam statistics, CommandServer `CAMERA`)
 - [x] Camera: test with the real camera (Blackfly S via harvesters; live view lagged: old buffered images, slow beam statistics, 0.1 s worker polling)
 - [x] Camera: virtual camera removed, auto levels off by default (the color scale covers the range of the camera)
-- [ ] Camera: log beam position/width to the database, ROI selection (smaller images = higher frame rate), exposure/gain limits from the camera
+- [x] Camera: log the beam (centroid/crosshair, FWHM, maximum, saturation) to the database table `Camera` with the switch "Log beam" (off at start, only new images, History tab)
+- [ ] Camera: ROI selection (smaller images = higher frame rate), exposure/gain limits from the camera
+- [ ] Camera: log the beam of every image (not only once per logging interval) into a file during a script/measurement, and `CAMERA` commands to switch the logging on/off
+- [ ] Camera: warning/event if the beam moves more than a set number of pixels away from a reference position (pointing drift)
 - [ ] Camera: compute the beam statistics in the worker thread and optionally on a downsampled image
 - [x] Camera: hide the messages "GenTL producer does not implement DS..." of the Spinnaker producer at startup (logged at debug level)
 - [ ] Camera: show the backend (PySpin/harvesters) and the producer version in the panel

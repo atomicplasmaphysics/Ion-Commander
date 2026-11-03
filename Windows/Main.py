@@ -293,6 +293,14 @@ class MainWindow(QMainWindow):
         self.database.updateLabels(self.database.psu_table.name, self.control_window.psu_group_vbox.databaseLabels())
         self.database.updateLabels(self.database.electrometer_table.name, {'Current': ('Electrometer Current', 'A')})
         self.database.updateLabels(self.database.delay_stage_table.name, {'Delay': ('Delay Stage Delay', 'ps')})
+        self.database.updateLabels(self.database.camera_table.name, {
+            'Centroid_X': ('Camera Centroid X', 'px'),
+            'Centroid_Y': ('Camera Centroid Y', 'px'),
+            'FWHM_X': ('Camera FWHM X', 'px'),
+            'FWHM_Y': ('Camera FWHM Y', 'px'),
+            'Maximum': ('Camera Maximum', ''),
+            'Saturation': ('Camera Saturation', '%'),
+        })
         self.history_window.updateLabels()
 
     def editGaugeNames(self):

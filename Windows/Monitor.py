@@ -85,3 +85,4 @@ class MonitorWindow(TabWidget):
 
         self.power_meter_group_vbox.log(db)
         self.electrometer_group_vbox.log(db)
+        self.camera_group_vbox.log(db)
