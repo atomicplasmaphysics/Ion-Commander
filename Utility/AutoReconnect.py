@@ -50,6 +50,8 @@ class AutoReconnect(QObject):
         self.reconnect_function = reconnect_function
         self.attempts = 0
         self.in_attempt = False
+        # the user started connecting and the device connects in the background (see <logManualResult>)
+        self.manual_pending = False
 
         self.timer = QTimer()
         self.timer.setInterval(interval)
@@ -77,6 +79,33 @@ class AutoReconnect(QObject):
         if self.in_attempt:
             return
         self.timer.stop()
+
+    def logManual(self, was_connected: bool, connected: bool | None):
+        """
+        Logs a connect/disconnect by the user (connection button) as event
+
+        :param was_connected: connected before the button was pressed (then the button disconnects)
+        :param connected: connected afterwards, None if the device connects in the background (<logManualResult> logs the result)
+        """
+
+        if was_connected:
+            event_type, message = 'disconnected', 'Disconnected by the user'
+        elif connected is None:
+            self.manual_pending = True
+            return
+        elif connected:
+            event_type, message = 'connected', 'Connected by the user'
+        else:
+            event_type, message = 'connect_failed', 'Connecting failed (started by the user)'
+        self.manual_pending = False
+        GlobalConf.logger.info(f'{self.name}: {message}')
+        EventLog.log(self.name, event_type, message)
+
+    def logManualResult(self, connected: bool):
+        """Result of a connect by the user that ran in the background (ignored if it was not started by the user)"""
+
+        if self.manual_pending:
+            self.logManual(False, connected)
 
     def reconnected(self):
         """

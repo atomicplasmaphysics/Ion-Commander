@@ -2,9 +2,37 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.96 (2026-11-03)
+
+**Events for manual connects and scripts, Scripts tab keeps its file after a run**
+
+Events (table Events, marked in the History plots):
+- Connection button of every panel (PSU, EBIS, Laser, Pressure, Power Meter, Electrometer, Delay stage, Camera):
+  "connected" (Connected by the user), "disconnected" (Disconnected by the user), "connect_failed" (Connecting
+  failed, started by the user). Source is the name of the panel like for the lost connections.
+  Utility/AutoReconnect.py: logManual(was_connected, connected) and logManualResult(connected) for the power meter,
+  which connects in the background (only logged if the user started it, not for reconnect attempts).
+- Scripts: "script_start" (name, steps, planned duration, results file; value = steps), "script_finished" and
+  "script_aborted" (with the real duration as value, the abort with the step), "script_start_failed" (e.g. the
+  CommandServer is not reachable).
+
+Fix in the Scripts tab (Windows/Scripts.py, since v0.1.35): saveScript() also cleared the file of the editor. Run saves
+the script first, so every results file was named "script_<date>_<time>.csv" instead of "<script>_..." and changes
+made in the editor after a run were not saved anymore when another script was selected or the GUI was closed.
+Now the editor keeps its file; editScript() clears it only after saving (so a script that can not be loaded does
+not overwrite the previous file with the empty editor).
+
+Tested without devices and without database (events go to a list): logManual/logManualResult, manualConnect of the
+PSU and the Power Meter panel with replaced connect functions (nothing was opened), script start/finish, abort, failed
+start against a fake CommandServer on an own port (the CommandServer of the GUI was not used). Results file named
+after the script, editing after a run is saved when switching, a deleted script does not overwrite the previous one.
+Older tests (argument check/dry run, example run) and the GUI startup test: ALL OK.
+
+README: TODOs updated and extended.
+
 ## v0.1.95 (2026-11-03)
 
-**Scripts: check of the arguments and dry run**
+**Scripts: check of the arguments and dry run** (44a8521)
 
 Argument check (Utility/ScriptEditor.py):
 - The arguments of every call are compared with the signature of the function (without self), like Python would do it

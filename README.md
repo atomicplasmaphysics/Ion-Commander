@@ -318,7 +318,8 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] `Events` table for one-time events (interlock trips, lost connections, ...)
 - [x] Log lost connections and reconnects as events
 - [x] Mark the events in the History plots (toggle "Events")
-- [ ] Log more events (manual connect/disconnect, script start/end)
+- [x] Log more events: manual connect/disconnect/failed connect of every panel, script start/finish/abort/failed start
+- [ ] Log more events: changes of the EBIS/PSU output state and of the laser state (emission, shutter) by the user or scripts
 - [ ] Database maintenance: archive or thin out old data (e.g. keep 1 s data for 30 days, 1 min averages afterwards)
 - [x] Make the splitter of the History tab work as intended (stretch factors, sizes are remembered)
 - [x] History: exponential fit of the pressure to predict the final pressure (also power law for outgassing, `Utility/PressureFit.py`)

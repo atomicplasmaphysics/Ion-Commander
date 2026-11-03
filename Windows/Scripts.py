@@ -1,5 +1,6 @@
 from datetime import datetime
 from pathlib import Path
+from time import monotonic
 
 
 from os import makedirs
@@ -17,6 +18,7 @@ from PyQt6.QtGui import QDesktopServices
 from Config.GlobalConf import GlobalConf, DefaultParams
 from Config.StylesConf import Colors
 
+from Utility.AutoReconnect import EventLog
 from Utility.Layouts import IconButton, TabWidget, VBoxTitleLayout, FilesList, FileEditor, FilePath
 from Utility.FileDialogs import selectFolderDialog
 from Utility.Icons import getIcon
@@ -44,6 +46,9 @@ class ScriptsWindow(TabWidget):
         makedirs(abspath(self.path_scripts), exist_ok=True)
 
         self.script_server: ScriptServer | None = None
+        # name and start (monotonic) of the running script (for the events)
+        self.script_run_name = ''
+        self.script_run_start = 0.
 
         # SPLITTER
         self.splitter = QSplitter()
@@ -270,7 +275,7 @@ class ScriptsWindow(TabWidget):
                 self.writeStatusBar(f'Script file "{new_path}" could not be generated')
 
     def saveScript(self):
-        """Saves script to given path"""
+        """Saves the script in the editor to its file (the editor keeps the file)"""
 
         if not self.script_editor_path:
             return
@@ -281,8 +286,6 @@ class ScriptsWindow(TabWidget):
         except (FileNotFoundError, FileExistsError, OSError) as error:
             GlobalConf.logger.warning(f'Script "{self.script_editor_path}" could not be saved because of: {error}')
             self.writeStatusBar(f'File "{self.script_editor_path}" could not be saved')
-
-        self.script_editor_path = ''
 
     def loadScript(self, script_path: str) -> bool:
         """Loads script from given path"""
@@ -317,6 +320,8 @@ class ScriptsWindow(TabWidget):
         name = self.script_selection_list.item(list_idx).data(100)
 
         self.saveScript()
+        # the editor is cleared now, it must not be saved into the old file anymore
+        self.script_editor_path = ''
 
         self.script_editor.clear()
         self.script_selected_headline.setText('Selected script: None')
@@ -440,7 +445,13 @@ class ScriptsWindow(TabWidget):
         except (ValueError, ConnectionError, ConnectionRefusedError) as error:
             self.script_output.setPlainText(str(error))
             self.abortScript()
+            EventLog.log('Scripts', 'script_start_failed', f'"{script_name}" could not be started: {error}')
             return
+
+        self.script_run_name = script_name
+        self.script_run_start = monotonic()
+        steps = len(self.script_server.command_queue.queue)
+        EventLog.log('Scripts', 'script_start', f'"{script_name}" started: {steps} steps, planned {formatDuration(self.script_server.duration())}, results "{results_file.name}"', steps)
 
     def abortScript(self):
         """Abort the script"""
@@ -449,6 +460,10 @@ class ScriptsWindow(TabWidget):
 
         # stop script server
         if self.script_server is not None:
+            if self.script_server.isRunning():
+                index, steps, _, _ = self.script_server.progressInfo()
+                duration = monotonic() - self.script_run_start
+                EventLog.log('Scripts', 'script_aborted', f'"{self.script_run_name}" aborted after {formatDuration(duration)} at step {index}/{steps}', duration)
             self.script_server.stop()
             self.script_server = None
 
@@ -465,6 +480,9 @@ class ScriptsWindow(TabWidget):
 
         self.script_run_progress.setValue(100)
         self.script_run_progress.setFormat('Finished')
+
+        duration = monotonic() - self.script_run_start
+        EventLog.log('Scripts', 'script_finished', f'"{self.script_run_name}" finished after {formatDuration(duration)}', duration)
 
     def processLogScript(self, log: str):
         """Processes the log messages of the script running"""

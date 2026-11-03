@@ -162,10 +162,12 @@ class ElectrometerVBoxLayout(QVBoxLayout):
 
     # ------------------------------------------------------------------ connection
     def manualConnect(self):
-        """Connect/disconnect button pressed by the user (stops automatic reconnecting)"""
+        """Connect/disconnect button pressed by the user (stops automatic reconnecting, logged as event)"""
 
+        was_connected = self.indicator_connection.value()
         self.auto_reconnect.stop()
         self.connect()
+        self.auto_reconnect.logManual(was_connected, self.indicator_connection.value())
 
     def connectionLost(self):
         """Called if the connection was lost: disconnects and tries to reconnect periodically"""

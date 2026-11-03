@@ -582,6 +582,7 @@ class PowerMeterVBoxLayout(QVBoxLayout):
 
         self.device_wrapper.threaded_connection.setAutoRange((1, 1))
         self.auto_reconnect.reconnected()
+        self.auto_reconnect.logManualResult(True)
         self.updateAllValues()
 
     def connectFailed(self, error: Exception, port: str, messagebox: bool):
@@ -602,6 +603,7 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         self.reset()
         self.combobox_connection.setEnabled(True)
         self.button_connection_refresh.setEnabled(not self.background.isBusy())
+        self.auto_reconnect.logManualResult(False)
 
         GlobalConf.logger.info(f'{type(error).__name__}! Could not connect to ThorLabs Power Meter on port "{port}", because of: {error}')
 
@@ -617,10 +619,13 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         self.updateAllValues()
 
     def manualConnect(self):
-        """Connect/disconnect button pressed by the user (stops automatic reconnecting)"""
+        """Connect/disconnect button pressed by the user (stops automatic reconnecting, logged as event)"""
 
+        was_connected = self.indicator_connection.value()
         self.auto_reconnect.stop()
         self.connect()
+        # connecting runs in the background: the result is logged by connectFinished/connectFailed
+        self.auto_reconnect.logManual(was_connected, None if self.connecting else self.indicator_connection.value())
 
     def connectionLost(self):
         """Called if the connection to the device was lost: disconnects and tries to reconnect periodically"""
