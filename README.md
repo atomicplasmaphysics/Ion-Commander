@@ -226,6 +226,8 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Camera: virtual camera removed, auto levels off by default (the color scale covers the range of the camera)
 - [ ] Camera: log beam position/width to the database, ROI selection (smaller images = higher frame rate), exposure/gain limits from the camera
 - [ ] Camera: compute the beam statistics in the worker thread and optionally on a downsampled image
+- [x] Camera: hide the messages "GenTL producer does not implement DS..." of the Spinnaker producer at startup (logged at debug level)
+- [ ] Camera: show the backend (PySpin/harvesters) and the producer version in the panel
 - [x] EBIS: use a `DeviceWrapper` like the PSU so it can be controlled via CommandServer/Scripts
 - [x] Add EBIS to the CommandServer (device name `EBIS`, the pressure interlock still limits the heating current)
 - [ ] EBIS via CommandServer: map logical channels (Cathode, DT1, ...) to the physical MICC channels, like the GUI does

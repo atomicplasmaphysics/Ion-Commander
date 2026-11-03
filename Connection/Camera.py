@@ -10,6 +10,10 @@ Backends (the first available one is used):
 All functions are blocking, use the threaded connection in the GUI.
 """
 
+import os
+import sys
+import tempfile
+from contextlib import contextmanager
 from glob import glob
 
 
@@ -46,6 +50,48 @@ def findSpinnakerCTI() -> str:
         if files:
             return files[-1]
     return ''
+
+
+# lines that the genicam module writes directly to the stderr of the process when the Spinnaker GenTL producer is opened
+PRODUCER_MESSAGE = 'GenTL producer does not implement'
+
+
+@contextmanager
+def hiddenProducerMessages():
+    """
+    Hides the messages "GenTL producer does not implement DSAnnounceCompositeBuffer/DSGetNumFlows/..." while harvesters
+    opens the GenTL producer. The genicam module writes them directly to the stderr of the process (not via Python, so
+    they can not be filtered with logging or warnings) every time the producer is opened. They only say that the
+    Spinnaker producer has no optional GenTL 1.6 functions (multi-part buffers), which are not used here.
+    The messages are logged at debug level instead, any other output is written to stderr again.
+    """
+
+    try:
+        if sys.stderr is not None:
+            sys.stderr.flush()
+        saved_stderr = os.dup(2)
+    except (OSError, ValueError):
+        # no stderr (e.g. started with pythonw)
+        yield
+        return
+
+    with tempfile.TemporaryFile() as capture:
+        os.dup2(capture.fileno(), 2)
+        try:
+            yield
+        finally:
+            os.dup2(saved_stderr, 2)
+            os.close(saved_stderr)
+            capture.seek(0)
+            output = capture.read()
+
+    lines = output.decode(errors='replace').splitlines(keepends=True)
+    hidden = [line.strip() for line in lines if line.startswith(PRODUCER_MESSAGE)]
+    if hidden:
+        GlobalConf.logger.debug(f'Camera: {PRODUCER_MESSAGE} (optional functions, not needed): {", ".join(line.split()[-1] for line in hidden)}')
+    other = ''.join(line for line in lines if not line.startswith(PRODUCER_MESSAGE))
+    if other:
+        os.write(2, other.encode())
 
 
 def availableBackend() -> str:
@@ -98,7 +144,8 @@ def listCameras() -> list[tuple[str, str]]:
         elif backend == 'harvesters':
             harvester = Harvester()
             harvester.add_file(findSpinnakerCTI())
-            harvester.update()
+            with hiddenProducerMessages():
+                harvester.update()
             for i, info in enumerate(harvester.device_info_list):
                 model = getattr(info, 'model', 'Camera')
                 serial = getattr(info, 'serial_number', str(i))
@@ -179,7 +226,8 @@ class CameraConnection:
             elif self.backend == 'harvesters':
                 self._harvester = Harvester()
                 self._harvester.add_file(findSpinnakerCTI())
-                self._harvester.update()
+                with hiddenProducerMessages():
+                    self._harvester.update()
                 index = int(self.camera_id)
                 create = getattr(self._harvester, 'create', None) or getattr(self._harvester, 'create_image_acquirer')
                 self._acquirer = create(index)

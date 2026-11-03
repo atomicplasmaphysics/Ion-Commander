@@ -2,9 +2,31 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.94 (2026-11-03)
+
+**Camera: no more "GenTL producer does not implement ..." messages at startup**
+
+Every time harvesters opens the Spinnaker GenTL producer (listing the cameras at startup, connecting), the genicam module
+wrote 5 red lines to the console: "GenTL producer does not implement DSAnnounceCompositeBuffer / DSGetNumFlows /
+DSGetFlowInfo / DSGetNumBufferSegments / DSGetBufferSegmentInfo". They are harmless: the Spinnaker producer has no
+optional GenTL 1.6 functions for multi-part buffers, which are not used here.
+
+They are written directly to the stderr of the process by the C++ code of genicam (_gentl.pyd), not via Python, so
+they can not be filtered with logging or warnings.
+
+Connection/Camera.py: new context manager hiddenProducerMessages(): while harvesters opens the producer
+(Harvester.update() in listCameras() and CameraConnection.open()) the stderr of the process (file descriptor 2)
+is redirected to a temporary file. Afterwards these lines are logged once at debug level, any other output is
+written to stderr again (nothing else is lost). Without stderr (e.g. pythonw) nothing is changed.
+
+Tested: only the GenTL producer was opened (no camera): the 5 lines are not shown anymore and are in the debug log,
+another message on stderr in the same time is still shown. GUI startup test with scratch settings and database: ALL OK.
+
+README: TODOs updated.
+
 ## v0.1.93 (2026-11-02)
 
-**Scripts: new example with all features, button to open the output folder**
+**Scripts: new example with all features, button to open the output folder** (d89235d)
 
 Scripts/example.lsd rewritten, it shows all features of the script language in numbered sections:
 PRINT, WAIT (one step, seconds, values, variables, math), commands, several commands in one step, value lists, ranges (also downwards), math in the arguments,
