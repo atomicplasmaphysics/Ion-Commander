@@ -37,6 +37,13 @@ If one wishes to execute the GUI without calling it from the console, [PyInstall
 After executing the `compile\pyinstaller.py` file (same packages and package PyInstaller are needed), a `Ion Commander.exe` will be created in the main folder.
 For further information read the description of the `compile\pyinstaller.py` file.
 
+## CommandServer (control from other programs)
+While the GUI runs, other programs (Python, LabVIEW, MATLAB, PowerShell, an AI assistant, ...) can use the connected devices via TCP
+(`localhost:6969`): send `PSU:measureVoltage(0)`, get `0:1234.5`. **[COMMANDSERVER.md](COMMANDSERVER.md)** documents the protocol,
+the answers and error states, the devices, examples in several languages and all functions of all devices.
+`Socket/CommandClient.py` is a small client (standard library only, can be copied into other programs).
+After adding or changing functions of a connection class, update the function reference with `python -m Utility.CommandServerDoc`.
+
 ## Scripts
 Scripts (tab `Scripts`, files `Scripts/*.lsd`) send commands to the devices via the CommandServer (`DEVICE:function(arguments)`,
 the functions are the ones of the classes in `Connection/`). Devices: `PSU`, `EBIS`, `LASER`, `DELAY`, `PRESSURE`, `POWER`, `ELECTROMETER`,
@@ -263,6 +270,11 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [ ] Pressure: also use the order of the panel in the gauge list of the EBIS interlock
 
 ### Scripts / CommandServer
+- [x] Documentation of the CommandServer for other programs (`COMMANDSERVER.md`: protocol, states, examples, generated reference of all functions) and a client `Socket/CommandClient.py`
+- [x] CommandServer: an answer for a client that is already gone (timeout, aborted script) terminated the GUI, now it is logged
+- [ ] CommandServer: answer with an error if the device loses its connection during a command (now the command is never answered, clients need a timeout)
+- [ ] CommandServer: allowlist/read-only mode for remote clients and a password if the host is not `localhost`
+- [ ] CommandServer: a `list` command that returns the devices and their functions (so clients can discover them without the documentation)
 - [x] Example script with all features (`Scripts/example.lsd`), only reads values
 - [x] Scripts tab: button to open the output folder
 - [ ] Scripts tab: button to open the `.csv` or `.log` of the last run directly

@@ -381,7 +381,12 @@ class CommandServer(QObject):
         if self.debug:
             GlobalConf.logger.debug(f'CommandServer delayed answers to {client_socket.getsockname()}: "{answer}"')
 
-        client_socket.sendall(answer.encode(self.encoding))
+        # the answer of a device comes later in the GUI thread: the client can be gone (timeout, aborted script), an
+        # exception here would terminate the GUI
+        try:
+            client_socket.sendall(answer.encode(self.encoding))
+        except OSError as error:
+            GlobalConf.logger.warning(f'CommandServer could not send the answer "{answer[:100]}", the client is gone: {error}')
 
     def evaluateCmd(self, cmd: str, client_socket: socket) -> tuple[int, str]:
         """Evaluate sent commands"""
@@ -404,7 +409,7 @@ class CommandServer(QObject):
             func_name, args, kwargs = parseFunctionCall(function_call)
 
         except (NameError, ValueError) as error:
-            return 3, f'Got error while parsing function call "function_call" with error: {error}'
+            return 3, f'Got error while parsing function call "{function_call}" with error: {error}'
 
         try:
             device.threaded_connection.callback(

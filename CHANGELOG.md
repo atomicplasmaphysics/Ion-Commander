@@ -2,9 +2,45 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.97 (2026-11-03)
+
+**CommandServer documentation for other programs, client, fix of a GUI crash**
+
+COMMANDSERVER.md (new): complete documentation of the CommandServer, so other programs (and an AI assistant) can use
+the devices without reading the code:
+- quick start, connection (host/port/preferences, no authentication, other PCs), protocol (request, answer
+  "STATE:text", the states 0-4 with real example answers, timing, framing: one command at a time, no end marker),
+  arguments (Python literals only, no math, keyword arguments, enums as numbers, PSU channel notations),
+  devices and their panels, common reading commands and commands that change something (laser start/shutter only
+  if a person asks), the GUI checks that are not applied, clients in Python/PowerShell/other languages, rules and
+  pitfalls (timeouts, never call open/close/read/write, grabImage), scripts vs. direct commands.
+- Function reference of all 745 functions (signature and description of every device, the EBIS refers to the PSU),
+  generated from the connection classes by "python -m Utility.CommandServerDoc" between two markers, low level
+  functions (open, close, read, write, query, ...) are marked "Do not call".
+
+Socket/CommandClient.py (new, standard library only, can be copied): CommandClient with query() -> (state, answer),
+value() -> parsed Python value (also tuples with nan/inf) or CommandError, isConnected(), timeout (the connection is
+closed after a timeout, so a late answer is not taken as the next one), long answers in several packets.
+
+Socket/CommandServer.py:
+- Fix: the answer of a device comes later in the GUI thread. If the client was already gone (timeout, aborted script),
+  sendall raised an exception in a Qt slot and PyQt terminated the whole GUI. Now it is logged as a warning.
+- The parse error (state 3) showed the text "function_call" instead of the command.
+
+Tested with a real CommandServer and fake devices on a free port (no device, not the server of the running GUI):
+all states and the example answers of the documentation, list/tuple/nan/None answers, keyword arguments, math and
+missing brackets (state 3), "PSU\n", wrong arguments, a 100 kB answer, timeout and reconnect, the plain socket example
+and the PowerShell example of the documentation. Before the fix the test process died at the late answer, now ALL OK.
+The generator is idempotent. Earlier tests and the GUI startup test: ALL OK.
+
+Correction of v0.1.95: wrong arguments were not silent before, the CommandServer answers them with state 1; the
+editor check finds them before the run.
+
+README: section "CommandServer" with the link, TODOs updated and extended.
+
 ## v0.1.96 (2026-11-03)
 
-**Events for manual connects and scripts, Scripts tab keeps its file after a run**
+**Events for manual connects and scripts, Scripts tab keeps its file after a run** (88971f8)
 
 Events (table Events, marked in the History plots):
 - Connection button of every panel (PSU, EBIS, Laser, Pressure, Power Meter, Electrometer, Delay stage, Camera):
