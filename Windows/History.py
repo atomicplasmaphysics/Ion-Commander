@@ -756,7 +756,7 @@ class HistoryWindow(TabWidget):
             return
 
         for timestamp, source, event_type, message, value in self.database.getEvents(*self.selected_range):
-            color = Colors.color_red if 'interlock' in event_type else Colors.color_orange
+            color = Colors.color_red if 'interlock' in event_type or event_type == 'fault' else Colors.color_orange
             line = pg.InfiniteLine(
                 pos=timestamp,
                 angle=90,

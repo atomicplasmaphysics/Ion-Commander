@@ -2,9 +2,34 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.100 (2026-11-04)
+
+**Laser faults and warnings as events, rrSet unit in Hz**
+
+Laser panel: the active faults and warnings (read every update interval for the fault table) are compared with the
+previous reading, new and cleared codes are logged as events (source "Laser", value = code):
+- fault: "Fault 16: Baseplate temperature", warning: "Warning 500: Relative humidity"
+- fault_cleared / warning_cleared: "Fault 16 cleared: Baseplate temperature"
+- faults_acknowledged: the Clear button was pressed
+A manual connect acknowledges the faults (FACK) to initialize the fault table, so they would be gone before the first
+reading: now the faults are read and logged right before the FACK (same worker queue, so the order is kept). After a
+lost connection the known faults are kept, so a fault that is still there is not logged again and one that is gone
+meanwhile is logged as cleared. Faults are red lines in the History (warnings and other events orange).
+
+Monaco: rrSet docstring "Sets the output repetition rate in Hz" (change by the user, checked): rrSet computes the
+divisor RRD = MRR * 1000 / repetition_rate, MRR of ?SET is in kHz, so repetition_rate is in Hz; ?RR (rrGet) is in Hz too
+and the Laser panel shows the set rate as MRR * 1000 / RRD in Hz. The function reference in COMMANDSERVER.md is
+regenerated.
+
+Tested with a fake Monaco class (no telnet, no laser; only queries and FACK, any other command would be recorded and
+fail the test): fault at connect logged before FACK, cleared afterwards, new fault + warning, unchanged reading -> no
+event, warning cleared, Clear button, invalid answers ignored. GUI startup test: ALL OK.
+
+README: TODOs updated and extended.
+
 ## v0.1.99 (2026-11-04)
 
-**Events for CommandServer clients, event labels in the History are no longer cut off**
+**Events for CommandServer clients, event labels in the History are no longer cut off** (8e4e778)
 
 CommandServer: every client connection is logged as event (source "CommandServer"):
 - client_connected: "Client 127.0.0.1:50312 connected (1 connected)", value = connected clients

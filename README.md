@@ -268,6 +268,10 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [ ] Laser: verify the RF level / output frequency calculation
 - [ ] Laser: also log `mrr`, `rrd` and `sb` (commented out in `Laser.log`, bare `# TODO` there; `state_rrd_setting` is never set)
 - [x] Laser: catch more socket errors on connect (`TELNET_ERRORS`)
+- [x] Laser: log faults and warnings as events (`fault`/`warning` with code and description, `fault_cleared`/`warning_cleared`, `faults_acknowledged`; faults present at connect are logged before the automatic FACK), faults are red lines in the History
+- [x] Monaco: `rrSet` docstring says Hz (the divisor is MRR [kHz] * 1000 / rate, `?RR` is in Hz as well)
+- [ ] Laser: faults/warnings that come and go between two readings (1 s) are missed: compare with the fault/warning history (`?FH`, `?WH`) after a reconnect and log missing entries with their own time
+- [ ] Laser: log changes of the system state (Standby/Starting/On/Error), shutter and pulsing as events
 - [x] Power meter: handle values outside of the valid range (shown as "Out of range", logged as NULL)
 - [x] Pressure: show 5 significant digits
 - [x] Pressure: small buttons to move the gauges up and down in the panel, the order is stored and can mix ADC and RS485 gauges

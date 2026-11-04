@@ -605,7 +605,7 @@ Laser panel (Control tab), Coherent Monaco. Class `MonacoConnection` in `Connect
 | `rrdGet` | `()` | Returns the laser pulse repetition rate divisor |
 | `rrdSet` | `(divisor: int)` | Allows the amplifier laser pulse repetition rate to be divided by an integer |
 | `rrGet` | `()` | Returns the laser pulse or seeder burst output repetition rate in Hz |
-| `rrSet` | `(repetition_rate: float)` | Sets the output repetition rate |
+| `rrSet` | `(repetition_rate: float)` | Sets the output repetition rate in Hz |
 | `scGet` | `()` | Returns the shutter cycle counter value |
 | `sciGet` | `()` | Returns inversion of shutter control input value |
 | `sciSet` | `(mode: int \| bool)` | Shutter control inversion: n = 0 disables inversion (default) n = 1 enables inversion |

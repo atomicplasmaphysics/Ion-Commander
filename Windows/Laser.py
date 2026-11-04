@@ -10,7 +10,7 @@ from DB.db import DB
 from Socket.CommandServer import DeviceMonacoWrapper
 
 from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, LedButton, ErrorTable, DoubleSpinBox, SpinBox, ComboBox, DisplayLabel, SpinBoxRange, ReadingAgeLabel
-from Utility.AutoReconnect import AutoReconnect
+from Utility.AutoReconnect import AutoReconnect, EventLog
 from Utility.Dialogs import IPDialog, showMessageBox
 from Utility.Functions import getPrefix, getSignificantDigits, getIntIfInt
 from Utility.Icons import getIcon
@@ -39,6 +39,10 @@ class LaserVBoxLayout(QVBoxLayout):
         self.last_port: tuple[tuple[int, int, int, int], int] | None = None
         self.auto_reconnect = AutoReconnect('Laser', self.reconnect, interval=DefaultParams.reconnect_interval_time_laser)
         self.combobox_message_box_warning = True
+
+        # active fault/warning codes of the last reading {code: (type, description)}, to log new and cleared ones as events
+        self.active_faults: dict[int, tuple[str, str]] = {}
+        self.active_warnings: dict[int, tuple[str, str]] = {}
 
         self.device_wrapper = DeviceMonacoWrapper()
         self.connection: None | MonacoConnection = None
@@ -507,6 +511,7 @@ class LaserVBoxLayout(QVBoxLayout):
                 GlobalConf.logger.error(f'Faults must be tuple of two <dict>, got ({type(faults[0])}, {type(faults[1])})')
                 return
 
+            self.logFaults(faults)
             self.table_system_faults.resetTable()
 
             for faults_i in faults:
@@ -799,7 +804,26 @@ class LaserVBoxLayout(QVBoxLayout):
         if not self.checkConnection() or not self.checkKeySwitch():
             return
 
+        EventLog.log('Laser', 'faults_acknowledged', 'Faults acknowledged (Clear)')
         self.device_wrapper.threaded_connection.fackSet()
+
+    def logFaults(self, faults: tuple[dict[int, tuple[str, str]], dict[int, tuple[str, str]]]):
+        """
+        Logs new and cleared faults and warnings of the laser as events (value = code), e.g. "Fault 16: Baseplate temperature"
+
+        :param faults: active (faults, warnings) as {code: (type, description)} (<MonacoConnection.fwGetInfo>)
+        """
+
+        if not isinstance(faults, tuple) or len(faults) != 2 or not all(isinstance(active, dict) for active in faults):
+            return
+
+        for kind, active, known in (('fault', faults[0], self.active_faults), ('warning', faults[1], self.active_warnings)):
+            for code in sorted(active.keys() - known.keys()):
+                EventLog.log('Laser', kind, f'{kind.capitalize()} {code}: {active[code][1] or active[code][0]}', code)
+            for code in sorted(known.keys() - active.keys()):
+                EventLog.log('Laser', f'{kind}_cleared', f'{kind.capitalize()} {code} cleared: {known[code][1] or known[code][0]}', code)
+            known.clear()
+            known.update(active)
 
     def setAmplifier(self):
         """Sets amplifier"""
@@ -1017,8 +1041,11 @@ class LaserVBoxLayout(QVBoxLayout):
                 self.button_connection_settings.setEnabled(False)
                 self.button_connection.setConnected(True)
 
-                # clear faults to initialize fault table
+                # clear faults to initialize fault table (the faults are logged before, they would be gone afterwards)
                 if clear_faults:
+                    self.active_faults.clear()
+                    self.active_warnings.clear()
+                    self.device_wrapper.threaded_connection.callback(self.logFaults, self.device_wrapper.threaded_connection.fwGetInfo())
                     self.device_wrapper.threaded_connection.fackSet()
 
             # e.g. ConnectionRefusedError, socket.timeout, socket.gaierror (wrong host), EOFError, invalid answers

@@ -1405,7 +1405,7 @@ class MonacoConnection(TelnetConnection):
         self._queryAndReturn(f'RRD={divisor}')
 
     def rrSet(self, repetition_rate: float):
-        """Sets the output repetition rate"""
+        """Sets the output repetition rate in Hz"""
         self.rrdSet(round(self.setGet()[0] * 1000 / repetition_rate))
 
     def rrdGet(self) -> int:
