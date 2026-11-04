@@ -782,6 +782,10 @@ class ScriptServer(QObject):
     log = pyqtSignal(str)
     finish = pyqtSignal()
 
+    # local ports of the connections of running scripts: the CommandServer does not log them as client events (the Scripts
+    # tab logs its own events)
+    client_ports: set[int] = set()
+
     results_header = ['time_s', 'step', 'command', 'state', 'answer', 'value']
 
     def __init__(
@@ -813,7 +817,15 @@ class ScriptServer(QObject):
         self.debug = debug
 
         self.socket = socket(AF_INET, SOCK_STREAM)
-        self.socket.connect((self.host, self.port))
+        # the port is known before the CommandServer accepts the connection
+        self.socket.bind(('', 0))
+        self.client_port = self.socket.getsockname()[1]
+        ScriptServer.client_ports.add(self.client_port)
+        try:
+            self.socket.connect((self.host, self.port))
+        except OSError:
+            self.closeSocket()
+            raise
         if self.debug:
             GlobalConf.logger.debug(f'ScriptServer connected to "{self.host}:{self.port}"')
 
@@ -861,7 +873,7 @@ class ScriptServer(QObject):
         if self.debug:
             GlobalConf.logger.debug('ScriptServer finished')
         self.finish.emit()
-        self.socket.close()
+        self.closeSocket()
 
     def start(self):
         """Starts the execution of commands"""
@@ -870,7 +882,12 @@ class ScriptServer(QObject):
     def stop(self):
         """Stops execution of commands"""
         self.worker.stop()
+        self.closeSocket()
+
+    def closeSocket(self):
+        """Closes the connection to the CommandServer"""
         self.socket.close()
+        ScriptServer.client_ports.discard(self.client_port)
 
     def isRunning(self) -> bool:
         """Determines if script server is running"""

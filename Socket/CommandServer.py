@@ -1,12 +1,17 @@
 from threading import Thread, Lock
 from socket import socket, AF_INET, SOCK_STREAM
 from ast import parse, Module, Expr, Call, Name, literal_eval
+from time import monotonic
 
 
-from PyQt6.QtCore import QObject
+from PyQt6.QtCore import QObject, pyqtSignal
 
 
 from Config.GlobalConf import GlobalConf, DefaultParams
+
+from Socket.ScriptServer import ScriptServer
+
+from Utility.AutoReconnect import EventLog
 
 from Connection.Threaded import (
     ThreadedISEGConnection, ThreadedThyracontConnection, ThreadedTPG300Connection, ThreadedMixedPressureConnection,
@@ -222,6 +227,10 @@ class CommandServer(QObject):
     :param daemonic: sets the threads to daemonic
     """
 
+    # (event type, message, value) of a client that connected/disconnected, emitted in the thread of the client and logged
+    # in the GUI thread (the database is used there)
+    client_event = pyqtSignal(str, str, float)
+
     def __init__(
         self,
         devices: dict[str, DeviceWrapper],
@@ -254,6 +263,12 @@ class CommandServer(QObject):
         # connected clients (accessed from several threads)
         self.clients_lock = Lock()
         self.clients: set = set()
+
+        self.client_event.connect(self.logClientEvent)
+
+    def logClientEvent(self, event_type: str, message: str, value: float):
+        """Logs a connected/disconnected client as event"""
+        EventLog.log('CommandServer', event_type, message, value)
 
     def clientCount(self) -> int:
         """Returns the number of connected clients"""
@@ -331,22 +346,43 @@ class CommandServer(QObject):
 
         with self.clients_lock:
             self.clients.add(client_address)
+            client_count = len(self.clients)
 
+        # the connection of a script of the Scripts tab is not logged (the Scripts tab logs the start and end of the script)
         try:
-            self._handleClient(client_socket, client_address)
+            local = client_address[0] in ('127.0.0.1', client_socket.getsockname()[0])
+        except OSError:
+            local = False
+        logged = not (local and client_address[1] in ScriptServer.client_ports)
+        client = f'{client_address[0]}:{client_address[1]}'
+        if logged:
+            self.client_event.emit('client_connected', f'Client {client} connected ({client_count} connected)', client_count)
+
+        start = monotonic()
+        commands = 0
+        try:
+            commands = self._handleClient(client_socket, client_address)
         finally:
             with self.clients_lock:
                 self.clients.discard(client_address)
+            if logged:
+                self.client_event.emit(
+                    'client_disconnected',
+                    f'Client {client} disconnected after {monotonic() - start:.1f} s and {commands} command{"" if commands == 1 else "s"}',
+                    commands
+                )
 
-    def _handleClient(self, client_socket: socket, client_address):
-        """Handle client commands (loop until the client disconnects)"""
+    def _handleClient(self, client_socket: socket, client_address) -> int:
+        """Handle client commands (loop until the client disconnects), returns the number of received commands"""
 
+        commands = 0
         with client_socket:
             while True:
                 try:
                     cmd = client_socket.recv(self.max_packet).decode(self.encoding)
                     if not cmd:
                         break
+                    commands += 1
 
                     if cmd.lower() in ['help', '?', 'h', '-help', '--help', '-?', '--?', '-h']:
                         self.answerHelp(client_socket)
@@ -364,6 +400,7 @@ class CommandServer(QObject):
                     break
             if self.debug:
                 GlobalConf.logger.debug(f'CommandServer closed connection from {client_address}')
+        return commands
 
     def answerHelp(self, client_socket: socket):
         """Answer help message to client"""

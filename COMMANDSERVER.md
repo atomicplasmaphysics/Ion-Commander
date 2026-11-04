@@ -69,6 +69,10 @@ and the laser, so only do this in a protected lab network.
 If the port is used by another program (e.g. a second Ion Commander), the GUI still runs without the server and the
 status bar shows `CommandServer not running (port 6969: ...)`.
 
+Every connection is logged as event in the database (`client_connected` with the address, `client_disconnected` with
+the duration and the number of commands) and marked in the History plots. Connections of the Scripts tab are not logged
+(the script start and end are). So keep one connection open for many commands instead of connecting for every command.
+
 ## Protocol
 
 **Request:** one command as text, without a line ending (`PSU\n` is not found as device):
@@ -253,6 +257,7 @@ the command as UTF-8 bytes without line ending, read the answer, split it at the
 ## Rules and pitfalls
 
 - **One command at a time per connection**, wait for the answer (see [Framing](#protocol)).
+- **Keep the connection open** for many commands: every connect/disconnect is logged as event (see [Connection](#connection)).
 - **Always use a timeout.** If a device loses its connection while executing a command, the GUI starts reconnecting
   and this command is never answered.
 - **Never call `open` or `close`** (or other functions of the connection itself like `read`, `write`, `query`): they

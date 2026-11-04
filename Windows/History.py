@@ -763,7 +763,8 @@ class HistoryWindow(TabWidget):
                 movable=False,
                 pen=pg.mkPen(color=color, width=1, style=Qt.PenStyle.DashLine),
                 label=f'{source}: {event_type}',
-                labelOpts={'position': 0.95, 'color': color, 'rotateAxis': (1, 0), 'anchors': [(0, 0), (0, 0)]}
+                # the end of the text is at the top of the plot, so the text runs downwards inside the plot (and not out of it)
+                labelOpts={'position': 0.98, 'color': color, 'rotateAxis': (1, 0), 'anchors': [(1, 0), (1, 0)]}
             )
             line.setToolTip(f'{datetime.fromtimestamp(timestamp):%Y-%m-%d %H:%M:%S} {source} {event_type}\n{message}')
             self.time_canvas.plotItem.addItem(line, ignoreBounds=True)

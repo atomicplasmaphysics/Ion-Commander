@@ -276,6 +276,9 @@ Do not copy the database file by hand while the program is running, such a copy 
 ### Scripts / CommandServer
 - [x] Documentation of the CommandServer for other programs (`COMMANDSERVER.md`: protocol, states, examples, generated reference of all functions) and a client `Socket/CommandClient.py`
 - [x] CommandServer: an answer for a client that is already gone (timeout, aborted script) terminated the GUI, now it is logged
+- [x] CommandServer: connections of clients are logged as events (`client_connected`/`client_disconnected` with duration and number of commands, not the Scripts tab)
+- [ ] CommandServer: show the connected clients (address, since, commands) in a dialog/tooltip of the status bar
+- [ ] CommandServer: optionally log every command of external clients (not only the connection) into a file, for tracing what another program did
 - [ ] CommandServer: answer with an error if the device loses its connection during a command (now the command is never answered, clients need a timeout)
 - [ ] CommandServer: allowlist/read-only mode for remote clients and a password if the host is not `localhost`
 - [ ] CommandServer: a `list` command that returns the devices and their functions (so clients can discover them without the documentation)
@@ -334,6 +337,8 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] `Events` table for one-time events (interlock trips, lost connections, ...)
 - [x] Log lost connections and reconnects as events
 - [x] Mark the events in the History plots (toggle "Events")
+- [x] History: the labels of the event lines ran upwards out of the plot (only 2-3 letters visible), now they run downwards from the top
+- [ ] History: overlapping event labels (many events close together) are hard to read: group them or show only the lines with a tooltip
 - [x] Log more events: manual connect/disconnect/failed connect of every panel, script start/finish/abort/failed start
 - [ ] Log more events: changes of the EBIS/PSU output state and of the laser state (emission, shutter) by the user or scripts
 - [ ] Database maintenance: archive or thin out old data (e.g. keep 1 s data for 30 days, 1 min averages afterwards)

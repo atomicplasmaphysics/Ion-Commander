@@ -2,9 +2,34 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.99 (2026-11-04)
+
+**Events for CommandServer clients, event labels in the History are no longer cut off**
+
+CommandServer: every client connection is logged as event (source "CommandServer"):
+- client_connected: "Client 127.0.0.1:50312 connected (1 connected)", value = connected clients
+- client_disconnected: "... disconnected after 0.3 s and 2 commands", value = number of commands
+The events are emitted in the thread of the client and logged in the GUI thread (Qt signal), because the database is
+used there. Connections of the Scripts tab are not logged (the Scripts tab logs start/end of the script): the
+ScriptServer binds its socket before connecting and registers its local port in ScriptServer.client_ports, so the
+CommandServer knows it already when it accepts the connection (no race). The port is removed when the socket is closed
+(finish, stop, failed connect).
+
+History: the labels of the event lines started at 95 % of the height and ran upwards out of the plot, only 2-3 letters
+were visible (e.g. "Scri", "EBI"). Now the end of the label is at the top and the text runs downwards inside the plot.
+Checked with a screenshot of a scratch database: all labels are inside the plot (before: all cut).
+
+COMMANDSERVER.md: connections are logged, keep one connection open for many commands.
+README: TODOs updated and extended.
+
+Tested with a real CommandServer and a fake device on a free port (not the one of the running GUI), events to a list:
+external client -> connected/disconnected with 2 commands, logged in the GUI thread; a script of the ScriptServer -> no
+client events; failed script connect -> port removed; plain socket without commands -> logged. Earlier tests and the
+GUI startup test: ALL OK.
+
 ## v0.1.98 (2026-11-03)
 
-**Camera: logging of the beam position (crosshair) with the switch "Log beam"**
+**Camera: logging of the beam position (crosshair) with the switch "Log beam"** (2c0fe3d)
 
 Camera panel: new switch "Log beam" next to "Crosshair" (off at every start, so nothing is logged by default).
 While it is on, the beam of the latest image is stored in the database at every logging interval:
