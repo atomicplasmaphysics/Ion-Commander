@@ -15,6 +15,7 @@ import sys
 import tempfile
 from contextlib import contextmanager
 from glob import glob
+from time import monotonic, sleep
 
 
 import numpy as np
@@ -163,11 +164,15 @@ class CameraConnection:
     Connection to one camera
 
     :param camera_id: serial number (PySpin) or index (harvesters)
-    :param timeout: timeout for grabbing an image in ms
+    :param timeout: minimum timeout for grabbing an image in ms (longer for long exposure times)
     """
+
+    # time between two checks for a new image in s (the GIL is released in between)
+    poll_interval = 0.005
 
     def __init__(self, camera_id: str, timeout: int = 2000):
         self.camera_id = str(camera_id)
+        self.minimum_timeout = timeout
         self.timeout = timeout
         self.backend = availableBackend()
 
@@ -309,6 +314,8 @@ class CameraConnection:
             self._camera.ExposureTime.SetValue(exposure)
         elif self.backend == 'harvesters':
             self._node('ExposureTime').value = exposure
+        # a long exposure is no timeout
+        self.timeout = max(self.minimum_timeout, int(2 * exposure / 1000 + 1000))
 
     def getExposure(self) -> float:
         """Returns the exposure time in µs"""
@@ -388,13 +395,26 @@ class CameraConnection:
         elif self.backend == 'harvesters' and self._acquirer is not None:
             self._acquirer.stop()
 
-    def grabImage(self) -> np.ndarray:
-        """Returns the next image as 2D numpy array (starts the acquisition if needed)"""
+    def restartAcquisition(self):
+        """Stops and starts the acquisition again (recovers a camera that stopped sending images)"""
 
+        try:
+            self.stopAcquisition()
+        except Exception as error:
+            GlobalConf.logger.info(f'Camera: stopping the acquisition failed: {error}')
+        self.acquiring = False
         self.startAcquisition()
 
+    def _tryGrab(self) -> np.ndarray | None:
+        """Returns an image if one is ready within about 1 ms, otherwise None"""
+
         if self.backend == 'pyspin':
-            image = self._camera.GetNextImage(self.timeout)
+            try:
+                image = self._camera.GetNextImage(1)
+            except PySpin.SpinnakerException as error:
+                if getattr(error, 'errorcode', None) == getattr(PySpin, 'SPINNAKER_ERR_TIMEOUT', -1011):
+                    return None
+                raise
             try:
                 if image.IsIncomplete():
                     raise ConnectionError(f'Incomplete image (status {image.GetImageStatus()})')
@@ -402,9 +422,34 @@ class CameraConnection:
             finally:
                 image.Release()
 
-        with self._acquirer.fetch(timeout=self.timeout / 1000) as buffer:
+        # try_fetch returns None if there is no complete image yet (internally it waits 1 ms per call)
+        buffer = self._acquirer.try_fetch(timeout=0.001)
+        if buffer is None:
+            return None
+        with buffer:
             component = buffer.payload.components[0]
             return np.array(component.data, copy=True).reshape(component.height, component.width)
+
+    def grabImage(self) -> np.ndarray:
+        """
+        Returns the next image as 2D numpy array (starts the acquisition if needed), raises TimeoutError if there is none within
+        the timeout.
+
+        The camera libraries (genicam of harvesters, maybe also PySpin) keep the Python GIL while they wait for an image, so
+        a long wait inside them freezes all other threads, also the GUI (a camera that stopped sending images made the GUI lag
+        for hours). Here the waiting is done in short steps with a sleep in between, which releases the GIL.
+        """
+
+        self.startAcquisition()
+
+        deadline = monotonic() + self.timeout / 1000
+        while True:
+            image = self._tryGrab()
+            if image is not None:
+                return image
+            if monotonic() > deadline:
+                raise TimeoutError(f'No image within {self.timeout / 1000:g} s')
+            sleep(self.poll_interval)
 
 
 def beamStatistics(image: np.ndarray, maximum_value: int, background_percentile: float = 10) -> dict[str, float]:

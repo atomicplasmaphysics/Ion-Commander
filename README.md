@@ -27,6 +27,7 @@ Optional (for the camera in the Monitor tab, the Spinnaker SDK/SpinView must be 
 Without them no camera is available.
 "Log beam" in the camera panel stores the centroid (crosshair), FWHM, maximum and saturation of the beam in the table `Camera` (History tab) at every logging interval, only while new images arrive (live image).
 With `harvesters` the Blackfly S (BFS-U3-16S2M, 1440x1080) delivers ~200 fps; the live view shows ~30 fps (`DefaultParams.camera_live_interval`).
+A camera that stops sending images (seen after many hours of live image) is recovered automatically: after 3 failed images the acquisition is restarted, after 6 the camera is reconnected (live continues), after 2 reconnects without an image the live image stops. All steps are events (source "Camera").
 
 To execute the GUI, download all files from this repository and execute the `main.py` file from the console.
 ```bash
@@ -243,6 +244,9 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [ ] Camera: compute the beam statistics in the worker thread and optionally on a downsampled image
 - [x] Camera: hide the messages "GenTL producer does not implement DS..." of the Spinnaker producer at startup (logged at debug level)
 - [ ] Camera: show the backend (PySpin/harvesters) and the producer version in the panel
+- [x] Camera: GUI lagged for hours when the camera stopped sending images (genicam keeps the GIL while it waits for an image, 2 s timeouts in a row): waiting in 1 ms steps with sleeps, timeout scales with the exposure, automatic restart/reconnect
+- [ ] Camera: find the cause of the stalls (seen 2026-10-28 12:00, 10-29 19:49 for 13 h, 11-05 07:51): check USB selective suspend / power saving of the USB controller and the Windows power plan, the camera temperature and the Spinnaker driver version
+- [ ] Threaded connections: other libraries that keep the GIL in blocking calls (check TLPMx, LucidControl) and a watchdog that logs if the GUI thread was blocked for more than 0.5 s
 - [x] EBIS: use a `DeviceWrapper` like the PSU so it can be controlled via CommandServer/Scripts
 - [x] Add EBIS to the CommandServer (device name `EBIS`, the pressure interlock still limits the heating current)
 - [ ] EBIS via CommandServer: map logical channels (Cathode, DT1, ...) to the physical MICC channels, like the GUI does

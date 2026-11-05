@@ -2,9 +2,45 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.101 (2026-11-05)
+
+**Camera: no GUI lag and automatic recovery when the camera stops sending images**
+
+Log analysis: the camera stopped sending images several times while the live image was running (2026-10-28 12:00,
+2026-10-29 19:49 until the next morning = 13 h, 2026-11-05 07:51 until the manual reconnect at 08:02). It never
+recovered by itself: every ~2 s "Camera: TimeoutException" + "invalid image" (27,000 lines). Only a manual
+disconnect/connect helped.
+
+Cause of the GUI lag: harvesters' fetch() loops over genicam's update_event_data(1 ms), and the genicam module
+(_gentl.pyd) never releases the GIL (no PyEval_SaveThread in it). So while the worker waits for an image the GUI
+thread hardly gets the GIL; a stalled camera did this for 2 s, again and again (the next request starts right after
+the timeout). Long exposures had the same effect in normal live mode.
+
+Connection/Camera.py:
+- grabImage polls with try_fetch(timeout=1 ms) (PySpin: GetNextImage(1)) and sleeps 5 ms in between, which releases
+  the GIL; raises TimeoutError after the timeout
+- the timeout scales with the exposure (2 x exposure + 1 s, at least 2 s), a long exposure is no timeout anymore
+- restartAcquisition(): stop + start of the acquisition
+
+Windows/Camera.py: failed images in a row are counted
+- 3: the acquisition is restarted (event "stalled")
+- 6: the camera is reconnected, the live image continues (event "reconnect")
+- after 2 reconnects without an image in between: the live image is stopped (event "live_stopped"), no endless
+  reconnects
+- an image after a stall: event "recovered"; a lost connection also resumes the live image after the auto reconnect
+- "invalid image" is only logged for the first failed image of a series
+- toggleLive split into startLive/stopLive
+
+Tested with a fake camera class (no camera): polling releases the GIL (another thread keeps running during a 0.3 s
+timeout), timeout from exposure, restart heals -> stalled + recovered, restart does not help -> reconnect with live
+continuing, permanent stall -> 2 reconnects then live stopped, live restartable.
+
+README: recovery described, TODOs (find the cause of the stalls: USB power saving etc., other libraries holding the
+GIL, GUI-blocked watchdog).
+
 ## v0.1.100 (2026-11-04)
 
-**Laser faults and warnings as events, rrSet unit in Hz**
+**Laser faults and warnings as events, rrSet unit in Hz** (013c78a)
 
 Laser panel: the active faults and warnings (read every update interval for the fault table) are compared with the
 previous reading, new and cleared codes are logged as events (source "Laser", value = code):

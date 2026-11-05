@@ -34,6 +34,11 @@ class CameraVBoxLayout(QVBoxLayout):
     Panel for a FLIR/Teledyne camera (as used with SpinView): live image, exposure, gain, beam statistics, saving images
     """
 
+    # failed images in a row after which the acquisition is restarted / the camera is reconnected
+    restart_after = 3
+    reconnect_after = 6
+    max_recovers = 2
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
@@ -50,6 +55,12 @@ class CameraVBoxLayout(QVBoxLayout):
         self.maximum_value = 4095
         self.grab_pending = False
         self.frame_times: list[float] = []
+        # failed images in a row (a camera that stopped sending images is restarted and then reconnected)
+        self.failed_grabs = 0
+        # the live image was running when the connection was lost, it is started again after the reconnect
+        self.resume_live = False
+        # reconnects without an image in between (the live image is stopped after <max_recovers>)
+        self.recover_count = 0
         # statistics of the latest image and when it arrived (monotonic), for the logging
         self.beam_statistics: dict | None = None
         self.beam_time = 0.
@@ -190,6 +201,7 @@ class CameraVBoxLayout(QVBoxLayout):
 
         was_connected = self.indicator_connection.value()
         self.auto_reconnect.stop()
+        self.resume_live = False
         self.connect()
         self.auto_reconnect.logManual(was_connected, self.indicator_connection.value())
 
@@ -197,17 +209,47 @@ class CameraVBoxLayout(QVBoxLayout):
         """Called if the connection to the camera was lost: disconnects and tries to reconnect periodically"""
 
         GlobalConf.logger.warning('Camera: Connection lost')
+        self.resume_live = self.resume_live or self.live_timer.isActive()
         self.unconnect()
         if self.last_port:
             self.auto_reconnect.start()
 
     def reconnect(self) -> bool:
-        """Tries to reconnect silently to the last camera, returns True if connected"""
+        """Tries to reconnect silently to the last camera, returns True if connected (and starts the live image again if it was running)"""
 
         if not self.device_wrapper.threaded_connection.isDummy():
             return True
         self.connect(self.last_port, False)
-        return self.indicator_connection.value()
+        if not self.indicator_connection.value():
+            return False
+        if self.resume_live:
+            self.resume_live = False
+            self.startLive()
+        return True
+
+    def recover(self):
+        """Reconnects to a camera that sends no images anymore (keeps the live image running)"""
+
+        if self.recover_count >= self.max_recovers:
+            GlobalConf.logger.error(f'Camera: still no image after {self.recover_count} reconnects, live image stopped')
+            EventLog.log('Camera', 'live_stopped', f'Still no image after {self.recover_count} reconnects, live image stopped (check the camera/USB)', self.recover_count)
+            self.stopLive()
+            self.failed_grabs = 0
+            self.recover_count = 0
+            return
+        self.recover_count += 1
+        GlobalConf.logger.warning(f'Camera: still no image after restarting the acquisition, reconnecting')
+        EventLog.log('Camera', 'reconnect', f'Still no image after restarting the acquisition ({self.failed_grabs} failed images), reconnecting', self.failed_grabs)
+
+        self.resume_live = self.resume_live or self.live_timer.isActive()
+        camera_id = self.last_port
+        self.unconnect()
+        if camera_id and self.reconnect():
+            GlobalConf.logger.info('Camera: reconnected')
+            return
+        GlobalConf.logger.warning('Camera: reconnect failed, trying again periodically')
+        if camera_id:
+            self.auto_reconnect.start()
 
     def connect(self, camera_id: str = '', messagebox: bool = True):
         """
@@ -294,6 +336,7 @@ class CameraVBoxLayout(QVBoxLayout):
 
         self.live_timer.stop()
         self.grab_pending = False
+        self.failed_grabs = 0
         self.frame_times = []
         self.indicator_connection.setValue(False)
         self.status_connection.setText('Not connected')
@@ -347,14 +390,26 @@ class CameraVBoxLayout(QVBoxLayout):
         """Starts/stops the live image"""
 
         if self.live_timer.isActive():
-            self.live_timer.stop()
-            self.button_live.setText('Start live')
+            self.stopLive()
             return
+        self.startLive()
+
+    def startLive(self):
+        """Starts the live image"""
+
         if not self.checkConnection():
             return
         self.frame_times = []
+        self.failed_grabs = 0
         self.live_timer.start()
         self.button_live.setText('Stop live')
+
+    def stopLive(self):
+        """Stops the live image"""
+
+        self.resume_live = False
+        self.live_timer.stop()
+        self.button_live.setText('Start live')
 
     def grabImage(self):
         """Requests one image (only one request at a time, so slow cameras do not fill the queue)"""
@@ -371,8 +426,14 @@ class CameraVBoxLayout(QVBoxLayout):
 
         self.grab_pending = False
         if not isinstance(image, np.ndarray) or image.ndim != 2:
-            GlobalConf.logger.error(f'Camera: invalid image: {image}')
+            self.grabFailed(image)
             return
+
+        if self.failed_grabs >= self.restart_after:
+            GlobalConf.logger.info(f'Camera: images again after {self.failed_grabs} failed images')
+            EventLog.log('Camera', 'recovered', f'The camera sends images again after {self.failed_grabs} failed images', self.failed_grabs)
+        self.failed_grabs = 0
+        self.recover_count = 0
 
         self.image = image
         # pyqtgraph expects (x, y) axis order
@@ -403,6 +464,26 @@ class CameraVBoxLayout(QVBoxLayout):
         self.frame_times = [t for t in self.frame_times if now - t < 2] + [now]
         if len(self.frame_times) > 1:
             self.status_fps.setText(f'{(len(self.frame_times) - 1) / (self.frame_times[-1] - self.frame_times[0]):.1f} fps')
+
+    def grabFailed(self, error):
+        """
+        No image (usually a timeout). A camera that stopped sending images does not recover by itself (it happened after many
+        hours of live image), so the acquisition is restarted and if that does not help, the camera is reconnected.
+
+        :param error: exception (or invalid result) instead of the image
+        """
+
+        self.failed_grabs += 1
+        if self.failed_grabs == 1:
+            GlobalConf.logger.error(f'Camera: invalid image: {error}')
+
+        if self.failed_grabs == self.restart_after:
+            GlobalConf.logger.warning(f'Camera: no image {self.failed_grabs} times in a row, restarting the acquisition')
+            EventLog.log('Camera', 'stalled', f'No image {self.failed_grabs} times in a row ({error}), restarting the acquisition', self.failed_grabs)
+            self.device_wrapper.threaded_connection.restartAcquisition()
+
+        elif self.failed_grabs >= self.reconnect_after:
+            self.recover()
 
     def updateCrosshair(self):
         """Shows/hides the crosshair"""
