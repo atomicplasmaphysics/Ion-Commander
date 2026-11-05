@@ -266,6 +266,8 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [ ] Monaco: show the datalogger (e.g. chiller temperature, faults of the last days) in the Laser panel or the History tab
 - [ ] ISEG: implement MICC user calibration commands (`# TODO` in `Connection/ISEG.py`)
 - [x] Include the device name in error messages of `ThreadedConnection.handleError`
+- [x] Startup check of the packages (`Utility/Requirements.py`, from `requirements.txt`): a missing or broken package stops with a message box and the pip command instead of a traceback, wrong versions and missing optional packages (harvesters) are logged as warnings (test: `python -m Utility.Requirements`)
+- [ ] Add the optional camera packages (harvesters, PySpin) and the Thorlabs/Spinnaker drivers to the installation notes in the README
 - [x] Get limits, units and decimals of PSU/EBIS spinboxes right, and move the input ranges to `DefaultParams` (editable in the preferences)
 - [x] PSU/EBIS: limit the voltage/current fields to the nominal values reported by the ISEG (`:READ:VOLT:NOM?`, `:READ:CURR:NOM?`) after connecting (smaller one of nominal value and preference)
 - [x] Power Meter: searching (~6 s), connecting (~1.3 s) and disconnecting (~2 s) in the background (the GUI hung, the search ran on every connect/disconnect)

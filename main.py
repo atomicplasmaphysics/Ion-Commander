@@ -1,6 +1,14 @@
-from sys import argv
+from sys import argv, exit
 from platform import system
 import logging
+
+# check the installed packages first (only the standard library is used): a missing or broken package gives a message
+# with the command to install it instead of a traceback
+from Utility.Requirements import checkPackages, report
+
+PACKAGE_PROBLEMS = checkPackages()
+if not report(PACKAGE_PROBLEMS):
+    exit(1)
 
 # this line is not the hero we deserved, but the hero we needed
 # don't delete plz
@@ -27,6 +35,9 @@ def main():
 
     # set up logging level
     setupLogging(logging.DEBUG)
+    # packages with a wrong version or optional packages that are missing (the program starts anyway)
+    for problem in PACKAGE_PROBLEMS:
+        GlobalConf.logger.warning(f'Package check: {problem.text}')
 
     # ctypes.windll only works in Windows
     if system() == 'Windows':

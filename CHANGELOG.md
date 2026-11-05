@@ -2,9 +2,34 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.113 (2026-11-05)
+
+**Startup check of the installed packages instead of a traceback**
+
+New Utility/Requirements.py (standard library only, so it works even without PyQt6):
+- reads the packages and version specifiers from requirements.txt (comments, options and markers are skipped)
+- imports every package (PyQt6 as PyQt6.QtWidgets, pyserial as serial; duckdb first like main.py does) and sorts the
+  result into: missing (not installed), broken (installed, but the import fails, e.g. "DLL load failed") and wrong
+  version (>=, <, ==, !=, ~= checked without the packaging module)
+- optional packages (harvesters for the camera) are only warnings
+- report(): if a required package is missing or broken, the problem and the pip command that installs it
+  (with the version specifier, --force-reinstall for broken ones, with the python of the venv) are printed and shown
+  in a Windows message box; returns False so the program does not start
+- python -m Utility.Requirements prints the result of the installed packages
+
+main.py: runs the check before duckdb/PyQt6/the GUI are imported and exits with code 1 if a required package is
+missing; version warnings and missing optional packages are logged as warnings after the logging is set up.
+
+Tested: parsing, version comparison, a missing package, a broken package (fake module raising "DLL load failed"),
+a too old version, a missing optional package, main.py in a subprocess with a missing package (exit code 1, message
+with the pip command, no traceback), main.py with the installed packages (no problem), the check takes about 0.1 s
+on top of the imports that happen anyway.
+
+README: TODOs updated.
+
 ## v0.1.112 (2026-11-05)
 
-**Power Meter: missing Thorlabs driver explained once, panel shows "No driver"**
+**Power Meter: missing Thorlabs driver explained once, panel shows "No driver"** (b343236)
 
 Without the Thorlabs driver the startup only printed the error 'path to dll "TLPMX_64.dll" could not be found'
 (once for the search and again for the connection to the last port), without saying what it means.
