@@ -2,9 +2,35 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.117 (2026-11-05)
+
+**Pressure: click on the small graph shows the gauge in the History tab, orange line while rising**
+
+Utility/Layouts.py, PressureSparkline:
+- clicked signal (left click), pointing hand cursor, hint in the tooltip
+- trend(): change in % per minute from a straight line through log10(pressure) over the shown readings (robust
+  against noise; None with less than 5 readings or less than a quarter of the minute)
+- the line (and the dot of the last reading) is orange while the trend is above DefaultParams.pressure_trend_rise,
+  if DefaultParams.pressure_trend_color is on; the tooltip shows the trend and "(rising)"
+
+Config/GlobalConf.py: pressure_trend_color (true) and pressure_trend_rise (10 %/min), editable in the preferences
+(new group "Pressure").
+
+Windows/Pressure.py: PressureVBoxLayout.history_requested(name), emitted by the graph of every gauge (ADC and RS485).
+Windows/History.py: showName(table, name, start, end, log_y): selects only this curve (all others deselected), stops
+the auto update, sets the range and the log-y axis and updates the preview; False if the name is not in the list.
+Windows/Main.py: showPressureHistory(): last hour of the gauge with log-y in the History tab, brings the main window to
+the front (the pressure panel may be popped out); a gauge without logged pressures only gives a status bar message.
+
+Tested: trend of a rising (+12.7 %/min, orange pixels), a noisy flat, a falling and a too short series, switching the
+color off, click signal; main window on a scratch DB: click on the PITBUL graph selects only PITBUL in the History
+tab with one hour and log-y, an unknown name changes nothing; sparkline, preferences and GUI startup tests: ALL OK.
+
+README: TODOs updated.
+
 ## v0.1.116 (2026-11-05)
 
-**Scripts: WAIT_UNTIL conditions and variables from device answers**
+**Scripts: WAIT_UNTIL conditions and variables from device answers** (60e4eea)
 
 Until now every value of a script was known before the start (the steps are built when the script is parsed), so a
 script could not wait for a pressure or use a measured value. Both work now; the waiting is done by reading the

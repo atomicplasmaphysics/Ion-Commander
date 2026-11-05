@@ -393,6 +393,52 @@ class HistoryWindow(TabWidget):
             if not item.isHidden():
                 item.setCheckState(state)
 
+    def showName(self, table_name: str, name: str, start_time: datetime, end_time: datetime, log_y: bool | None = None) -> bool:
+        """
+        Shows only one curve (e.g. a pressure gauge) in a time range: all other curves are deselected, the auto update is
+        switched off and the preview is updated
+
+        :param table_name: name of the table (e.g. "PressureReadings")
+        :param name: name of the curve in a table with names (gauge name), or the column name
+        :param start_time: start of the range
+        :param end_time: end of the range
+        :param log_y: logarithmic y-axis (None: unchanged)
+        :returns: False if the curve is not in the selection (nothing is changed)
+        """
+
+        tables = [table.name for table in self.database.tables]
+        if table_name not in tables:
+            return False
+        index = tables.index(table_name)
+        # the name may be new (renamed or added gauge)
+        self.updateLabels()
+        table = self.database.tables[index]
+        columns = [] if table.track_names else list(table.structure.keys())[1:]
+
+        def matches(row: int, item: QListWidgetItem) -> bool:
+            return item.data(Qt.ItemDataRole.UserRole) == name if table.track_names else columns[row] == name
+
+        listwidget = self.selection_listwidgets[index]
+        if not any(matches(row, item) for row, item in enumerate(self.listItems(listwidget))):
+            return False
+        for other_index, other in enumerate(self.selection_listwidgets):
+            for row, item in enumerate(self.listItems(other)):
+                selected = other_index == index and matches(row, item)
+                item.setCheckState(Qt.CheckState.Checked if selected else Qt.CheckState.Unchecked)
+                if selected:
+                    other.scrollToItem(item)
+
+        if self.auto_update_button.value():
+            self.auto_update_button.indicator_led.setValue(False)
+            self.autoUpdate()
+        if log_y is not None and self.button_log_y_preview.value() != log_y:
+            self.button_log_y_preview.indicator_led.setValue(log_y)
+            self.logYAxis()
+        self.start_datetime_widget.setTime(start_time)
+        self.end_datetime_widget.setTime(end_time)
+        self.updatePreview()
+        return True
+
     def getTimeRange(self) -> tuple[int, int] | None:
         """Returns the selected (start, end) timestamps or None (with a message box) if they are invalid"""
 

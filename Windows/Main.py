@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 
@@ -122,6 +122,7 @@ class MainWindow(QMainWindow):
         # store the current labels of the logged columns (rename-proof history)
         self.updateDatabaseLabels()
         self.control_window.pressure_group_vbox.gauges_changed.connect(self.updateDatabaseLabels)
+        self.control_window.pressure_group_vbox.history_requested.connect(self.showPressureHistory)
 
         #
         # MENU BAR
@@ -334,6 +335,20 @@ class MainWindow(QMainWindow):
         self.database_backups.updateTable()
         self.database_backups.show()
         self.database_backups.raise_()
+
+    def showPressureHistory(self, name: str):
+        """Shows the last hour of a pressure gauge in the History tab (click on the small graph of the gauge)"""
+
+        now = datetime.now()
+        if not self.history_window.showName(self.database.pressure_table.name, name, now - timedelta(hours=1), now, log_y=True):
+            self.writeStatusBar(f'"{name}" has no logged pressures yet')
+            return
+        self.tabs.setCurrentWidget(self.history_window)
+        # the panel may be popped out: bring the main window to the front
+        if self.isMinimized():
+            self.showNormal()
+        self.raise_()
+        self.activateWindow()
 
     def showLegacyPressure(self):
         """Opens the dialog to check and delete the old pressure tables"""

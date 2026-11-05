@@ -34,7 +34,7 @@ import pyqtgraph as pg
 import matplotlib.pyplot as plt
 
 
-from Config.GlobalConf import GlobalConf
+from Config.GlobalConf import GlobalConf, DefaultParams
 from Config.StylesConf import Colors, Styles, Forms
 
 from Log.Logger import matplotlibLogLevel
@@ -1975,12 +1975,18 @@ class PressureSparkline(QWidget):
     axis (now - 60 s .. now, moves with the time also without new readings), logarithmic pressure axis scaled to the
     values (at least <min_decades>, so noise does not look like a big change). Missing readings (0/None) are gaps.
     The tooltip shows the minimum and maximum. It takes the free width it gets, its size hint is small, so it does not
-    make its layout wider.
+    make its layout wider. The line is orange while the pressure rises (trend of the shown minute above
+    DefaultParams.pressure_trend_rise %/min, can be switched off with DefaultParams.pressure_trend_color).
+    A click emits <clicked> (the panel opens the History tab with this gauge).
 
     :param window: shown time span in s
     """
 
     min_decades = 0.2
+    # the trend is only calculated from this many readings on
+    min_trend_values = 5
+
+    clicked = pyqtSignal()
 
     # one timer repaints all graphs, so the time axis moves on
     _instances: WeakSet = WeakSet()
@@ -1992,7 +1998,8 @@ class PressureSparkline(QWidget):
         self.values: deque[tuple[float, float]] = deque()
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setMinimumWidth(24)
-        self.setToolTip('Pressure of the last minute (logarithmic, no readings yet)')
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(f'Pressure of the last minute (logarithmic, no readings yet){self.click_hint}')
 
         PressureSparkline._instances.add(self)
         if PressureSparkline._timer is None:
@@ -2064,12 +2071,50 @@ class PressureSparkline(QWidget):
         start = time() - self.window
         return [(timestamp, pressure) for timestamp, pressure in self.values if timestamp >= start]
 
+    click_hint = '\nClick: History tab with this gauge (last hour)'
+
+    def trend(self) -> float | None:
+        """
+        Change of the pressure in % per minute: straight line through log10(pressure) over the time of the shown
+        readings (robust against single noisy readings). None if there are too few readings.
+        """
+
+        values = [(timestamp, log10(pressure)) for timestamp, pressure in self.visibleValues() if pressure == pressure]
+        if len(values) < self.min_trend_values:
+            return None
+        times = np.array([value[0] for value in values])
+        logs = np.array([value[1] for value in values])
+        if times[-1] - times[0] < self.window / 4:
+            return None
+        slope = np.polyfit(times - times[0], logs, 1)[0]
+        return (10 ** (slope * 60) - 1) * 100
+
+    def rising(self) -> bool:
+        """True if the line is drawn in orange (trend above DefaultParams.pressure_trend_rise, if enabled)"""
+
+        if not DefaultParams.pressure_trend_color:
+            return False
+        trend = self.trend()
+        return trend is not None and trend > DefaultParams.pressure_trend_rise
+
     def _updateToolTip(self):
         pressures = [pressure for _, pressure in self.visibleValues() if pressure == pressure]
         if not pressures:
-            self.setToolTip('Pressure of the last minute (logarithmic, no readings)')
+            self.setToolTip(f'Pressure of the last minute (logarithmic, no readings){self.click_hint}')
             return
-        self.setToolTip(f'Pressure of the last minute (logarithmic): min {min(pressures):.2E} mbar, max {max(pressures):.2E} mbar, last {pressures[-1]:.2E} mbar')
+        trend = self.trend()
+        trend_text = f', trend {trend:+.1f} %/min' if trend is not None else ''
+        self.setToolTip(
+            f'Pressure of the last minute (logarithmic): min {min(pressures):.2E} mbar, max {max(pressures):.2E} mbar, '
+            f'last {pressures[-1]:.2E} mbar{trend_text}{" (rising)" if self.rising() else ""}{self.click_hint}'
+        )
+
+    def mouseReleaseEvent(self, event):
+        """A click with the left button emits <clicked>"""
+
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -2100,7 +2145,8 @@ class PressureSparkline(QWidget):
             y = area.bottom() - (log10(pressure) - low) / (high - low) * area.height()
             return QPointF(x, y)
 
-        line = QColor(Colors.color_blue_light)
+        # orange while the pressure rises
+        line = QColor(Colors.color_orange if self.rising() else Colors.color_blue_light)
         painter.setPen(QPen(line, 1.5))
         path = QPainterPath()
         drawing = False

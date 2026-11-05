@@ -317,7 +317,9 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [ ] Scripts: warn if a script file was changed outside of the GUI while it is open in the editor (reload/keep)
 - [x] Script editor: a tab (indentation) is as wide as two spaces (was the Qt default of 80 px)
 - [ ] Script editor: Tab/Shift+Tab indent/unindent all selected lines
-- [ ] Pressure: click on the small graph opens the History tab with this gauge and the last hour; optional color of the line by trend (rising = orange)
+- [x] Pressure: click on the small graph opens the History tab with only this gauge, the last hour and log-y; line orange while the pressure rises (trend of the shown minute > 10 %/min, both in the preferences, group "Pressure"), trend in the tooltip
+- [ ] Pressure: right click on the small graph with "last 10 min / day / week" in the History tab
+- [ ] History: a back button that restores the selection and time range from before a jump (e.g. from a pressure graph)
 
 ### Scripts / CommandServer
 - [x] Documentation of the CommandServer for other programs (`COMMANDSERVER.md`: protocol, states, examples, generated reference of all functions) and a client `Socket/CommandClient.py`

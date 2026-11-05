@@ -682,6 +682,8 @@ class PressureVBoxLayout(QVBoxLayout):
 
     # emitted if a gauge was added, renamed or removed: old name, new name (empty if it was not renamed)
     gauges_changed = pyqtSignal(str, str)
+    # emitted with the name of a gauge whose small graph was clicked (the main window shows its history)
+    history_requested = pyqtSignal(str)
 
     max_columns = 4
 
@@ -873,6 +875,7 @@ class PressureVBoxLayout(QVBoxLayout):
             lambda step: self.moveGauge(gauge, step)
         )
         gauge.key_text = PressureTable.gaugeADC(channel)
+        gauge.history.clicked.connect(lambda: self.history_requested.emit(gauge.name))
         gauge.combobox_type = ComboBox(entries=list(pressure_gauge_types), default=list(pressure_gauge_types).index(gauge_type))
         gauge.combobox_type.setToolTip('Type of the gauge, used to convert the voltage of the channel to the pressure')
         gauge.combobox_type.currentIndexChanged.connect(lambda: self.gaugeTypeChanged(channel))
@@ -904,6 +907,7 @@ class PressureVBoxLayout(QVBoxLayout):
             lambda step: self.moveGauge(gauge, step)
         )
         gauge.key_text = PressureTable.gaugeRS485(address)
+        gauge.history.clicked.connect(lambda: self.history_requested.emit(gauge.name))
         gauge.button_degas = IconButton()
         gauge.button_degas.setIcon(getIcon('flame.svg'))
         gauge.button_degas.clicked.connect(lambda: self.rs485.degasPressed(address))

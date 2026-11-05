@@ -66,6 +66,10 @@ class DefaultParams:
     # channels of the EBIS panel (the allowed potential differences between them are set in the preferences)
     ebis_channel_names = ['Cathode', 'Drift Tube 1', 'Drift Tube 2', 'Drift Tube 3', 'Repeller']
 
+    # pressure panel: line of the small graphs (last minute) in orange while the pressure rises by more than this
+    pressure_trend_color = True
+    pressure_trend_rise = 10.
+
     # laser parameters
     laser_ip = (169, 254, 21, 151)
     laser_port = 23
@@ -160,6 +164,8 @@ class DefaultParams:
         'ebis_heating_ramp_maximum': ('EBIS', 'Maximum speed of the heating current ramp', 'A/min', 0, 100),
         'ebis_interlock_current_maximum': ('EBIS', 'Maximum of the heating current fields of the pressure interlock', 'A', 0, 100),
         'ebis_ramp_speed_maximum': ('EBIS', 'Maximum ramp speed of the MICC (% of the nominal voltage per second)', '%/s', 0, 100),
+        'pressure_trend_color': ('Pressure', 'Line of the small graphs (last minute) in orange while the pressure rises (true/false)', '', None, None),
+        'pressure_trend_rise': ('Pressure', 'Rise of the pressure from which the line is orange (trend of the shown minute)', '%/min', 0.1, 10000),
         'laser_ip': ('Laser', 'Default IP address of the laser', '', None, None),
         'laser_port': ('Laser', 'Default port of the laser', '', 1, 65535),
         'laser_chiller_temperature_low': ('Laser', 'Lower limit of the chiller temperature', '°C', -50, 100),
@@ -305,7 +311,7 @@ class GlobalConf:
     title = 'Ion Commander'
 
     # version (single source of truth - update only here)
-    version = '0.1.116'
+    version = '0.1.117'
 
     # logger
     logger = logging.getLogger(title)
