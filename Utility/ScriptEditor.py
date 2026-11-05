@@ -356,6 +356,8 @@ class ScriptEditor(FileEditor):
     completion_role = Qt.ItemDataRole.UserRole + 1
     insert_role = Qt.ItemDataRole.UserRole + 2
     kind_role = Qt.ItemDataRole.UserRole + 3
+    # width of a tab in spaces
+    tab_width = 2
 
     def __init__(self, parent=None, catalog: ScriptCatalog | None = None, **kwargs):
         super().__init__(parent, **kwargs)
@@ -374,6 +376,17 @@ class ScriptEditor(FileEditor):
         self.completer.highlighted[QModelIndex].connect(self.showCompletionDoc)
         # start of the text that is replaced by the completion (position in the document)
         self.completion_start = 0
+        self.updateTabWidth()
+
+    def updateTabWidth(self):
+        """A tab (indentation of the blocks) is as wide as two spaces (Qt default: 80 px)"""
+        self.setTabStopDistance(self.tab_width * self.fontMetrics().horizontalAdvance(' '))
+
+    def changeEvent(self, event):
+        """Keeps the tab width when the font changes"""
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.FontChange:
+            self.updateTabWidth()
 
     def setCatalog(self, catalog: ScriptCatalog):
         """Sets the known devices and functions"""

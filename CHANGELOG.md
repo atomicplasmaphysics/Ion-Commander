@@ -2,9 +2,24 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.111 (2026-11-05)
+
+**Script editor: tabs as wide as two spaces**
+
+(v0.1.109 and v0.1.110 are on the branch "oscilloscope".)
+
+Utility/ScriptEditor.py: the indentation of the script blocks (tab characters) was shown with the Qt default tab
+width of 80 px (about 7 characters). ScriptEditor sets the tab stop distance to the width of two spaces of its font
+(class attribute tab_width = 2) and updates it when the font changes (changeEvent FontChange). The files still
+contain tab characters, the script syntax is unchanged.
+
+Tested: offscreen editor (tab = 2 x width of a space, also after a font change).
+
+README: TODOs updated.
+
 ## v0.1.108 (2026-11-05)
 
-**Preferences: IP address of the laser with 4 fields**
+**Preferences: IP address of the laser with 4 fields** (c3cdd8d)
 
 (v0.1.107 is the merge on the branch "oscilloscope".)
 
