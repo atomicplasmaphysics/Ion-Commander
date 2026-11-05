@@ -258,7 +258,8 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Camera: virtual camera removed, auto levels off by default (the color scale covers the range of the camera)
 - [x] Camera: log the beam (centroid/crosshair, FWHM, maximum, saturation) to the database table `Camera` with the switch "Log beam" (off at start, only new images, History tab)
 - [ ] Camera: ROI selection (smaller images = higher frame rate), exposure/gain limits from the camera
-- [ ] Camera: log the beam of every image (not only once per logging interval) into a file during a script/measurement, and `CAMERA` commands to switch the logging on/off
+- [x] Camera: beam of every image into a CSV file (`Images/beam`), switch "Beam file" in the panel and `CAMERA:startBeamLog(name, folder)` / `stopBeamLog()` / `getBeamLog()` for scripts; the panel runs the live image while the log is active (and stops it again if it started it); in `Scripts/example.lsd`
+- [ ] Camera: beam log with an image rate limit (e.g. every n-th image) and an option to also save the raw images of the log
 - [x] Camera: `CAMERA:captureImage(name, fresh, folder)` for scripts: one image saved as PNG/NPY, answer with centroid, FWHM, maximum, saturation and file, shown in the panel; in `Scripts/example.lsd`
 - [ ] Camera: `CAMERA:captureImage` with averaging of several images and an optional ROI, files of a script run in its results folder by default
 - [ ] Camera: warning/event if the beam moves more than a set number of pixels away from a reference position (pointing drift)

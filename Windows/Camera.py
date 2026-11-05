@@ -69,6 +69,15 @@ class CameraVBoxLayout(QVBoxLayout):
         self.live_timer.setInterval(DefaultParams.camera_live_interval)
         self.live_timer.timeout.connect(self.grabImage)
 
+        # beam log into a file (also started by scripts): the panel shows it and runs the live image meanwhile
+        self.beam_log_active = False
+        # the live image was started for the beam log (it is stopped with the log)
+        self.live_for_beam_log = False
+        self.beam_log_timer = QTimer()
+        self.beam_log_timer.setInterval(500)
+        self.beam_log_timer.timeout.connect(self.checkBeamLog)
+        self.beam_log_timer.start()
+
         # Connection Group Box
         self.connection_group_box = QGroupBox('Connection')
         self.addWidget(self.connection_group_box)
@@ -167,7 +176,14 @@ class CameraVBoxLayout(QVBoxLayout):
             '(History tab, table "Camera"). Only new images are logged, so the live image must run. Off after a restart.'
         )
         self.button_log.clicked.connect(self.logToggled)
-        self.settings_grid.addWidgets(self.button_auto_levels, self.button_crosshair, self.button_log)
+        self.button_beam_file = IndicatorLedButton('Beam file', initial_state=False)
+        self.button_beam_file.setToolTip(
+            'Write the beam of EVERY image (centroid, FWHM, maximum, saturation) into a CSV file in "Images/beam",\n'
+            'e.g. during a measurement (scripts: CAMERA:startBeamLog(name) / CAMERA:stopBeamLog()).\n'
+            'The live image is started for it and stopped again afterwards (if it was not running before).'
+        )
+        self.button_beam_file.clicked.connect(self.beamFileToggled)
+        self.settings_grid.addWidgets(self.button_auto_levels, self.button_crosshair, self.button_log, self.button_beam_file)
 
         # Beam statistics
         self.statistics_group_box = QGroupBox('Beam')
@@ -540,6 +556,7 @@ class CameraVBoxLayout(QVBoxLayout):
         """Must be called when application is closed"""
 
         self.live_timer.stop()
+        self.beam_log_timer.stop()
         self.device_wrapper.threaded_connection.close()
 
         last_connection = ''
@@ -550,6 +567,47 @@ class CameraVBoxLayout(QVBoxLayout):
             self.connection.close()
 
         GlobalConf.updateConnections(camera=last_connection)
+
+    def beamFileToggled(self):
+        """Beam file switched on/off in the panel"""
+
+        if not self.checkConnection():
+            self.button_beam_file.indicator_led.setValue(False)
+            return
+        threaded = self.device_wrapper.threaded_connection
+        if self.beam_log_active:
+            threaded.callback(lambda _: self.checkBeamLog(), threaded.stopBeamLog())
+        else:
+            threaded.callback(lambda _: self.checkBeamLog(), threaded.startBeamLog('beam'))
+
+    def checkBeamLog(self):
+        """
+        Shows the state of the beam log (started in the panel or by a script) and runs the live image while it is active, so
+        the file gets every image
+        """
+
+        connection = self.connection
+        active = connection is not None and connection.isBeamLogging()
+        if active:
+            self.button_beam_file.setToolTip(f'Beam of every image into "{connection.beam_log_path}": {connection.beam_log_images} images')
+        if active == self.beam_log_active:
+            self.button_beam_file.indicator_led.setValue(active)
+            return
+
+        self.beam_log_active = active
+        self.button_beam_file.indicator_led.setValue(active)
+        if active:
+            EventLog.log('Camera', 'beam_log_started', f'Beam of every image into "{connection.beam_log_path}"')
+            if not self.live_timer.isActive():
+                self.live_for_beam_log = True
+                self.startLive()
+        else:
+            path = connection.beam_log_path if connection is not None else None
+            images = connection.beam_log_images if connection is not None else 0
+            EventLog.log('Camera', 'beam_log_stopped', f'Beam log stopped after {images} images ("{path}")', images)
+            if self.live_for_beam_log and self.live_timer.isActive():
+                self.stopLive()
+            self.live_for_beam_log = False
 
     def logToggled(self):
         """Logging of the beam switched on/off (logged as event)"""

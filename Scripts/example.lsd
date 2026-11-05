@@ -37,6 +37,12 @@ CAMERA:getExposure()
 # FWHM in pixels, the maximum, the saturated pixels in % and the file, the value in the results is the centroid x.
 # The image is shown in the camera panel as well (if its live image is not running).
 CAMERA:captureImage('example')
+# the beam of EVERY image into a CSV file (Images/beam/example_<date>_<time>.csv) for 2 s: the camera panel starts its
+# live image for it and stops it again; the answer of stopBeamLog has the file and the number of images
+CAMERA:startBeamLog('example')
+WAIT 2
+CAMERA:getBeamLog()
+CAMERA:stopBeamLog()
 # ";" = several commands in ONE step
 LASER:rlGet();LASER:rrGet();LASER:chtGet()
 

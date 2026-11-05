@@ -2,9 +2,40 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.120 (2026-11-05)
+
+**Camera: beam of every image into a file, CAMERA commands for scripts**
+
+"Log beam" stores one value per logging interval in the database. For measurements the beam of every image is
+needed, switched on and off by scripts.
+
+Connection/Camera.py (CameraConnection):
+- startBeamLog(name='beam', folder=''): opens <folder or Images/beam>/<name>_<date>_<time>.csv (columns time,
+  datetime, x_px, y_px, fwhm_x_px, fwhm_y_px (empty without beam), maximum, saturation_percent), returns the path;
+  a running log is stopped first
+- every image of grabImage (live image, single images, captureImage) is written while the log runs (beam statistics
+  in the worker thread, the row is flushed; a write error stops the log)
+- stopBeamLog() -> {'file', 'images'}, getBeamLog() -> {'active', 'file', 'images'}, isBeamLogging(); close() stops
+  the log
+- all of them are available as CAMERA:... commands for scripts and the CommandServer (reference regenerated)
+
+Windows/Camera.py: switch "Beam file" (starts/stops the log, the tooltip shows the file and the number of images);
+a timer shows the state of the log also if a script started it, starts the live image while the log is active (only
+if it was not running) and stops it again with the log; events beam_log_started / beam_log_stopped.
+
+Scripts/example.lsd: startBeamLog('example'), WAIT 2, getBeamLog(), stopBeamLog() in section 3.
+
+Tested with a simulated camera (the real CameraConnection, only the hardware access replaced, spot moving 1 px per
+image): 6 rows for 5 images + captureImage, centroid steps of 1 px, nothing written after the stop; panel: a log
+started via the threaded connection (like a script) starts the live image (about 30 images in 1.5 s), stop stops it,
+events; the panel switch with live already running leaves it running; camera stall/capture tests, example script
+(70 steps, run against a fake server), Scripts tab test, GUI startup test: ALL OK.
+
+README: TODOs updated. COMMANDSERVER.md: function reference regenerated.
+
 ## v0.1.119 (2026-11-05)
 
-**PSU, EBIS and Electrometer connect in the background**
+**PSU, EBIS and Electrometer connect in the background** (ef29d91)
 
 Only the power meter connected in the background so far. PSU and EBIS (ISEG: serial port, echo detection,
 identification) and the Electrometer (Keithley: serial port, identification) opened the port in the GUI thread, so the

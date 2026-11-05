@@ -994,12 +994,13 @@ Power Meter panel (Monitor tab), Thorlabs power meter. Class `TLPMxConnection` i
 
 ### CAMERA
 
-Camera panel (Monitor tab), FLIR/Teledyne camera. Class `CameraConnection` in `Connection/Camera.py`, 15 functions.
+Camera panel (Monitor tab), FLIR/Teledyne camera. Class `CameraConnection` in `Connection/Camera.py`, 19 functions.
 
 | Function | Arguments | Description |
 |---|---|---|
 | `captureImage` | `(name: str = 'script', fresh: bool = True, folder: str = '')` | Takes one image, saves it as PNG and NPY (raw values) and returns the beam statistics, for scripts, e.g. CAMERA:captureImage('rl_%'). The image is also shown in the camera panel (if the live image is not running). |
 | `close` | `()` | **Do not call** (low level, used by the GUI itself). Closes the connection |
+| `getBeamLog` | `()` | State of the beam log |
 | `getExposure` | `()` | Returns the exposure time in µs |
 | `getExposureRange` | `()` | Returns (minimum, maximum) of the exposure time in µs |
 | `getGain` | `()` | Returns the gain in dB |
@@ -1007,12 +1008,15 @@ Camera panel (Monitor tab), FLIR/Teledyne camera. Class `CameraConnection` in `C
 | `getMaximumValue` | `()` | Returns the maximum pixel value (saturation) of the current pixel format |
 | `grabImage` | `()` | Returns the next image as 2D numpy array (starts the acquisition if needed), raises TimeoutError if there is none within the timeout. |
 | `identification` | `()` | Returns model and serial number |
+| `isBeamLogging` | `()` | True while the beam of every image is written into a file |
 | `open` | `()` | **Do not call** (low level, used by the GUI itself). Opens the connection (raises ConnectionError if not possible) |
 | `restartAcquisition` | `()` | Stops and starts the acquisition again (recovers a camera that stopped sending images) |
 | `setExposure` | `(exposure: float)` | Sets the exposure time in µs (clipped to the allowed range) |
 | `setGain` | `(gain: float)` | Sets the gain in dB (clipped to the allowed range) |
 | `startAcquisition` | `()` | Starts the continuous acquisition |
+| `startBeamLog` | `(name: str = 'beam', folder: str = '')` | Writes the beam of EVERY image (live image, single images, captureImage) into a CSV file until <stopBeamLog>, e.g. during a script or a measurement (the database only gets one value per logging interval with "Log beam"). The camera panel starts its live image if it is not running (and stops it again with stopBeamLog). A running beam log is stopped first. |
 | `stopAcquisition` | `()` | Stops the acquisition |
+| `stopBeamLog` | `()` | Stops the beam log of <startBeamLog> |
 
 ### ELECTROMETER
 

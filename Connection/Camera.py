@@ -18,7 +18,8 @@ from contextlib import contextmanager
 from datetime import datetime
 from glob import glob
 from pathlib import Path
-from time import monotonic, sleep
+from time import monotonic, sleep, time
+import csv
 
 
 import numpy as np
@@ -213,6 +214,12 @@ class CameraConnection:
         # last image of captureImage (shown in the camera panel)
         self.last_capture: np.ndarray | None = None
 
+        # beam of every image into a CSV file (<startBeamLog>): open file, its writer, path and number of rows
+        self._beam_file = None
+        self._beam_writer = None
+        self.beam_log_path: Path | None = None
+        self.beam_log_images = 0
+
         # PySpin
         self._system = None
         self._camera_list = None
@@ -295,6 +302,7 @@ class CameraConnection:
     def close(self):
         """Closes the connection"""
 
+        self.stopBeamLog()
         try:
             self.stopAcquisition()
         except Exception:
@@ -481,6 +489,8 @@ class CameraConnection:
         while True:
             image = self._tryGrab()
             if image is not None:
+                if self._beam_writer is not None:
+                    self._logBeam(image)
                 return image
             if monotonic() > deadline:
                 raise TimeoutError(f'No image within {self.timeout / 1000:g} s')
@@ -518,6 +528,91 @@ class CameraConnection:
             'saturation': round(statistics['saturation'] * 100, 4),
             'file': str(path),
         }
+
+
+    # ------------------------------------------------------------------ beam log (every image into a file)
+    beam_log_header = ['time', 'datetime', 'x_px', 'y_px', 'fwhm_x_px', 'fwhm_y_px', 'maximum', 'saturation_percent']
+
+    def startBeamLog(self, name: str = 'beam', folder: str = '') -> str:
+        """
+        Writes the beam of EVERY image (live image, single images, captureImage) into a CSV file until <stopBeamLog>,
+        e.g. during a script or a measurement (the database only gets one value per logging interval with "Log beam").
+        The camera panel starts its live image if it is not running (and stops it again with stopBeamLog).
+        A running beam log is stopped first.
+
+        :param name: start of the file name, the date and time are added: <name>_<YYYYmmdd_HHMMSS>.csv
+        :param folder: folder of the file, empty: "beam" in the image folder of the camera panel (Images/beam)
+        :returns: path of the file. Columns: time (unix), datetime, x_px, y_px (centroid), fwhm_x_px, fwhm_y_px
+            (empty without beam), maximum, saturation_percent
+        """
+
+        self.stopBeamLog()
+        name = re.sub(r'[^\w.+-]+', '_', str(name)).strip('_') or 'beam'
+        base = Path(folder) if folder else IMAGE_FOLDER / 'beam'
+        base.mkdir(parents=True, exist_ok=True)
+        path = base / f'{name}_{datetime.now():%Y%m%d_%H%M%S}.csv'
+        self._beam_file = open(path, 'w', newline='', encoding='utf-8')
+        self._beam_writer = csv.writer(self._beam_file)
+        self._beam_writer.writerow(self.beam_log_header)
+        self._beam_file.flush()
+        self.beam_log_path = path
+        self.beam_log_images = 0
+        GlobalConf.logger.info(f'Camera: beam log started: {path}')
+        return str(path)
+
+    def stopBeamLog(self) -> dict:
+        """
+        Stops the beam log of <startBeamLog>
+
+        :returns: {'file': path ('' if no log was running), 'images': number of logged images}
+        """
+
+        result = {'file': str(self.beam_log_path) if self.beam_log_path is not None else '', 'images': self.beam_log_images}
+        if self._beam_file is not None:
+            try:
+                self._beam_file.close()
+            except OSError as error:
+                GlobalConf.logger.error(f'Camera: closing the beam log failed: {error}')
+            GlobalConf.logger.info(f'Camera: beam log stopped after {self.beam_log_images} images: {self.beam_log_path}')
+        self._beam_file = None
+        self._beam_writer = None
+        return result
+
+    def getBeamLog(self) -> dict:
+        """
+        State of the beam log
+
+        :returns: {'active': bool, 'file': path of the current/last file ('' if none), 'images': number of logged images}
+        """
+
+        return {'active': self._beam_writer is not None, 'file': str(self.beam_log_path) if self.beam_log_path is not None else '', 'images': self.beam_log_images}
+
+    def isBeamLogging(self) -> bool:
+        """True while the beam of every image is written into a file"""
+        return self._beam_writer is not None
+
+    def _logBeam(self, image: np.ndarray):
+        """Writes the beam of one image into the beam log (errors stop the log)"""
+
+        now = time()
+        statistics = beamStatistics(image, self.getMaximumValue())
+        beam = bool(np.isfinite(statistics['x']))
+
+        def number(value: float, digits: int = 2) -> str:
+            return f'{value:.{digits}f}' if beam else ''
+
+        try:
+            self._beam_writer.writerow([
+                f'{now:.3f}', f'{datetime.fromtimestamp(now):%Y-%m-%d %H:%M:%S.%f}'[:-3],
+                number(statistics['x']), number(statistics['y']),
+                number(2.355 * statistics['sigma_x']), number(2.355 * statistics['sigma_y']),
+                f'{statistics["maximum"]:.0f}', f'{statistics["saturation"] * 100:.4f}',
+            ])
+            self._beam_file.flush()
+            self.beam_log_images += 1
+        except (OSError, ValueError) as error:
+            GlobalConf.logger.error(f'Camera: writing the beam log failed, it is stopped: {error}')
+            self.stopBeamLog()
 
 
 def beamStatistics(image: np.ndarray, maximum_value: int, background_percentile: float = 10) -> dict[str, float]:
