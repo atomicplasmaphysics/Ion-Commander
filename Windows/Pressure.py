@@ -1,5 +1,5 @@
 from math import ceil
-from time import monotonic
+from time import monotonic, time
 from typing import Callable, Iterable
 
 
@@ -20,7 +20,7 @@ from DB.db import DB, PressureTable
 
 from Socket.CommandServer import DeviceMixedPressureWrapper
 
-from Utility.Layouts import ConnectButton, IconButton, PressureWidget, IndicatorLed, ComboBox, ReadingAgeLabel, VBoxTitleLayout
+from Utility.Layouts import ConnectButton, IconButton, PressureWidget, PressureSparkline, IndicatorLed, ComboBox, ReadingAgeLabel, VBoxTitleLayout
 from Utility.AutoReconnect import AutoReconnect, EventLog
 from Utility.Dialogs import showMessageBox
 from Utility.Icons import getIcon
@@ -93,7 +93,13 @@ class PressureGaugeBox(QGroupBox):
         self.button_remove.setToolTip('Remove: stop showing and logging this gauge. The history in the database stays intact')
         self.button_remove.clicked.connect(lambda: remove_function())
         self.buttons_hbox.addWidget(self.button_remove)
-        self.buttons_hbox.addStretch(1)
+
+        # small graph of the last minute in the free space next to the buttons (as high as the buttons, takes only the
+        # width that is free, so the group box and the font of the pressure stay as they are)
+        self.history = PressureSparkline()
+        self.history.setFixedHeight(self.button_rename.sizeHint().height())
+        self.pressure_widget.history = self.history
+        self.buttons_hbox.addWidget(self.history, 1)
 
         # stacked in the height of the other buttons, so the group box does not get higher or wider
         self.move_vbox = QVBoxLayout()
@@ -738,6 +744,25 @@ class PressureVBoxLayout(QVBoxLayout):
             last_connection = GlobalConf.getConnection(source.connection_type)
             if last_connection:
                 source.connect(last_connection, False)
+
+    def loadHistory(self, db: DB):
+        """
+        Fills the graphs of the last minute with the pressures of the database (if there are any), so they are not empty
+        after a start. Errors are only logged, the database is only read.
+
+        :param db: database class
+        """
+
+        start = int(time() - 60)
+        for gauge in self.allGauges():
+            try:
+                result = db.getPressure(gauge.key_text, start_time=start)
+            except Exception as error:
+                GlobalConf.logger.info(f'Pressure history of "{gauge.key_text}" could not be read: {error}')
+                continue
+            if result:
+                _, data = result
+                gauge.history.addValues([(row[0], row[1]) for row in data])
 
     def setTitleLayout(self, title_layout: VBoxTitleLayout):
         """

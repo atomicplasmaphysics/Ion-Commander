@@ -285,6 +285,8 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Pressure: show 5 significant digits
 - [x] Pressure: small buttons to move the gauges up and down in the panel, the order is stored and can mix ADC and RS485 gauges
 - [ ] Pressure: also use the order of the panel in the gauge list of the EBIS interlock
+- [x] Pressure: small graph of the last minute in every gauge box (fixed time axis, logarithmic, no labels, min/max in the tooltip, prefilled from the database at start), size of the box and font unchanged
+- [ ] Pressure: click on the small graph opens the History tab with this gauge and the last hour; optional color of the line by trend (rising = orange)
 
 ### Scripts / CommandServer
 - [x] Documentation of the CommandServer for other programs (`COMMANDSERVER.md`: protocol, states, examples, generated reference of all functions) and a client `Socket/CommandClient.py`

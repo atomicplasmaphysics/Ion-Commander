@@ -1,6 +1,8 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING, Callable
-from math import log10, inf, ceil
+from math import log10, inf, ceil, isfinite
+from collections import deque
+from weakref import WeakSet
 from time import time
 from datetime import datetime
 from os import path, listdir, rename as os_rename, remove as os_remove
@@ -12,7 +14,7 @@ import logging
 
 import numpy as np
 
-from PyQt6.QtCore import Qt, pyqtSignal, QByteArray, QSize, QRect, QRectF, QPoint, QPointF, QObject, QEvent
+from PyQt6.QtCore import Qt, pyqtSignal, QByteArray, QSize, QRect, QRectF, QPoint, QPointF, QObject, QEvent, QTimer
 from PyQt6.QtGui import (
     QIcon, QPainter, QPixmap, QColor, QBrush, QLinearGradient, QPainterPath, QAction, QFont, QFontMetrics, QTextCursor,
     QPen, QTextFormat, QPalette
@@ -1853,6 +1855,9 @@ class PressureWidget(QWidget):
         self.pressure_label = QLabel('', self)
         self.main_layout.addWidget(self.pressure_label, alignment=Qt.AlignmentFlag.AlignHCenter)
 
+        # optional small graph of the last minute, every pressure that is set is added to it
+        self.history: PressureSparkline | None = None
+
         self.setPressure(self.pressure)
 
     def setInputRange(self, input_range: tuple[float, float]):
@@ -1864,16 +1869,19 @@ class PressureWidget(QWidget):
 
         self.input_range = input_range
         self.input_range_exponents = [int(log10(ir)) for ir in input_range]
-        self.setPressure(self.pressure)
+        self.setPressure(self.pressure, record=False)
 
-    def setPressure(self, pressure: float):
+    def setPressure(self, pressure: float, record: bool = True):
         """
         Sets the pressure
 
         :param pressure: pressure in mbar
+        :param record: add it to the history graph (if there is one)
         """
 
         self.pressure = pressure
+        if record and self.history is not None:
+            self.history.addValue(pressure)
         percentage = 1
         label_text = 'No pressure'
         stack_widget_value = abs(self.input_range_exponents[0]) + 1
@@ -1902,6 +1910,162 @@ class PressureWidget(QWidget):
         self.stack_widget.changePercentage(percentage)
         self.stack_widget.setDigitColor(digit_color)
         self.stack_widget.setValue(stack_widget_value)
+
+
+class PressureSparkline(QWidget):
+    """
+    Small graph of the pressure of the last minute without axes and labels, only to see roughly how it evolved: fixed time
+    axis (now - 60 s .. now, moves with the time also without new readings), logarithmic pressure axis scaled to the
+    values (at least <min_decades>, so noise does not look like a big change). Missing readings (0/None) are gaps.
+    The tooltip shows the minimum and maximum. It takes the free width it gets, its size hint is small, so it does not
+    make its layout wider.
+
+    :param window: shown time span in s
+    """
+
+    min_decades = 0.2
+
+    # one timer repaints all graphs, so the time axis moves on
+    _instances: WeakSet = WeakSet()
+    _timer: QTimer | None = None
+
+    def __init__(self, window: float = 60., parent: QWidget | None = None):
+        super().__init__(parent)
+        self.window = window
+        self.values: deque[tuple[float, float]] = deque()
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setMinimumWidth(24)
+        self.setToolTip('Pressure of the last minute (logarithmic, no readings yet)')
+
+        PressureSparkline._instances.add(self)
+        if PressureSparkline._timer is None:
+            PressureSparkline._timer = QTimer()
+            PressureSparkline._timer.setInterval(1000)
+            PressureSparkline._timer.timeout.connect(PressureSparkline.repaintAll)
+            PressureSparkline._timer.start()
+
+    @staticmethod
+    def repaintAll():
+        """Repaints all visible graphs"""
+
+        for sparkline in list(PressureSparkline._instances):
+            if sparkline.isVisible():
+                sparkline.update()
+
+    def sizeHint(self) -> QSize:
+        return QSize(40, max(self.minimumHeight(), 16))
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(24, max(self.minimumHeight(), 8))
+
+    @staticmethod
+    def _valid(pressure) -> float:
+        """Returns the pressure or nan if it is no reading"""
+
+        try:
+            pressure = float(pressure)
+        except (TypeError, ValueError):
+            return float('nan')
+        return pressure if isfinite(pressure) and pressure > 0 else float('nan')
+
+    def addValue(self, pressure: float | None, timestamp: float | None = None):
+        """
+        Adds a reading
+
+        :param pressure: pressure in mbar, 0/None/nan is a gap
+        :param timestamp: unix time, now if None
+        """
+
+        self.values.append((time() if timestamp is None else timestamp, self._valid(pressure)))
+        self._prune()
+        self._updateToolTip()
+        self.update()
+
+    def addValues(self, values: list[tuple[float, float | None]]):
+        """
+        Adds older readings (e.g. from the database), sorted in by time
+
+        :param values: list of (unix time, pressure in mbar)
+        """
+
+        merged = list(self.values) + [(float(timestamp), self._valid(pressure)) for timestamp, pressure in values]
+        self.values = deque(sorted(merged, key=lambda value: value[0]))
+        self._prune()
+        self._updateToolTip()
+        self.update()
+
+    def _prune(self):
+        """Removes readings older than the window"""
+
+        oldest = time() - self.window - 5
+        while self.values and self.values[0][0] < oldest:
+            self.values.popleft()
+
+    def visibleValues(self) -> list[tuple[float, float]]:
+        """Returns the readings of the window (with gaps as nan)"""
+
+        start = time() - self.window
+        return [(timestamp, pressure) for timestamp, pressure in self.values if timestamp >= start]
+
+    def _updateToolTip(self):
+        pressures = [pressure for _, pressure in self.visibleValues() if pressure == pressure]
+        if not pressures:
+            self.setToolTip('Pressure of the last minute (logarithmic, no readings)')
+            return
+        self.setToolTip(f'Pressure of the last minute (logarithmic): min {min(pressures):.2E} mbar, max {max(pressures):.2E} mbar, last {pressures[-1]:.2E} mbar')
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+
+        frame = QColor(self.palette().color(QPalette.ColorRole.WindowText))
+        frame.setAlpha(40)
+        painter.setPen(QPen(frame, 1))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(rect, 2, 2)
+
+        now = time()
+        values = self.visibleValues()
+        logs = [log10(pressure) for _, pressure in values if pressure == pressure]
+        if not logs:
+            painter.end()
+            return
+
+        low, high = min(logs), max(logs)
+        if high - low < self.min_decades:
+            middle = (high + low) / 2
+            low, high = middle - self.min_decades / 2, middle + self.min_decades / 2
+        area = rect.adjusted(3, 3, -3, -3)
+
+        def point(timestamp: float, pressure: float) -> QPointF:
+            x = area.left() + (timestamp - (now - self.window)) / self.window * area.width()
+            y = area.bottom() - (log10(pressure) - low) / (high - low) * area.height()
+            return QPointF(x, y)
+
+        line = QColor(Colors.color_blue_light)
+        painter.setPen(QPen(line, 1.5))
+        path = QPainterPath()
+        drawing = False
+        last = None
+        for timestamp, pressure in values:
+            if pressure != pressure:
+                drawing = False
+                continue
+            last = point(timestamp, pressure)
+            if drawing:
+                path.lineTo(last)
+            else:
+                path.moveTo(last)
+                drawing = True
+        painter.drawPath(path)
+
+        # the latest reading as dot (also visible if there is only one reading)
+        if last is not None:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(line))
+            painter.drawEllipse(last, 2, 2)
+        painter.end()
 
 
 class ReadingAgeLabel(QLabel):

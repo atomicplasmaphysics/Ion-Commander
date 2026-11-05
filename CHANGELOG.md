@@ -2,9 +2,34 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.104 (2026-11-05)
+
+**Pressure: small graph of the last minute in every gauge box**
+
+Utility/Layouts.py: new PressureSparkline widget
+- time axis fixed to now - 60 s .. now (moves on with a shared 1 s repaint timer, also without new readings), so a
+  gauge that stops answering is visible as a line that runs out to the left
+- logarithmic pressure axis scaled to the values of the minute, at least 0.2 decades (noise is not blown up), no axes
+  and no labels; the latest reading is a dot; readings 0/None/nan are gaps
+- tooltip: min, max and last pressure of the minute
+- expanding width with a small size hint (40 px), so it only takes the free space
+PressureWidget: optional history graph, every setPressure adds the reading (setInputRange does not add a point).
+
+Windows/Pressure.py: the graph sits in the free space between the buttons (rename, remove, degas) and the move
+buttons, as high as the buttons (instead of the stretch). The size of the gauge box and the font of the pressure are
+unchanged (checked: sizeHint/minimumSizeHint 407x127 with and without the graph). PressureVBoxLayout.loadHistory(db)
+fills the graphs at start with the readings of the last minute from the database (read only, errors only logged);
+called in Windows/Main.py after the Control tab is created.
+
+Tested (no devices): gauge box size unchanged, 60 readings with 2 gaps, tooltip min/max, old readings drop out of the
+window, screenshot, prefill from a scratch copy of a scratch database (not the real one), broken database only
+logged. GUI startup test: ALL OK.
+
+README: TODOs updated and extended.
+
 ## v0.1.103 (2026-11-05)
 
-**Camera: capture a single image in scripts (CAMERA:captureImage)**
+**Camera: capture a single image in scripts (CAMERA:captureImage)** (c307459)
 
 Connection/Camera.py:
 - captureImage(name='script', fresh=True, folder=''): takes one image, saves it as

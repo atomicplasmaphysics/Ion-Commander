@@ -71,6 +71,7 @@ class MainWindow(QMainWindow):
         # Add control tab
         self.control_window = ControlWindow(self)
         self.addTab(self.control_window, 'Control', 'Control of the power supplies (PSU, EBIS), the laser and the pressure gauges')
+        self.control_window.pressure_group_vbox.loadHistory(self.database)
 
         # Add monitor tab
         self.monitor_window = MonitorWindow(self)
