@@ -730,6 +730,63 @@ class DoubleSpinBox(QDoubleSpinBox):
         return value_formatted_str
 
 
+class IPv4Edit(QWidget):
+    """
+    Four fields (0-255) for an IPv4 address, like the IP dialog of the laser. text()/setText() use "a.b.c.d", so it can
+    replace a QLineEdit (e.g. in the settings dialog).
+
+    :param ip: starting address as tuple of 4 ints or "a.b.c.d"
+    """
+
+    def __init__(self, ip: tuple[int, int, int, int] | str = (0, 0, 0, 0), *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        layout = QHBoxLayout()
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        self.setLayout(layout)
+        self.fields: list[SpinBox] = []
+        for index in range(4):
+            if index:
+                layout.addWidget(QLabel('.'))
+            field = SpinBox(default=0, input_range=(0, 255))
+            field.setMinimumWidth(40)
+            self.fields.append(field)
+            layout.addWidget(field)
+        layout.addStretch(1)
+        self.setIP(ip)
+
+    def ip(self) -> tuple[int, int, int, int]:
+        """Returns the address as tuple"""
+        return tuple(field.value() for field in self.fields)
+
+    def setIP(self, ip: tuple[int, int, int, int] | str):
+        """Sets the address (tuple or "a.b.c.d", invalid text is ignored)"""
+
+        if isinstance(ip, str):
+            try:
+                ip = tuple(int(part) for part in ip.replace(',', '.').split('.'))
+            except ValueError:
+                return
+        if len(ip) != 4:
+            return
+        for field, part in zip(self.fields, ip):
+            field.setValue(int(part))
+
+    def text(self) -> str:
+        return '.'.join(str(part) for part in self.ip())
+
+    def setText(self, text: str):
+        self.setIP(text)
+
+    def setPlaceholderText(self, text: str):
+        """Compatibility with QLineEdit (no placeholder)"""
+
+    def setToolTip(self, tooltip: str):
+        super().setToolTip(tooltip)
+        for field in self.fields:
+            field.setToolTip(tooltip)
+
+
 class ScientificDoubleSpinBox(QDoubleSpinBox):
     """
     Extension of QDoubleSpinBox for values in scientific notation (e.g. pressures like 1.5E-8).

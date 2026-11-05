@@ -288,6 +288,7 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Pressure: small graph of the last minute in every gauge box (fixed time axis, logarithmic, no labels, min/max in the tooltip, prefilled from the database at start), size of the box and font unchanged
 - [x] Pressure: move up/down buttons in the line of the pressure (the graph below gets the free width; minimum box width +21 px, height unchanged)
 - [x] Scripts: the Scripts tab overwrote `Scripts/example.lsd` with its old copy when the GUI was closed (saved also unchanged scripts): only edited scripts are saved now
+- [x] Preferences: IP addresses (laser) with 4 fields like the IP dialog of the laser instead of a text field
 - [ ] Scripts: warn if a script file was changed outside of the GUI while it is open in the editor (reload/keep)
 - [ ] Pressure: click on the small graph opens the History tab with this gauge and the last hour; optional color of the line by trend (rising = orange)
 

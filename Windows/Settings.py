@@ -6,7 +6,7 @@ from PyQt6.QtWidgets import (
 
 from Config.GlobalConf import GlobalConf, DefaultParams
 
-from Utility.Layouts import InsertingGridLayout
+from Utility.Layouts import InsertingGridLayout, IPv4Edit
 from Utility.Dialogs import showMessageBox
 from Utility.PotentialDifferences import PotentialDifferenceTable
 
@@ -49,7 +49,7 @@ class SettingsDialog(QDialog):
         scroll_widget.setLayout(scroll_layout)
         scroll_area.setWidget(scroll_widget)
 
-        self.line_edits: dict[str, QLineEdit] = {}
+        self.line_edits: dict[str, QLineEdit | IPv4Edit] = {}
         grids: dict[str, InsertingGridLayout] = {}
 
         for name, (group, description, unit, minimum, maximum) in DefaultParams.editable.items():
@@ -66,7 +66,11 @@ class SettingsDialog(QDialog):
 
             label = QLabel(description)
             label.setToolTip(tooltip)
-            line_edit = QLineEdit(DefaultParams.toString(getattr(DefaultParams, name)))
+            # IP addresses (laser, oscilloscope) with 4 fields, everything else as text
+            if isinstance(default, tuple) and len(default) == 4:
+                line_edit = IPv4Edit(getattr(DefaultParams, name))
+            else:
+                line_edit = QLineEdit(DefaultParams.toString(getattr(DefaultParams, name)))
             line_edit.setToolTip(tooltip)
             line_edit.setPlaceholderText(DefaultParams.toString(default))
             self.line_edits[name] = line_edit

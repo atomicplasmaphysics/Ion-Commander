@@ -2,9 +2,25 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.108 (2026-11-05)
+
+**Preferences: IP address of the laser with 4 fields**
+
+(v0.1.107 is the merge on the branch "oscilloscope".)
+
+Utility/Layouts.py: new IPv4Edit, four fields 0-255 like the IP dialog of the laser; text()/setText() use "a.b.c.d",
+so it replaces a QLineEdit where needed.
+Windows/Settings.py (Preferences): parameters that are an IPv4 address (tuple of 4 numbers, now the laser IP) are
+edited with IPv4Edit instead of a text field; storing, checking and "Restore defaults" are unchanged.
+
+Tested: preferences with a scratch settings file (laser IP shown with 4 fields, changed, saved as "169.254.21.152",
+loaded again), GUI startup test: ALL OK.
+
+README: TODOs updated.
+
 ## v0.1.106 (2026-11-05)
 
-**Pressure move buttons next to the pressure, simpler camera live button, Scripts tab saves only edited scripts**
+**Pressure move buttons next to the pressure, simpler camera live button, Scripts tab saves only edited scripts** (5c2fc87)
 
 (v0.1.105 is the oscilloscope on the branch "oscilloscope".)
 
