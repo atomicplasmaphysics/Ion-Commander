@@ -245,7 +245,7 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [ ] Camera: warning/event if the beam moves more than a set number of pixels away from a reference position (pointing drift)
 - [ ] Camera: compute the beam statistics in the worker thread and optionally on a downsampled image
 - [x] Camera: hide the messages "GenTL producer does not implement DS..." of the Spinnaker producer at startup (logged at debug level)
-- [ ] Camera: show the backend (PySpin/harvesters) and the producer version in the panel
+- [ ] Camera: show the producer version in the tooltip of the connection row (the backend is there since v0.1.114)
 - [x] Camera: GUI lagged for hours when the camera stopped sending images (genicam keeps the GIL while it waits for an image, 2 s timeouts in a row): waiting in 1 ms steps with sleeps, timeout scales with the exposure, automatic restart/reconnect
 - [x] Camera: live state visible at a glance: live button with green play / red stop icon (badge on the image and red frame removed again: too much), single image button disabled while live, icons for single image and save
 - [ ] Scripts: keep `Scripts/example.lsd` up to date with every new device/function (safe test calls), checked by a test that runs it against fake devices
@@ -272,6 +272,8 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] PSU/EBIS: limit the voltage/current fields to the nominal values reported by the ISEG (`:READ:VOLT:NOM?`, `:READ:CURR:NOM?`) after connecting (smaller one of nominal value and preference)
 - [x] Power Meter: searching (~6 s), connecting (~1.3 s) and disconnecting (~2 s) in the background (the GUI hung, the search ran on every connect/disconnect)
 - [x] Power Meter: presets IR, Green (518 nm) and UV below each other in the column "Preset"
+- [x] Monitor tab: connection rows like the Control tab (one line: Connection, LED, device, connect, refresh, reading age; status text only for "Connecting..."/"No driver", camera backend as tooltip unless none is installed)
+- [ ] Laser and Oscilloscope rows: same `ConnectionStatusLabel` (show the IDN as tooltip instead of text) if a uniform look is wanted there as well
 - [x] Power Meter: missing Thorlabs driver (`TLPMX_64.dll`) explained once in the log (what it means: no search/connect in this panel, all other devices work, how to install), panel shows "No driver" with the explanation as tooltip, no error per search/connect attempt, refresh tries again
 - [ ] Power Meter: show the driver/firmware version of the connected power meter in the panel tooltip
 - [ ] Connect the other devices in the background as well (PSU/EBIS/Electrometer open serial ports in the GUI thread, ISEG echo detection takes a while)

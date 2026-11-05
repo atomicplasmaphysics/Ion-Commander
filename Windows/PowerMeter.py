@@ -13,7 +13,7 @@ from DB.db import DB
 
 from Socket.CommandServer import DeviceTLPMxWrapper
 
-from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, DisplayLabel, SpinBox, ComboBox, LatexLabel, ReadingAgeLabel
+from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, DisplayLabel, SpinBox, ComboBox, LatexLabel, ReadingAgeLabel, ConnectionStatusLabel
 from Utility.Functions import getPrefix, isSaneNumber
 from Utility.AutoReconnect import AutoReconnect
 from Utility.Dialogs import showMessageBox
@@ -53,43 +53,44 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         self.closing = False
 
         # Connection Group Box
-        self.connection_group_box = QGroupBox('Connection and Status')
+        # one row like the panels of the Control tab: Connection, LED, port, connect, refresh (status only if it says
+        # more than the LED, e.g. "Connecting...", "No driver"), age of the last reading
+        self.connection_group_box = QGroupBox('Connection')
         self.addWidget(self.connection_group_box)
-
-        self.connection_vbox = QVBoxLayout()
-        self.connection_group_box.setLayout(self.connection_vbox)
 
         self.connection_hbox = QHBoxLayout()
         self.connection_hbox.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        self.connection_vbox.addLayout(self.connection_hbox)
+        self.connection_group_box.setLayout(self.connection_hbox)
+
+        self.connection_grid = InsertingGridLayout()
+        self.connection_hbox.addLayout(self.connection_grid)
 
         self.label_connection = QLabel('Connection')
-        self.connection_hbox.addWidget(self.label_connection)
         self.indicator_connection = IndicatorLed(off_color=Colors.color_red)
         self.indicator_connection.setToolTip('Green if the device is connected')
-        self.connection_hbox.addWidget(self.indicator_connection)
-        self.status_connection = QLabel('Not connected')
-        self.connection_hbox.addWidget(self.status_connection)
+        self.status_connection = ConnectionStatusLabel('Not connected')
         self.status_reading_age = ReadingAgeLabel()
-        self.connection_hbox.addWidget(self.status_reading_age)
-
-        self.connection_hbox_selection = QHBoxLayout()
-        self.connection_hbox_selection.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        self.connection_vbox.addLayout(self.connection_hbox_selection)
 
         self.combobox_connection = ComboBox(entries=['None'], entries_save=[b'-1'])
-        self.combobox_connection.setToolTip('Port of the device (refresh the list with the button on the right)')
-        self.connection_hbox_selection.addWidget(self.combobox_connection)
+        self.combobox_connection.setToolTip('Power meter (refresh the list with the button on the right)')
         self.button_connection = ConnectButton()
-        self.button_connection.setToolTip('Connect to / disconnect from the selected port')
+        self.button_connection.setToolTip('Connect to / disconnect from the selected power meter')
         self.button_connection.pressed.connect(self.manualConnect)
-        self.connection_hbox_selection.addWidget(self.button_connection)
 
         self.button_connection_refresh = IconButton()
         self.button_connection_refresh.setToolTip('Refresh connections list')
         self.button_connection_refresh.setIcon(getIcon('refresh.svg'))
         self.button_connection_refresh.pressed.connect(self.setPortsComboBox)
-        self.connection_hbox_selection.addWidget(self.button_connection_refresh)
+
+        self.connection_grid.addWidgets(
+            self.label_connection,
+            self.indicator_connection,
+            self.combobox_connection,
+            self.button_connection,
+            self.button_connection_refresh,
+            self.status_connection,
+            self.status_reading_age
+        )
 
         # Settings Group Box
         self.settings_group_box = QGroupBox('Settings')

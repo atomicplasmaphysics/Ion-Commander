@@ -19,7 +19,7 @@ from DB.db import DB
 
 from Socket.CommandServer import DeviceCameraWrapper
 
-from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, ComboBox, ReadingAgeLabel, IndicatorLedButton
+from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, ComboBox, ReadingAgeLabel, IndicatorLedButton, ConnectionStatusLabel
 from Utility.AutoReconnect import AutoReconnect, EventLog
 from Utility.Dialogs import showMessageBox
 from Utility.Icons import getIcon
@@ -75,13 +75,17 @@ class CameraVBoxLayout(QVBoxLayout):
         self.connection_vbox = QVBoxLayout()
         self.connection_group_box.setLayout(self.connection_vbox)
 
+        # one row like the panels of the Control tab (left aligned, no gaps)
+        self.connection_hbox = QHBoxLayout()
+        self.connection_hbox.setAlignment(Qt.AlignmentFlag.AlignLeft)
+        self.connection_vbox.addLayout(self.connection_hbox)
         self.connection_grid = InsertingGridLayout()
-        self.connection_vbox.addLayout(self.connection_grid)
+        self.connection_hbox.addLayout(self.connection_grid)
 
         self.label_connection = QLabel('Connection')
         self.indicator_connection = IndicatorLed(off_color=Colors.color_red)
         self.indicator_connection.setToolTip('Green if the camera is connected')
-        self.status_connection = QLabel('Not connected')
+        self.status_connection = ConnectionStatusLabel('Not connected')
         self.combobox_connection = ComboBox()
         self.combobox_connection.setToolTip('Camera')
         self.button_connection = ConnectButton()
@@ -95,17 +99,22 @@ class CameraVBoxLayout(QVBoxLayout):
         self.connection_grid.addWidgets(
             self.label_connection,
             self.indicator_connection,
-            (self.status_connection, 2),
             self.combobox_connection,
             self.button_connection,
             self.button_connection_refresh,
+            self.status_connection,
             self.status_reading_age
         )
 
+        # the backend is only shown as line if none is installed (with the installation hint), else as tooltip
         self.label_backend = QLabel(backendHelp())
         self.label_backend.setWordWrap(True)
         self.label_backend.setToolTip('Library that is used to talk to the cameras')
         self.connection_vbox.addWidget(self.label_backend)
+        if availableBackend():
+            self.label_backend.hide()
+            self.label_connection.setToolTip(backendHelp())
+            self.combobox_connection.setToolTip(f'Camera ({backendHelp()})')
 
         # Settings Group Box
         self.settings_group_box = QGroupBox('Settings')

@@ -19,7 +19,7 @@ from DB.db import DB
 
 from Socket.CommandServer import DeviceKeithleyWrapper
 
-from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, ComboBox, ReadingAgeLabel, IndicatorLedButton, TimeCanvas
+from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, ComboBox, ReadingAgeLabel, IndicatorLedButton, ConnectionStatusLabel, TimeCanvas
 from Utility.Functions import getPrefix, isSaneNumber
 from Utility.AutoReconnect import AutoReconnect
 from Utility.Dialogs import showMessageBox
@@ -72,7 +72,7 @@ class ElectrometerVBoxLayout(QVBoxLayout):
         self.label_connection = QLabel('Connection')
         self.indicator_connection = IndicatorLed(off_color=Colors.color_red)
         self.indicator_connection.setToolTip('Green if the electrometer is connected')
-        self.status_connection = QLabel('Not connected')
+        self.status_connection = ConnectionStatusLabel('Not connected')
         self.combobox_connection = ComboBox()
         self.combobox_connection.setToolTip('COM port of the electrometer')
         self.button_connection = ConnectButton()
@@ -86,10 +86,10 @@ class ElectrometerVBoxLayout(QVBoxLayout):
         self.connection_grid.addWidgets(
             self.label_connection,
             self.indicator_connection,
-            (self.status_connection, 2),
             self.combobox_connection,
             self.button_connection,
             self.button_connection_refresh,
+            self.status_connection,
             self.status_reading_age
         )
 

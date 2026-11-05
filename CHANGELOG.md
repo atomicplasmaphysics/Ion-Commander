@@ -2,9 +2,32 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.114 (2026-11-05)
+
+**Monitor tab: connection rows like the Control tab**
+
+The connection rows of the Monitor tab looked different from the Control tab (PSU, EBIS, Pressure, Delay stage):
+the Power Meter used two lines ("Connection and Status" with the status text, the selection below), the Electrometer
+and the Camera had a "Not connected" text between the LED and the selection, the camera row was spread over the
+whole width (LED in the middle, selection on the right) with an extra line "Camera backend: harvesters".
+
+Utility/Layouts.py: new ConnectionStatusLabel: status text of a connection row that is hidden for "Connected" and
+"Not connected" (the LED says that) and only shown if it says more ("Connecting...", "No driver"); text() still
+returns the status, so the existing code and tests are unchanged.
+
+Windows/PowerMeter.py, Windows/Electrometer.py, Windows/Camera.py: one left-aligned row like the Control tab:
+Connection, LED, device, connect, refresh, (status), age of the last reading; group box "Connection".
+The camera backend is shown as tooltip of the row; the line with the installation hint stays visible if no backend
+is installed.
+
+Tested: screenshots of the Control and the Monitor tab (scratch DB, no device connected), power meter without driver
+("No driver" still shown), camera stall/recovery and captureImage tests, GUI startup test: ALL OK.
+
+README: TODOs updated.
+
 ## v0.1.113 (2026-11-05)
 
-**Startup check of the installed packages instead of a traceback**
+**Startup check of the installed packages instead of a traceback** (e065335)
 
 New Utility/Requirements.py (standard library only, so it works even without PyQt6):
 - reads the packages and version specifiers from requirements.txt (comments, options and markers are skipped)

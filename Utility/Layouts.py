@@ -2125,6 +2125,25 @@ class PressureSparkline(QWidget):
         painter.end()
 
 
+class ConnectionStatusLabel(QLabel):
+    """
+    Status text of a connection row that is only shown if it says more than the LED (e.g. "Connecting...", "No driver"):
+    "Connected" and "Not connected" hide the label, so the row looks like the rows of the Control tab
+    (Connection, LED, port, connect, refresh). text() still returns the last status.
+    """
+
+    hidden_texts = ('Connected', 'Not connected', '')
+
+    def __init__(self, text: str = 'Not connected', *args, **kwargs):
+        super().__init__(text, *args, **kwargs)
+        self.setText(text)
+
+    def setText(self, text: str):
+        """Sets the status, hidden for Connected/Not connected"""
+        super().setText(text)
+        self.setVisible(text not in self.hidden_texts)
+
+
 class ReadingAgeLabel(QLabel):
     """
     Label that shows the age of the last reading of a device (watchdog display).
