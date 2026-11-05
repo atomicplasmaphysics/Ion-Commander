@@ -2,9 +2,34 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.106 (2026-11-05)
+
+**Pressure move buttons next to the pressure, simpler camera live button, Scripts tab saves only edited scripts**
+
+(v0.1.105 is the oscilloscope on the branch "oscilloscope".)
+
+Pressure: the up/down buttons are in the line of the pressure (right of it), the small graph of the last minute gets
+the free width in the button line. Height of the gauge box unchanged (126 px), minimum width +21 px (264 -> 285 px
+with the real font: the label keeps the room for the widest value "8.8888 x 10^-10 mbar").
+
+Camera (wish of the user, too much): the "LIVE" badge on the image and the red frame/bold text of the live button are
+removed. The live state is shown by the icon of the button only: green play "Start live" / red stop "Stop live";
+the single image button stays disabled while live.
+
+Scripts tab (bug): the editor saved its script on every close/switch/run, also if it was not edited. The GUI that ran
+since 2026-11-04 overwrote Scripts/example.lsd at its shutdown (09:01:30) with its old copy and removed the
+CAMERA:captureImage lines of v0.1.103 (restored from git). Now only edited scripts are saved (QTextDocument
+isModified, reset after loading and saving).
+
+Tested: script save (unchanged editor keeps a file changed outside, edited script saved), screenshots of the gauge box
+with the real font, camera stall/capture tests, example script test, Scripts tab test (step count 62 since
+v0.1.103), GUI startup test: ALL OK.
+
+README: TODOs updated and extended.
+
 ## v0.1.104 (2026-11-05)
 
-**Pressure: small graph of the last minute in every gauge box**
+**Pressure: small graph of the last minute in every gauge box** (62f2f41)
 
 Utility/Layouts.py: new PressureSparkline widget
 - time axis fixed to now - 60 s .. now (moves on with a shared 1 s repaint timer, also without new readings), so a

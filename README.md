@@ -247,7 +247,7 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Camera: hide the messages "GenTL producer does not implement DS..." of the Spinnaker producer at startup (logged at debug level)
 - [ ] Camera: show the backend (PySpin/harvesters) and the producer version in the panel
 - [x] Camera: GUI lagged for hours when the camera stopped sending images (genicam keeps the GIL while it waits for an image, 2 s timeouts in a row): waiting in 1 ms steps with sleeps, timeout scales with the exposure, automatic restart/reconnect
-- [x] Camera: live state visible at a glance: live button with play/stop icon, red frame and bold text while live, red "LIVE" badge with blinking dot and frame rate on the image (orange with the age of the last image if none arrives), single image button disabled while live, icons for single image and save
+- [x] Camera: live state visible at a glance: live button with green play / red stop icon (badge on the image and red frame removed again: too much), single image button disabled while live, icons for single image and save
 - [ ] Scripts: keep `Scripts/example.lsd` up to date with every new device/function (safe test calls), checked by a test that runs it against fake devices
 - [ ] Camera: keyboard shortcut (e.g. space) for start/stop live and a frame counter/timestamp of the shown image
 - [ ] Camera: find the cause of the stalls (seen 2026-10-28 12:00, 10-29 19:49 for 13 h, 11-05 07:51): check USB selective suspend / power saving of the USB controller and the Windows power plan, the camera temperature and the Spinnaker driver version
@@ -286,6 +286,9 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Pressure: small buttons to move the gauges up and down in the panel, the order is stored and can mix ADC and RS485 gauges
 - [ ] Pressure: also use the order of the panel in the gauge list of the EBIS interlock
 - [x] Pressure: small graph of the last minute in every gauge box (fixed time axis, logarithmic, no labels, min/max in the tooltip, prefilled from the database at start), size of the box and font unchanged
+- [x] Pressure: move up/down buttons in the line of the pressure (the graph below gets the free width; minimum box width +21 px, height unchanged)
+- [x] Scripts: the Scripts tab overwrote `Scripts/example.lsd` with its old copy when the GUI was closed (saved also unchanged scripts): only edited scripts are saved now
+- [ ] Scripts: warn if a script file was changed outside of the GUI while it is open in the editor (reload/keep)
 - [ ] Pressure: click on the small graph opens the History tab with this gauge and the last hour; optional color of the line by trend (rising = orange)
 
 ### Scripts / CommandServer

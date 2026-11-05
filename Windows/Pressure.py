@@ -75,7 +75,12 @@ class PressureGaugeBox(QGroupBox):
         self.pressure_label.ensurePolished()
         self.pressure_label.setMinimumWidth(self.pressure_label.sizeHint().width())
         self.pressure_widget.setPressure(0)
-        self.info_vbox.addWidget(self.pressure_label)
+        # the move buttons are in the line of the pressure (free space right of it)
+        self.pressure_hbox = QHBoxLayout()
+        self.pressure_hbox.setSpacing(4)
+        self.pressure_hbox.addWidget(self.pressure_label)
+        self.pressure_hbox.addStretch(1)
+        self.info_vbox.addLayout(self.pressure_hbox)
 
         self.buttons_hbox = QHBoxLayout()
         self.buttons_hbox.setSpacing(4)
@@ -104,7 +109,7 @@ class PressureGaugeBox(QGroupBox):
         # stacked in the height of the other buttons, so the group box does not get higher or wider
         self.move_vbox = QVBoxLayout()
         self.move_vbox.setSpacing(0)
-        self.buttons_hbox.addLayout(self.move_vbox)
+        self.pressure_hbox.addLayout(self.move_vbox)
         move_button_height = self.button_rename.sizeHint().height() // 2
 
         self.button_up = IconButton()

@@ -275,14 +275,19 @@ class ScriptsWindow(TabWidget):
                 self.writeStatusBar(f'Script file "{new_path}" could not be generated')
 
     def saveScript(self):
-        """Saves the script in the editor to its file (the editor keeps the file)"""
+        """
+        Saves the script in the editor to its file (the editor keeps the file), only if it was edited: an unchanged
+        editor would overwrite changes of the file made outside of the GUI (e.g. a git update of the example script
+        while the GUI was running)
+        """
 
-        if not self.script_editor_path:
+        if not self.script_editor_path or not self.script_editor.document().isModified():
             return
 
         try:
             with open(self.script_editor_path, 'w', encoding='utf-8') as file:
                 file.write(self.script_editor.toPlainText())
+            self.script_editor.document().setModified(False)
         except (FileNotFoundError, FileExistsError, OSError) as error:
             GlobalConf.logger.warning(f'Script "{self.script_editor_path}" could not be saved because of: {error}')
             self.writeStatusBar(f'File "{self.script_editor_path}" could not be saved')
@@ -293,6 +298,7 @@ class ScriptsWindow(TabWidget):
         try:
             with open(script_path, 'r', encoding='utf-8') as file:
                 self.script_editor.setPlainText(file.read())
+            self.script_editor.document().setModified(False)
             return True
         except (FileNotFoundError, FileExistsError, OSError) as error:
             GlobalConf.logger.warning(f'Script "{script_path}" could not be loaded because of: {error}')
