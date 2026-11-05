@@ -19,6 +19,12 @@ duckdb      1.3.2 (< 2, see requirements.txt)
 **Close Ion Commander before updating packages**: Windows cannot replace files of packages that are loaded by a running
 program, pip then leaves half-installed packages behind (e.g. `No module named 'matplotlib.backends.registry'`).
 Repair: delete the broken package folder and the `~...` folders in `venv/Lib/site-packages` and install the package again.
+At every start `main.py` checks the packages of `requirements.txt` (`Utility/Requirements.py`, test: `python -m Utility.Requirements`):
+a missing or broken package stops the start with a message box that shows the `pip install` command, a wrong version or a
+missing optional package is only logged as warning.
+
+Power meter (Thorlabs): needs the TLPMX driver (`TLPMX_64.dll`, part of the Thorlabs "Optical Power Monitor" software). Without it
+the Power Meter panel shows "No driver" (explained once in the log), all other devices work.
 
 Optional (for the camera in the Monitor tab, the Spinnaker SDK/SpinView must be installed), one of:
 - `spinnaker_python` (PySpin): wheel from the Teledyne website, must match the installed Spinnaker version and the Python version
@@ -26,8 +32,14 @@ Optional (for the camera in the Monitor tab, the Spinnaker SDK/SpinView must be 
 
 Without them no camera is available.
 "Log beam" in the camera panel stores the centroid (crosshair), FWHM, maximum and saturation of the beam in the table `Camera` (History tab) at every logging interval, only while new images arrive (live image).
+"Beam file" writes the beam of EVERY image into `Images/beam/<name>_<date>_<time>.csv` (time, centroid, FWHM, maximum, saturation); scripts use `CAMERA:startBeamLog(name)` / `CAMERA:stopBeamLog()` / `CAMERA:getBeamLog()`. The live image runs while the log is active (started and stopped by the panel if it was off). `CAMERA:captureImage(name)` saves one image (PNG/NPY) and answers with the beam statistics.
 With `harvesters` the Blackfly S (BFS-U3-16S2M, 1440x1080) delivers ~200 fps; the live view shows ~30 fps (`DefaultParams.camera_live_interval`).
 A camera that stops sending images (seen after many hours of live image) is recovered automatically: after 3 failed images the acquisition is restarted, after 6 the camera is reconnected (live continues), after 2 reconnects without an image the live image stops. All steps are events (source "Camera").
+
+Pressure panel: every gauge has a small graph of the last minute (logarithmic, orange while the pressure rises by more than
+10 %/min, Preferences > Pressure); a click shows this gauge with the last hour in the History tab. The up/down buttons change the order.
+PSU, EBIS, Electrometer and Power Meter connect in the background (the GUI does not hang while a device is opened or reconnected).
+Laser: the chiller pressure (`?CHP`) is shown in psi (the Monaco manual gives no unit, the values only fit psi), green in the middle and red at the limits of the laser.
 
 To execute the GUI, download all files from this repository and execute the `main.py` file from the console.
 ```bash
@@ -287,7 +299,8 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [ ] ISEG: implement MICC user calibration commands (`# TODO` in `Connection/ISEG.py`)
 - [x] Include the device name in error messages of `ThreadedConnection.handleError`
 - [x] Startup check of the packages (`Utility/Requirements.py`, from `requirements.txt`): a missing or broken package stops with a message box and the pip command instead of a traceback, wrong versions and missing optional packages (harvesters) are logged as warnings (test: `python -m Utility.Requirements`)
-- [ ] Add the optional camera packages (harvesters, PySpin) and the Thorlabs/Spinnaker drivers to the installation notes in the README
+- [x] Add the optional camera packages (harvesters, PySpin) and the Thorlabs/Spinnaker drivers to the installation notes in the README
+- [ ] README: a short overview of all tabs and panels (one paragraph each) with a screenshot
 - [x] Get limits, units and decimals of PSU/EBIS spinboxes right, and move the input ranges to `DefaultParams` (editable in the preferences)
 - [x] PSU/EBIS: limit the voltage/current fields to the nominal values reported by the ISEG (`:READ:VOLT:NOM?`, `:READ:CURR:NOM?`) after connecting (smaller one of nominal value and preference)
 - [x] Power Meter: searching (~6 s), connecting (~1.3 s) and disconnecting (~2 s) in the background (the GUI hung, the search ran on every connect/disconnect)

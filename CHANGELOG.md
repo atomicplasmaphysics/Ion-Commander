@@ -2,9 +2,27 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.122 (2026-11-05)
+
+**README: descriptions of the features of v0.1.111 - v0.1.120**
+
+(v0.1.121 is the merge on the branch "oscilloscope".)
+
+The TODO list was up to date, but the descriptive part of the README did not mention several new features yet.
+Added to the installation section:
+- package check at every start (message box with the pip command, warnings for wrong versions)
+- Thorlabs TLPMX driver needed for the power meter, "No driver" without it
+- camera: "Beam file" / CAMERA:startBeamLog, stopBeamLog, getBeamLog, and CAMERA:captureImage
+- pressure panel: small graph of the last minute (orange while rising, preferences), click shows the History
+- background connect of PSU, EBIS, Electrometer and Power Meter
+- laser chiller pressure in psi (no unit in the Monaco manual)
+(Scripts, Database and the TODOs were updated with the features already.)
+
+README: TODOs updated.
+
 ## v0.1.120 (2026-11-05)
 
-**Camera: beam of every image into a file, CAMERA commands for scripts**
+**Camera: beam of every image into a file, CAMERA commands for scripts** (1d82830)
 
 "Log beam" stores one value per logging interval in the database. For measurements the beam of every image is
 needed, switched on and off by scripts.
