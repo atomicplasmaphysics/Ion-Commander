@@ -22,6 +22,7 @@ from Socket.CommandServer import DeviceKeithleyWrapper
 from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, ComboBox, ReadingAgeLabel, IndicatorLedButton, ConnectionStatusLabel, TimeCanvas
 from Utility.Functions import getPrefix, isSaneNumber
 from Utility.AutoReconnect import AutoReconnect
+from Utility.BackgroundConnect import BackgroundConnect
 from Utility.Dialogs import showMessageBox
 from Utility.Icons import getIcon
 
@@ -30,7 +31,7 @@ from Connection.KeithleyPAmeter import KeithleyPAmeterConnection, KeithleyReadin
 from Connection.Threaded import ThreadedKeithleyConnection, ThreadedDummyConnection
 
 
-class ElectrometerVBoxLayout(QVBoxLayout):
+class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
     """
     Panel for the Keithley 6514 electrometer (current measurement): live reading, range, NPLC, zero check/correct
     """
@@ -45,6 +46,8 @@ class ElectrometerVBoxLayout(QVBoxLayout):
 
         # automatic reconnect after a lost connection
         self.last_port = ''
+        # the serial port and the identification are opened in the background
+        self.initBackgroundConnect()
         self.auto_reconnect = AutoReconnect('Electrometer', self.reconnect)
 
         self.device_wrapper = DeviceKeithleyWrapper()
@@ -167,7 +170,8 @@ class ElectrometerVBoxLayout(QVBoxLayout):
         was_connected = self.indicator_connection.value()
         self.auto_reconnect.stop()
         self.connect()
-        self.auto_reconnect.logManual(was_connected, self.indicator_connection.value())
+        # connecting runs in the background: the result is logged by connectFinished/connectFailed
+        self.auto_reconnect.logManual(was_connected, None if self.connecting else self.indicator_connection.value())
 
     def connectionLost(self):
         """Called if the connection was lost: disconnects and tries to reconnect periodically"""
@@ -182,8 +186,10 @@ class ElectrometerVBoxLayout(QVBoxLayout):
 
         if not self.device_wrapper.threaded_connection.isDummy():
             return True
-        self.connect(self.last_port, False)
-        return self.indicator_connection.value()
+        # the connection is opened in the background, a successful attempt calls auto_reconnect.reconnected()
+        if not self.connecting:
+            self.connect(self.last_port, False)
+        return False
 
     def connect(self, comport: str = '', messagebox: bool = True):
         """
@@ -193,6 +199,8 @@ class ElectrometerVBoxLayout(QVBoxLayout):
         :param messagebox: show messagebox if failed
         """
 
+        if self.connecting:
+            return
         if not comport:
             comport = self.combobox_connection.getValue(text=True)
         self.setComport(comport)
@@ -204,39 +212,47 @@ class ElectrometerVBoxLayout(QVBoxLayout):
         if not connect:
             return
 
-        self.connection = KeithleyPAmeterConnection(comport, strict='MODEL 6514')
-        try:
-            self.connection.open()
-            self.device_wrapper.threaded_connection = ThreadedKeithleyConnection(self.connection, self.connectionLost)
-            self.last_port = comport
-            self.indicator_connection.setValue(True)
-            self.status_connection.setText('Connected')
-            self.combobox_connection.setEnabled(False)
-            self.button_connection_refresh.setEnabled(False)
-            self.button_connection.setConnected(True)
+        # opening (serial port, identification) runs in the background, the GUI does not hang
+        self.openInBackground(KeithleyPAmeterConnection(comport, strict='MODEL 6514'), comport, messagebox, self.connectFinished, self.connectFailed)
 
-            # current measurement with the selected settings
-            threaded = self.device_wrapper.threaded_connection
-            threaded.configureCurrent(self.combobox_range.getValue(save=True), self.spinbox_nplc.value(), self.button_damping.value(), True)
-            threaded.callback(self.showZeroCheck, threaded.getZeroCheck())
+    def connectFinished(self, connection: KeithleyPAmeterConnection, comport: str):
+        """Called in the GUI thread when the connection was opened in the background"""
 
-        except (ConnectionError, OSError) as error:
-            try:
-                self.connection.close()
-            except Exception:
-                pass
-            self.connection = None
-            self.reset()
-            GlobalConf.logger.info(f'Connection error! Could not connect to the electrometer on port "{comport}", because of: {error}')
-            if messagebox:
-                showMessageBox(
-                    None,
-                    QMessageBox.Icon.Critical,
-                    'Connection error!',
-                    f'Could not connect to the electrometer on port "{comport}"!',
-                    f'<strong>Encountered Error:</strong><br>{error}',
-                    expand_details=False
-                )
+        self.connection = connection
+        self.device_wrapper.threaded_connection = ThreadedKeithleyConnection(self.connection, self.connectionLost)
+        self.last_port = comport
+        self.indicator_connection.setValue(True)
+        self.status_connection.setText('Connected')
+        self.combobox_connection.setEnabled(False)
+        self.button_connection_refresh.setEnabled(False)
+        self.button_connection.setConnected(True)
+        self.auto_reconnect.reconnected()
+        self.auto_reconnect.logManualResult(True)
+
+        # current measurement with the selected settings
+        threaded = self.device_wrapper.threaded_connection
+        threaded.configureCurrent(self.combobox_range.getValue(save=True), self.spinbox_nplc.value(), self.button_damping.value(), True)
+        threaded.callback(self.showZeroCheck, threaded.getZeroCheck())
+
+    def connectFailed(self, error: Exception, comport: str, messagebox: bool):
+        """Called in the GUI thread when the connection could not be opened in the background (it is closed already)"""
+
+        self.connection = None
+        self.reset()
+        self.setComport(comport)
+        self.combobox_connection.setEnabled(True)
+        self.button_connection_refresh.setEnabled(True)
+        self.auto_reconnect.logManualResult(False)
+        GlobalConf.logger.info(f'Connection error! Could not connect to the electrometer on port "{comport}", because of: {error}')
+        if messagebox:
+            showMessageBox(
+                None,
+                QMessageBox.Icon.Critical,
+                'Connection error!',
+                f'Could not connect to the electrometer on port "{comport}"!',
+                f'<strong>Encountered Error:</strong><br>{error}',
+                expand_details=False
+            )
 
     def unconnect(self):
         """Disconnect from any port"""
@@ -393,9 +409,14 @@ class ElectrometerVBoxLayout(QVBoxLayout):
         """Must be called when application is closed"""
 
         self.update_timer.stop()
+        # a connection that is opened in the background at the moment is waited for and closed
+        was_connecting = self.connecting
+        self.finishBackgroundConnect()
         self.device_wrapper.threaded_connection.close()
 
         last_connection = ''
+        if was_connecting:
+            last_connection = self.combobox_connection.getValue(text=True)
         if self.connection is not None or self.auto_reconnect.active:
             last_connection = self.last_port
         self.auto_reconnect.stop()

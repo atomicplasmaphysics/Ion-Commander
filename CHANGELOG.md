@@ -2,9 +2,36 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.119 (2026-11-05)
+
+**PSU, EBIS and Electrometer connect in the background**
+
+Only the power meter connected in the background so far. PSU and EBIS (ISEG: serial port, echo detection,
+identification) and the Electrometer (Keithley: serial port, identification) opened the port in the GUI thread, so the
+GUI hung while connecting, at startup and at every reconnect attempt of a missing device.
+
+New Utility/BackgroundConnect.py: mixin BackgroundConnect for device panels:
+- openInBackground(connection, port, messagebox, finished, failed): connection.open() in a background thread,
+  connect button, port list and refresh disabled meanwhile ("Connecting..." if the panel has a status label); the
+  result goes to finished/failed in the GUI thread, a failed connection is closed
+- finishBackgroundConnect(): for closeEvent: waits for a connection that is being opened (max. 15 s) and closes it;
+  a late result after closing only closes the connection (no access to deleted widgets)
+
+Windows/PSU.py, Windows/EBIS.py, Windows/Electrometer.py: connect() starts the background open (ignored while one is
+running); connectFinished/connectFailed contain the former success/error code; manualConnect logs the result when it
+arrives (logManualResult); reconnect() only starts an attempt and returns False, a success stops the reconnecting
+(auto_reconnect.reconnected(), like the power meter); closing during connecting remembers the port.
+
+Tested with fake connections that take 1 s to open (no device, no serial port): the button returns at once and the
+GUI keeps running (timer ticks during the open), connected/connect_failed events, message box on failure, connection
+closed after failure/disconnect, reconnect attempt returns at once and connects later, closing while connecting closes
+the new connection; interlock self-test and GUI startup test: ALL OK.
+
+README: TODOs updated.
+
 ## v0.1.118 (2026-11-05)
 
-**Laser: chiller pressure in psi, colour from the limits of the laser**
+**Laser: chiller pressure in psi, colour from the limits of the laser** (b43b45d)
 
 The chiller pressure was shown in bar with the target "middle of the limits" and a fixed deviation of 5 (two TODOs).
 

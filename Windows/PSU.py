@@ -17,6 +17,7 @@ from Socket.CommandServer import DeviceISEGWrapper
 
 from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, DisplayLabel, SpinBox, ComboBox, ReadingAgeLabel
 from Utility.AutoReconnect import AutoReconnect
+from Utility.BackgroundConnect import BackgroundConnect
 from Utility.Dialogs import showMessageBox
 from Utility.ChannelRows import nominalMaxima, VoltageChannelRow, CurrentLimitRow
 from Utility.Icons import getIcon
@@ -26,7 +27,7 @@ from Connection.ISEG import ISEGConnection
 from Connection.Threaded import ThreadedISEGConnection, ThreadedDummyConnection
 
 
-class PSUVBoxLayout(QVBoxLayout):
+class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
@@ -47,6 +48,8 @@ class PSUVBoxLayout(QVBoxLayout):
 
         # automatic reconnect after a lost connection
         self.last_port = ''
+        # the serial port and the identification (echo detection) are opened in the background
+        self.initBackgroundConnect()
         self.auto_reconnect = AutoReconnect('PSU', self.reconnect)
 
         self.device_wrapper = DeviceISEGWrapper()
@@ -489,6 +492,8 @@ class PSUVBoxLayout(QVBoxLayout):
         :param messagebox: show messagebox if failed
         """
 
+        if self.connecting:
+            return
         if not comport:
             comport = self.combobox_connection.getValue(text=True)
         self.setComport(comport)
@@ -498,48 +503,60 @@ class PSUVBoxLayout(QVBoxLayout):
         self.unconnect()
 
         if connect:
-            self.connection = ISEGConnection(
+            # opening (serial port, echo detection, identification) runs in the background, the GUI does not hang
+            connection = ISEGConnection(
                 comport,
                 echo=ISEGConnection.EchoMode.ECHO_AUTO,
                 cleaning=True,
                 strict='iseg Spezialelektronik GmbH,NR040060r4050000200,8200005,1.74'
             )
-            try:
-                self.connection.open()
-                self.device_wrapper.threaded_connection = ThreadedISEGConnection(
-                    self.connection,
-                    self.connectionLost
-                )
-                self.indicator_connection.setValue(True)
-                self.last_port = comport
-                self.combobox_connection.setEnabled(False)
-                self.button_connection_refresh.setEnabled(False)
-                self.button_connection.setConnected(True)
+            self.openInBackground(connection, comport, messagebox, self.connectFinished, self.connectFailed)
+            return
 
-            except (SerialException, ConnectionError) as error:
-                try:
-                    self.connection.close()
-                except ConnectionError:
-                    pass
-                self.connection = None
-                self.reset()
+        self.combobox_connection.setEnabled(True)
+        self.button_connection_refresh.setEnabled(True)
+        self.button_connection.setConnected(False)
+        self.updateAllValues()
 
-                GlobalConf.logger.info(f'Connection error! Could not connect to ISEG crate power supply on port "{comport}", because of: {error}')
+    def connectFinished(self, connection: ISEGConnection, comport: str):
+        """Called in the GUI thread when the connection was opened in the background"""
 
-                if messagebox:
-                    showMessageBox(
-                        None,
-                        QMessageBox.Icon.Critical,
-                        'Connection error!',
-                        f'Could not connect to ISEG crate power supply on port "{comport}"!',
-                        f'<strong>Encountered Error:</strong><br>{error}',
-                        expand_details=False
-                    )
-        else:
-            self.combobox_connection.setEnabled(True)
-            self.button_connection_refresh.setEnabled(True)
-            self.button_connection.setConnected(False)
+        self.connection = connection
+        self.device_wrapper.threaded_connection = ThreadedISEGConnection(
+            self.connection,
+            self.connectionLost
+        )
+        self.indicator_connection.setValue(True)
+        self.last_port = comport
+        self.combobox_connection.setEnabled(False)
+        self.button_connection_refresh.setEnabled(False)
+        self.button_connection.setConnected(True)
+        self.auto_reconnect.reconnected()
+        self.auto_reconnect.logManualResult(True)
+        self.updateAllValues()
 
+    def connectFailed(self, error: Exception, comport: str, messagebox: bool):
+        """Called in the GUI thread when the connection could not be opened in the background (it is closed already)"""
+
+        self.connection = None
+        self.reset()
+        self.setComport(comport)
+        self.combobox_connection.setEnabled(True)
+        self.button_connection_refresh.setEnabled(True)
+        self.button_connection.setConnected(False)
+        self.auto_reconnect.logManualResult(False)
+
+        GlobalConf.logger.info(f'Connection error! Could not connect to ISEG crate power supply on port "{comport}", because of: {error}')
+
+        if messagebox:
+            showMessageBox(
+                None,
+                QMessageBox.Icon.Critical,
+                'Connection error!',
+                f'Could not connect to ISEG crate power supply on port "{comport}"!',
+                f'<strong>Encountered Error:</strong><br>{error}',
+                expand_details=False
+            )
         self.updateAllValues()
 
     def manualConnect(self):
@@ -548,7 +565,8 @@ class PSUVBoxLayout(QVBoxLayout):
         was_connected = self.indicator_connection.value()
         self.auto_reconnect.stop()
         self.connect()
-        self.auto_reconnect.logManual(was_connected, self.indicator_connection.value())
+        # connecting runs in the background: the result is logged by connectFinished/connectFailed
+        self.auto_reconnect.logManual(was_connected, None if self.connecting else self.indicator_connection.value())
 
     def connectionLost(self):
         """Called if the connection to the device was lost: disconnects and tries to reconnect periodically"""
@@ -563,8 +581,10 @@ class PSUVBoxLayout(QVBoxLayout):
 
         if not self.device_wrapper.threaded_connection.isDummy():
             return True
-        self.connect(self.last_port, False)
-        return self.indicator_connection.value()
+        # the connection is opened in the background, a successful attempt calls auto_reconnect.reconnected()
+        if not self.connecting:
+            self.connect(self.last_port, False)
+        return False
 
     def unconnect(self):
         """Disconnect from any port"""
@@ -686,11 +706,14 @@ class PSUVBoxLayout(QVBoxLayout):
     def closeEvent(self):
         """Must be called when application is closed"""
 
+        # a connection that is opened in the background at the moment is waited for and closed
+        was_connecting = self.connecting
+        self.finishBackgroundConnect()
         self.device_wrapper.threaded_connection.close()
 
         # remember the port if connected or if the connection was lost (not if the user disconnected)
         last_connection = ''
-        if self.connection is not None or self.auto_reconnect.active:
+        if self.connection is not None or self.auto_reconnect.active or was_connecting:
             last_connection = self.last_port or self.combobox_connection.getValue(text=True)
         self.auto_reconnect.stop()
         if self.connection is not None:

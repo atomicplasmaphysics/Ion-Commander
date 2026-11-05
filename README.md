@@ -295,7 +295,8 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [ ] Laser and Oscilloscope rows: same `ConnectionStatusLabel` (show the IDN as tooltip instead of text) if a uniform look is wanted there as well
 - [x] Power Meter: missing Thorlabs driver (`TLPMX_64.dll`) explained once in the log (what it means: no search/connect in this panel, all other devices work, how to install), panel shows "No driver" with the explanation as tooltip, no error per search/connect attempt, refresh tries again
 - [ ] Power Meter: show the driver/firmware version of the connected power meter in the panel tooltip
-- [ ] Connect the other devices in the background as well (PSU/EBIS/Electrometer open serial ports in the GUI thread, ISEG echo detection takes a while)
+- [x] Connect PSU, EBIS and Electrometer in the background (was only done for the power meter): `Utility/BackgroundConnect.py` (mixin), button disabled while connecting, results/events/reconnects like the power meter, closing the program waits for a connection that is being opened and closes it
+- [ ] Connect the pressure gauges (LucidControl, RS485), the delay stage, the camera and the laser in the background as well (same mixin)
 - [ ] EBIS heating current: enable button directly at the current row (currently blocked by the warning message box on `editingFinished`, `# TODO` in `Windows/EBIS.py`)
 - [ ] PSU: decide if all other channels must be switched on again after a polarity switch (`# TODO` in `PSU.py`)
 - [x] Laser: unit of the chiller pressure: the Monaco operator's manual (1297688) gives no unit for `?CHP`; 20 with limits 3/35 rules out bar (Termotek/SMC coolant pumps give a few bar), psi fits (1.4 bar) -> shown in psi with bar in the tooltip; no set point exists: green in the middle, red at the limits of the laser (`?CHPL`/`?CHPH`)
