@@ -240,12 +240,15 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Camera: log the beam (centroid/crosshair, FWHM, maximum, saturation) to the database table `Camera` with the switch "Log beam" (off at start, only new images, History tab)
 - [ ] Camera: ROI selection (smaller images = higher frame rate), exposure/gain limits from the camera
 - [ ] Camera: log the beam of every image (not only once per logging interval) into a file during a script/measurement, and `CAMERA` commands to switch the logging on/off
+- [x] Camera: `CAMERA:captureImage(name, fresh, folder)` for scripts: one image saved as PNG/NPY, answer with centroid, FWHM, maximum, saturation and file, shown in the panel; in `Scripts/example.lsd`
+- [ ] Camera: `CAMERA:captureImage` with averaging of several images and an optional ROI, files of a script run in its results folder by default
 - [ ] Camera: warning/event if the beam moves more than a set number of pixels away from a reference position (pointing drift)
 - [ ] Camera: compute the beam statistics in the worker thread and optionally on a downsampled image
 - [x] Camera: hide the messages "GenTL producer does not implement DS..." of the Spinnaker producer at startup (logged at debug level)
 - [ ] Camera: show the backend (PySpin/harvesters) and the producer version in the panel
 - [x] Camera: GUI lagged for hours when the camera stopped sending images (genicam keeps the GIL while it waits for an image, 2 s timeouts in a row): waiting in 1 ms steps with sleeps, timeout scales with the exposure, automatic restart/reconnect
 - [x] Camera: live state visible at a glance: live button with play/stop icon, red frame and bold text while live, red "LIVE" badge with blinking dot and frame rate on the image (orange with the age of the last image if none arrives), single image button disabled while live, icons for single image and save
+- [ ] Scripts: keep `Scripts/example.lsd` up to date with every new device/function (safe test calls), checked by a test that runs it against fake devices
 - [ ] Camera: keyboard shortcut (e.g. space) for start/stop live and a frame counter/timestamp of the shown image
 - [ ] Camera: find the cause of the stalls (seen 2026-10-28 12:00, 10-29 19:49 for 13 h, 11-05 07:51): check USB selective suspend / power saving of the USB controller and the Windows power plan, the camera temperature and the Spinnaker driver version
 - [ ] Threaded connections: other libraries that keep the GIL in blocking calls (check TLPMx, LucidControl) and a watchdog that logs if the GUI thread was blocked for more than 0.5 s

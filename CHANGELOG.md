@@ -2,9 +2,41 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.103 (2026-11-05)
+
+**Camera: capture a single image in scripts (CAMERA:captureImage)**
+
+Connection/Camera.py:
+- captureImage(name='script', fresh=True, folder=''): takes one image, saves it as
+  <folder or Images>/<name>_<YYYYmmdd_HHMMSS_fff>.png (8 bit, for viewing) and .npy (raw values) and answers
+  {'x', 'y', 'fwhm_x', 'fwhm_y' (px, nan without beam), 'maximum', 'saturation' (%), 'file'}; the value of the
+  script results (first number) is the centroid x. fresh discards an image that was already waiting in the camera
+  (live image running), so the image is taken after the command. Unsafe characters of the name become "_", so e.g.
+  'rl_%1_rr_%2' of a scan works.
+- saveImageFiles(image, base): shared by the Save button and captureImage (QImage works outside the GUI thread); a
+  dot in the name (rl_23.5) no longer cuts the file name (no with_suffix)
+- IMAGE_FOLDER: the image folder independent of the working directory
+
+Windows/Camera.py: images of captureImage are shown in the panel (result signal of the worker), unless the live image
+runs (it shows the next image anyway).
+
+Scripts/example.lsd: CAMERA:captureImage('example') in section 3 (all devices), and the commented laser scan stores an
+image per RF level/repetition rate.
+
+COMMANDSERVER.md: captureImage in the table of reading commands, the grabImage pitfall points to captureImage,
+function reference regenerated (also restartAcquisition and the grabImage docstring of v0.1.101).
+
+Tested (no camera): captureImage with a fake image source (fresh discards one image, centroid/FWHM, PNG+NPY with a
+dot in the name, unsafe name), the same through a real CommandServer on a free port (not 6969) like a script, the
+panel shows the captured image (not while live, invalid results ignored); script editor check of the new lines;
+example script run against fake devices (captureImage added to the allowed functions: it only writes files); stall
+test and GUI startup test: ALL OK.
+
+README: TODOs updated and extended. Memory: the example script is extended with every new device/function.
+
 ## v0.1.102 (2026-11-05)
 
-**Camera: live state visible at a glance (icons, LIVE badge)**
+**Camera: live state visible at a glance (icons, LIVE badge)** (9fa9916)
 
 Camera panel:
 - live button: green play icon "Start live" / red stop icon "Stop live" with a red frame and bold text while the live

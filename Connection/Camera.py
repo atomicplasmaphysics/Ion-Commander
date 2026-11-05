@@ -11,17 +11,50 @@ All functions are blocking, use the threaded connection in the GUI.
 """
 
 import os
+import re
 import sys
 import tempfile
 from contextlib import contextmanager
+from datetime import datetime
 from glob import glob
+from pathlib import Path
 from time import monotonic, sleep
 
 
 import numpy as np
 
 
-from Config.GlobalConf import GlobalConf
+from PyQt6.QtGui import QImage
+
+
+from Config.GlobalConf import GlobalConf, DefaultParams
+
+
+# folder of the saved images (independent of the working directory)
+IMAGE_FOLDER = Path(__file__).resolve().parents[1] / DefaultParams.camera_folder
+
+
+def saveImageFiles(image: np.ndarray, base: Path) -> Path:
+    """
+    Saves an image as NPY (raw values) and PNG (8 bit, scaled to the maximum, for viewing). QImage can be used outside of
+    the GUI thread.
+
+    :param image: 2D image
+    :param base: path without suffix
+    :returns: path of the PNG file
+    """
+
+    # not with_suffix: a name like "rl_23.5_..." would lose its end
+    base = Path(base)
+    base.parent.mkdir(parents=True, exist_ok=True)
+    png = base.parent / f'{base.name}.png'
+    np.save(base.parent / f'{base.name}.npy', image)
+
+    scaled = np.clip(image.astype(float) / max(float(image.max()), 1) * 255, 0, 255).astype(np.uint8)
+    scaled = np.ascontiguousarray(scaled)
+    height, width = scaled.shape
+    QImage(scaled.data, width, height, width, QImage.Format.Format_Grayscale8).save(str(png))
+    return png
 
 
 try:
@@ -177,6 +210,8 @@ class CameraConnection:
         self.backend = availableBackend()
 
         self.acquiring = False
+        # last image of captureImage (shown in the camera panel)
+        self.last_capture: np.ndarray | None = None
 
         # PySpin
         self._system = None
@@ -450,6 +485,39 @@ class CameraConnection:
             if monotonic() > deadline:
                 raise TimeoutError(f'No image within {self.timeout / 1000:g} s')
             sleep(self.poll_interval)
+
+    def captureImage(self, name: str = 'script', fresh: bool = True, folder: str = '') -> dict:
+        """
+        Takes one image, saves it as PNG and NPY (raw values) and returns the beam statistics, for scripts, e.g.
+        CAMERA:captureImage('rl_%'). The image is also shown in the camera panel (if the live image is not running).
+
+        :param name: start of the file name, the date and time are added: <name>_<YYYYmmdd_HHMMSS_fff>.png/.npy
+        :param fresh: discard an image that was already waiting in the camera (taken before this command), if the
+            acquisition is running (e.g. live image)
+        :param folder: folder of the files, empty: the image folder of the camera panel ("Images")
+        :returns: {'x', 'y': centroid in px, 'fwhm_x', 'fwhm_y': FWHM in px (nan without beam), 'maximum',
+            'saturation': saturated pixels in %, 'file': path of the PNG}
+        """
+
+        if fresh and self.acquiring:
+            self.grabImage()
+        image = self.grabImage()
+        self.last_capture = image
+
+        name = re.sub(r'[^\w.+-]+', '_', str(name)).strip('_') or 'script'
+        base = Path(folder) if folder else IMAGE_FOLDER
+        path = saveImageFiles(image, base / f'{name}_{datetime.now():%Y%m%d_%H%M%S_%f}'[:-3])
+
+        statistics = beamStatistics(image, self.getMaximumValue())
+        return {
+            'x': round(statistics['x'], 2),
+            'y': round(statistics['y'], 2),
+            'fwhm_x': round(2.355 * statistics['sigma_x'], 2),
+            'fwhm_y': round(2.355 * statistics['sigma_y'], 2),
+            'maximum': statistics['maximum'],
+            'saturation': round(statistics['saturation'] * 100, 4),
+            'file': str(path),
+        }
 
 
 def beamStatistics(image: np.ndarray, maximum_value: int, background_percentile: float = 10) -> dict[str, float]:

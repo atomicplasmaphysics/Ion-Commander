@@ -172,6 +172,7 @@ Reading (safe):
 | `DELAY:getTime()` | delay in ps relative to the zero position |
 | `DELAY:getStatus()` | position, moving, enabled, limit switches |
 | `CAMERA:getExposure()` / `CAMERA:getGain()` | exposure in µs / gain in dB |
+| `CAMERA:captureImage('scan_1')` | takes one image, saves it as `Images/scan_1_<date>_<time>.png/.npy`, answers `{'x', 'y', 'fwhm_x', 'fwhm_y'` (px)`, 'maximum', 'saturation'` (%)`, 'file'}` |
 | `LASER:lGet()` | laser state: 0 standby, 1 fault, 2 ready, 3-22 starting, 24 on, 27-30 stopping |
 | `LASER:sGet()` | shutter state (0 closed, 1 open) |
 | `LASER:rlGet()` / `LASER:rrGet()` / `LASER:mrrGet()` | output AOM level in % / output repetition rate / amplifier repetition rate in kHz |
@@ -263,7 +264,8 @@ the command as UTF-8 bytes without line ending, read the answer, split it at the
 - **Never call `open` or `close`** (or other functions of the connection itself like `read`, `write`, `query`): they
   open/close or confuse the connection of the GUI. Connect/disconnect devices with the buttons of the GUI.
 - The GUI polls the devices in the same queue: very frequent commands (many per second) slow down the GUI readings.
-- `CAMERA:grabImage()` is not useful via the server (the answer is the text of a numpy array, shortened by numpy).
+- `CAMERA:grabImage()` is not useful via the server (the answer is the text of a numpy array, shortened by numpy):
+  use `CAMERA:captureImage('name')`, it saves the image and answers the beam statistics and the file.
 - Answers are text: `nan`, `inf`, enums and objects (e.g. `DELAY:getStatus()`) are their Python `str()`.
 - Functions that do not exist on the device are only found when they are called (state 1); the
   [Function reference](#function-reference) lists all functions.
@@ -990,19 +992,21 @@ Power Meter panel (Monitor tab), Thorlabs power meter. Class `TLPMxConnection` i
 
 ### CAMERA
 
-Camera panel (Monitor tab), FLIR/Teledyne camera. Class `CameraConnection` in `Connection/Camera.py`, 13 functions.
+Camera panel (Monitor tab), FLIR/Teledyne camera. Class `CameraConnection` in `Connection/Camera.py`, 15 functions.
 
 | Function | Arguments | Description |
 |---|---|---|
+| `captureImage` | `(name: str = 'script', fresh: bool = True, folder: str = '')` | Takes one image, saves it as PNG and NPY (raw values) and returns the beam statistics, for scripts, e.g. CAMERA:captureImage('rl_%'). The image is also shown in the camera panel (if the live image is not running). |
 | `close` | `()` | **Do not call** (low level, used by the GUI itself). Closes the connection |
 | `getExposure` | `()` | Returns the exposure time in µs |
 | `getExposureRange` | `()` | Returns (minimum, maximum) of the exposure time in µs |
 | `getGain` | `()` | Returns the gain in dB |
 | `getGainRange` | `()` | Returns (minimum, maximum) of the gain in dB |
 | `getMaximumValue` | `()` | Returns the maximum pixel value (saturation) of the current pixel format |
-| `grabImage` | `()` | Returns the next image as 2D numpy array (starts the acquisition if needed) |
+| `grabImage` | `()` | Returns the next image as 2D numpy array (starts the acquisition if needed), raises TimeoutError if there is none within the timeout. |
 | `identification` | `()` | Returns model and serial number |
 | `open` | `()` | **Do not call** (low level, used by the GUI itself). Opens the connection (raises ConnectionError if not possible) |
+| `restartAcquisition` | `()` | Stops and starts the acquisition again (recovers a camera that stopped sending images) |
 | `setExposure` | `(exposure: float)` | Sets the exposure time in µs (clipped to the allowed range) |
 | `setGain` | `(gain: float)` | Sets the gain in dB (clipped to the allowed range) |
 | `startAcquisition` | `()` | Starts the continuous acquisition |

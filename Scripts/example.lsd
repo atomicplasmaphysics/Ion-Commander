@@ -33,6 +33,10 @@ ELECTROMETER:getLastData()
 POWER:measurePower()
 DELAY:getTime()
 CAMERA:getExposure()
+# one camera image, saved as Images/example_<date>_<time>.png/.npy (raw values). The answer has the centroid x/y and the
+# FWHM in pixels, the maximum, the saturated pixels in % and the file, the value in the results is the centroid x.
+# The image is shown in the camera panel as well (if its live image is not running).
+CAMERA:captureImage('example')
 # ";" = several commands in ONE step
 LASER:rlGet();LASER:rrGet();LASER:chtGet()
 
@@ -141,7 +145,7 @@ PRINT Example script finished
 #LASER:rlSet(%) 23, 24
 #	LASER:rrSet(%) 10, 1
 #		WAIT % 2
-#		POWER:measurePower()
+#		POWER:measurePower();CAMERA:captureImage('rl_%1_rr_%2')
 
 # Delay scan in ps with a stored list mode file for every delay (COBOLD only works if the Measure tab is enabled)
 #DELAY:moveToTime(%) 0:10:0.5

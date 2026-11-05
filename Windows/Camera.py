@@ -9,7 +9,6 @@ import pyqtgraph as pg
 
 
 from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import QImage
 from PyQt6.QtWidgets import QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QGroupBox, QMessageBox
 
 
@@ -25,7 +24,7 @@ from Utility.AutoReconnect import AutoReconnect, EventLog
 from Utility.Dialogs import showMessageBox
 from Utility.Icons import getIcon
 
-from Connection.Camera import CameraConnection, listCameras, backendHelp, availableBackend, beamStatistics
+from Connection.Camera import CameraConnection, listCameras, backendHelp, availableBackend, beamStatistics, saveImageFiles, IMAGE_FOLDER
 from Connection.Threaded import ThreadedCameraConnection, ThreadedDummyConnection
 
 
@@ -64,7 +63,7 @@ class CameraVBoxLayout(QVBoxLayout):
         # statistics of the latest image and when it arrived (monotonic), for the logging
         self.beam_statistics: dict | None = None
         self.beam_time = 0.
-        self.image_folder = Path(__file__).parents[1] / DefaultParams.camera_folder
+        self.image_folder = IMAGE_FOLDER
 
         self.live_timer = QTimer()
         self.live_timer.setInterval(DefaultParams.camera_live_interval)
@@ -288,6 +287,8 @@ class CameraVBoxLayout(QVBoxLayout):
         try:
             self.connection.open()
             self.device_wrapper.threaded_connection = ThreadedCameraConnection(self.connection, self.connectionLost)
+            # images of CAMERA:captureImage (scripts) are shown too
+            self.device_wrapper.threaded_connection.worker.signal.result.connect(self.showCapturedImage)
             self.last_port = camera_id
             self.indicator_connection.setValue(True)
             self.status_connection.setText('Connected')
@@ -551,17 +552,19 @@ class CameraVBoxLayout(QVBoxLayout):
             showMessageBox(None, QMessageBox.Icon.Information, 'No image', 'There is no image to save yet.')
             return None
 
-        self.image_folder.mkdir(parents=True, exist_ok=True)
         base = self.image_folder / f'camera_{datetime.now():%Y%m%d_%H%M%S}'
-        np.save(base.with_suffix('.npy'), self.image)
-
-        scaled = np.clip(self.image.astype(float) / max(float(self.image.max()), 1) * 255, 0, 255).astype(np.uint8)
-        scaled = np.ascontiguousarray(scaled)
-        height, width = scaled.shape
-        QImage(scaled.data, width, height, width, QImage.Format.Format_Grayscale8).save(str(base.with_suffix('.png')))
-
+        path = saveImageFiles(self.image, base)
         GlobalConf.logger.info(f'Camera image saved as {base}.png/.npy')
-        return base.with_suffix('.png')
+        return path
+
+    def showCapturedImage(self, callback_id: int, result):
+        """Shows the image of CAMERA:captureImage (script), if the live image is not running (it shows the next image anyway)"""
+
+        if not isinstance(result, dict) or 'file' not in result or self.connection is None:
+            return
+        if self.live_timer.isActive() or self.grab_pending or self.connection.last_capture is None:
+            return
+        self.showImage(self.connection.last_capture)
 
     def closeEvent(self):
         """Must be called when application is closed"""
