@@ -2,9 +2,29 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.102 (2026-11-05)
+
+**Camera: live state visible at a glance (icons, LIVE badge)**
+
+Camera panel:
+- live button: green play icon "Start live" / red stop icon "Stop live" with a red frame and bold text while the live
+  image runs
+- badge in the top left corner of the image while live: red "● LIVE 28.5 fps" with a blinking dot (blinks every
+  0.5 s, so a frozen GUI is visible too); orange "LIVE - no image for 5 s" if the camera sends no new image (stall)
+- single image button with a camera icon, disabled while live (it would only take the next live image)
+- save button with a save icon
+- new Lucide icons icons/camera.svg and icons/save.svg (monochrome, follow the dark theme like the other icons)
+- start/stop/reset of the live image go through showLiveState, so the button, the badge and the single image button
+  always match the live timer
+
+Tested offscreen with a fake camera class (no camera): stopped, live and stalled screenshots, single image button
+disabled while live, badge hidden after stop. Stall test of v0.1.101 and GUI startup test: ALL OK.
+
+README: TODOs updated and extended (shortcut for live, frame counter).
+
 ## v0.1.101 (2026-11-05)
 
-**Camera: no GUI lag and automatic recovery when the camera stops sending images**
+**Camera: no GUI lag and automatic recovery when the camera stops sending images** (ed5da56)
 
 Log analysis: the camera stopped sending images several times while the live image was running (2026-10-28 12:00,
 2026-10-29 19:49 until the next morning = 13 h, 2026-11-05 07:51 until the manual reconnect at 08:02). It never

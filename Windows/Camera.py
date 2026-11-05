@@ -133,13 +133,17 @@ class CameraVBoxLayout(QVBoxLayout):
         self.status_gain.setToolTip('Gain set in the camera')
         self.settings_grid.addWidgets(self.label_gain, self.spinbox_gain, self.status_gain)
 
+        # the live button changes its icon, text and color, so it is clear at a glance if the live image is running
         self.button_live = QPushButton('Start live')
-        self.button_live.setToolTip('Start/stop the live image')
+        self.button_live.setIcon(getIcon('play.svg'))
+        self.button_live.setToolTip('Start the live image')
         self.button_live.pressed.connect(self.toggleLive)
         self.button_single = QPushButton('Single image')
-        self.button_single.setToolTip('Take one image')
+        self.button_single.setIcon(getIcon('camera.svg'))
+        self.button_single.setToolTip('Take one image (not available while the live image is running)')
         self.button_single.pressed.connect(self.grabImage)
         self.button_save = QPushButton('Save image')
+        self.button_save.setIcon(getIcon('save.svg'))
         self.button_save.setToolTip(f'Save the current image as PNG (8 bit, for viewing) and NPY (raw values) into "{self.image_folder}"')
         self.button_save.pressed.connect(self.saveImage)
         self.settings_grid.addWidgets(self.button_live, self.button_single, self.button_save)
@@ -188,6 +192,16 @@ class CameraVBoxLayout(QVBoxLayout):
         self.image_view.getView().addItem(self.crosshair_x)
         self.image_view.getView().addItem(self.crosshair_y)
         self.addWidget(self.image_view, stretch=1)
+
+        # badge in the top left corner of the image: red "LIVE" with a blinking dot, orange if no new image arrives
+        self.live_badge = QLabel(self.image_view)
+        self.live_badge.setToolTip('The live image is running (orange: no new image from the camera)')
+        self.live_badge.move(8, 8)
+        self.live_badge.hide()
+        self.live_badge_timer = QTimer()
+        self.live_badge_timer.setInterval(500)
+        self.live_badge_timer.timeout.connect(self.updateLiveBadge)
+        self.live_badge_blink = False
 
         self.reset()
 
@@ -341,7 +355,7 @@ class CameraVBoxLayout(QVBoxLayout):
         self.indicator_connection.setValue(False)
         self.status_connection.setText('Not connected')
         self.button_connection.setConnected(False)
-        self.button_live.setText('Start live')
+        self.showLiveState(False)
         self.combobox_connection.setEnabled(True)
         self.button_connection_refresh.setEnabled(True)
         self.status_exposure.setText('')
@@ -402,14 +416,52 @@ class CameraVBoxLayout(QVBoxLayout):
         self.frame_times = []
         self.failed_grabs = 0
         self.live_timer.start()
-        self.button_live.setText('Stop live')
+        self.showLiveState(True)
 
     def stopLive(self):
         """Stops the live image"""
 
         self.resume_live = False
         self.live_timer.stop()
-        self.button_live.setText('Start live')
+        self.showLiveState(False)
+
+    def showLiveState(self, live: bool):
+        """Shows if the live image is running: icon, text and color of the live button, badge on the image, single image button"""
+
+        self.button_live.setText('Stop live' if live else 'Start live')
+        self.button_live.setIcon(getIcon('abort.svg' if live else 'play.svg'))
+        self.button_live.setToolTip('Stop the live image' if live else 'Start the live image')
+        self.button_live.setStyleSheet(f'QPushButton {{ font-weight: bold; border: 2px solid {Colors.color_red}; }}' if live else '')
+        self.button_single.setEnabled(not live)
+        self.live_badge_blink = False
+        if live:
+            self.live_badge_timer.start()
+            self.updateLiveBadge()
+            self.live_badge.show()
+            self.live_badge.raise_()
+        else:
+            self.live_badge_timer.stop()
+            self.live_badge.hide()
+
+    def updateLiveBadge(self):
+        """Blinks the dot of the live badge, orange with the age of the last image if no new image arrives"""
+
+        self.live_badge_blink = not self.live_badge_blink
+        dot = '●' if self.live_badge_blink else '○'
+        age = monotonic() - self.beam_time if self.beam_time else None
+        stalled = age is None or age > 2
+        if stalled and self.frame_times:
+            text = f'{dot} LIVE - no image for {age:.0f} s' if age is not None else f'{dot} LIVE - no image yet'
+        elif stalled:
+            text = f'{dot} LIVE - waiting for the first image'
+        else:
+            text = f'{dot} LIVE {self.status_fps.text()}' if self.status_fps.text() != '-' else f'{dot} LIVE'
+        color = Colors.color_orange if stalled else Colors.color_red
+        self.live_badge.setText(text)
+        self.live_badge.setStyleSheet(
+            f'QLabel {{ background-color: {color}; color: white; font-weight: bold; font-size: 11pt; padding: 2px 8px; border-radius: 4px; }}'
+        )
+        self.live_badge.adjustSize()
 
     def grabImage(self):
         """Requests one image (only one request at a time, so slow cameras do not fill the queue)"""

@@ -245,6 +245,8 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Camera: hide the messages "GenTL producer does not implement DS..." of the Spinnaker producer at startup (logged at debug level)
 - [ ] Camera: show the backend (PySpin/harvesters) and the producer version in the panel
 - [x] Camera: GUI lagged for hours when the camera stopped sending images (genicam keeps the GIL while it waits for an image, 2 s timeouts in a row): waiting in 1 ms steps with sleeps, timeout scales with the exposure, automatic restart/reconnect
+- [x] Camera: live state visible at a glance: live button with play/stop icon, red frame and bold text while live, red "LIVE" badge with blinking dot and frame rate on the image (orange with the age of the last image if none arrives), single image button disabled while live, icons for single image and save
+- [ ] Camera: keyboard shortcut (e.g. space) for start/stop live and a frame counter/timestamp of the shown image
 - [ ] Camera: find the cause of the stalls (seen 2026-10-28 12:00, 10-29 19:49 for 13 h, 11-05 07:51): check USB selective suspend / power saving of the USB controller and the Windows power plan, the camera temperature and the Spinnaker driver version
 - [ ] Threaded connections: other libraries that keep the GIL in blocking calls (check TLPMx, LucidControl) and a watchdog that logs if the GUI thread was blocked for more than 0.5 s
 - [x] EBIS: use a `DeviceWrapper` like the PSU so it can be controlled via CommandServer/Scripts
