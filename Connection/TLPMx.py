@@ -72,6 +72,18 @@ class TLPMxValues:
         Peak = 1
 
 
+class DriverNotFoundError(FileNotFoundError):
+    """The Thorlabs driver TLPMX_64.dll (TLPMX_32.dll) is not installed: no power meter can be searched or connected"""
+
+
+# what a missing driver means (log and tooltip of the power meter panel)
+DRIVER_HINT = (
+    'The Thorlabs power meter driver ({dll}) is not installed, so the Power Meter panel cannot search or connect '
+    'power meters. All other devices work normally. Install the Thorlabs "Optical Power Monitor" software (it '
+    'contains the TLPMX driver) and press the refresh button of the panel.'
+)
+
+
 class TLPMxConnection:
     """
     Class for communication with the TLPMx driver, which is responsible for communication with the Thorlabs Powermeters
@@ -127,7 +139,7 @@ class TLPMxConnection:
             self.dll = cdll.LoadLibrary(path.join(dll_path, self.dll_name))
 
         if self.dll is None:
-            raise FileNotFoundError(f'path to dll "{self.dll_name}" could not be found')
+            raise DriverNotFoundError(f'path to dll "{self.dll_name}" could not be found')
 
         self.devSession = c_long()
         self.devSession.value = 0
@@ -1824,8 +1836,7 @@ def getResources() -> dict[bytearray, tuple[bytearray, bytearray, bytearray, int
                     continue
     except NameError:
         pass
-    except FileNotFoundError as e:
-        GlobalConf.logger.error(e)
+    # DriverNotFoundError (no driver installed) is passed to the caller, the panel explains it once
 
     return resource_list
 

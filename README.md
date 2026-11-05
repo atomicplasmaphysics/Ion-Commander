@@ -270,6 +270,8 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] PSU/EBIS: limit the voltage/current fields to the nominal values reported by the ISEG (`:READ:VOLT:NOM?`, `:READ:CURR:NOM?`) after connecting (smaller one of nominal value and preference)
 - [x] Power Meter: searching (~6 s), connecting (~1.3 s) and disconnecting (~2 s) in the background (the GUI hung, the search ran on every connect/disconnect)
 - [x] Power Meter: presets IR, Green (518 nm) and UV below each other in the column "Preset"
+- [x] Power Meter: missing Thorlabs driver (`TLPMX_64.dll`) explained once in the log (what it means: no search/connect in this panel, all other devices work, how to install), panel shows "No driver" with the explanation as tooltip, no error per search/connect attempt, refresh tries again
+- [ ] Power Meter: show the driver/firmware version of the connected power meter in the panel tooltip
 - [ ] Connect the other devices in the background as well (PSU/EBIS/Electrometer open serial ports in the GUI thread, ISEG echo detection takes a while)
 - [ ] EBIS heating current: enable button directly at the current row (currently blocked by the warning message box on `editingFinished`, `# TODO` in `Windows/EBIS.py`)
 - [ ] PSU: decide if all other channels must be switched on again after a polarity switch (`# TODO` in `PSU.py`)

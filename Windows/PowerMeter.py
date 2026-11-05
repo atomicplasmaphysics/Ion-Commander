@@ -20,7 +20,7 @@ from Utility.Dialogs import showMessageBox
 from Utility.Icons import getIcon
 from Utility.Background import BackgroundRunner
 
-from Connection.TLPMx import TLPMxConnection, TLPMxValues, getResources
+from Connection.TLPMx import TLPMxConnection, TLPMxValues, getResources, DriverNotFoundError, DRIVER_HINT
 from Connection.Threaded import ThreadedTLPMxConnection, ThreadedDummyConnection
 
 
@@ -35,6 +35,8 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         self.update_timer.start()
 
         self.active_message_box = False
+        # the Thorlabs driver (TLPMX_64.dll) is not installed: explained once, the panel shows "No driver"
+        self.driver_missing = False
 
         # automatic reconnect after a lost connection
         self.last_port = ''
@@ -538,7 +540,9 @@ class PowerMeterVBoxLayout(QVBoxLayout):
             port = port.encode(DefaultParams.TLPMx_encoding)
         port = bytes(port)
         if port in (b'', b'-1'):
-            if messagebox:
+            if messagebox and self.driver_missing:
+                showMessageBox(None, QMessageBox.Icon.Warning, 'No power meter driver!', DRIVER_HINT.format(dll=TLPMxConnection.dll_name_list[64]))
+            elif messagebox:
                 showMessageBox(None, QMessageBox.Icon.Warning, 'No power meter!', 'No ThorLabs Power Meter was found, please refresh the list first!')
             return
 
@@ -597,6 +601,18 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         self.connecting = False
         self.button_connection.setEnabled(True)
         if self.closing:
+            return
+
+        if isinstance(error, DriverNotFoundError):
+            # explained once by showDriverMissing, no message box or log line per attempt
+            self.connection = None
+            self.reset()
+            self.auto_reconnect.stop()
+            self.auto_reconnect.logManualResult(False)
+            self.showDriverMissing(error)
+            if messagebox:
+                showMessageBox(None, QMessageBox.Icon.Warning, 'No power meter driver!', DRIVER_HINT.format(dll=TLPMxConnection.dll_name_list[64]))
+            self.updateAllValues()
             return
 
         self.connection = None
@@ -694,7 +710,7 @@ class PowerMeterVBoxLayout(QVBoxLayout):
             self.connection.close()
 
         self.indicator_connection.setValue(False)
-        self.status_connection.setText('Not connected')
+        self.status_connection.setText('No driver' if self.driver_missing else 'Not connected')
         self.button_connection.setConnected(False)
 
         self.spinbox_wavelength.reset()
@@ -724,9 +740,28 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         self.button_connection_refresh.setEnabled(False)
         self.background.run(getResources, self.setPortsComboBoxFinished, self.setPortsComboBoxFailed)
 
+    def showDriverMissing(self, error: DriverNotFoundError):
+        """The driver is not installed: logged once with its meaning, the panel shows "No driver" (refresh tries again)"""
+
+        if self.closing:
+            return
+        dll = TLPMxConnection.dll_name_list[64]
+        hint = DRIVER_HINT.format(dll=dll)
+        if not self.driver_missing:
+            self.driver_missing = True
+            GlobalConf.logger.warning(f'Power Meter: {hint} ({error})')
+        self.status_connection.setText('No driver')
+        self.status_connection.setToolTip(hint)
+        self.combobox_connection.reinitialize(entries=['No driver'], entries_save=[b'-1'], tooltips=[hint])
+        self.combobox_connection.setEnabled(False)
+        self.button_connection_refresh.setEnabled(not self.connecting)
+
     def setPortsComboBoxFailed(self, error: Exception):
         """Called in the GUI thread if the power meters could not be searched"""
 
+        if isinstance(error, DriverNotFoundError):
+            self.showDriverMissing(error)
+            return
         GlobalConf.logger.error(f'Power Meter: could not search the power meters: {error}')
         if not self.closing:
             self.button_connection_refresh.setEnabled(self.device_wrapper.threaded_connection.isDummy() and not self.connecting)
@@ -740,6 +775,14 @@ class PowerMeterVBoxLayout(QVBoxLayout):
 
         if self.closing:
             return
+
+        if self.driver_missing:
+            # the driver was installed in the meantime
+            self.driver_missing = False
+            GlobalConf.logger.info('Power Meter: the Thorlabs driver was found')
+            self.status_connection.setToolTip('')
+            if not self.connecting:
+                self.status_connection.setText('Not connected')
 
         names = []
         resource_names = []

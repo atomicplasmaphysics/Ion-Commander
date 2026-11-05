@@ -2,9 +2,36 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.112 (2026-11-05)
+
+**Power Meter: missing Thorlabs driver explained once, panel shows "No driver"**
+
+Without the Thorlabs driver the startup only printed the error 'path to dll "TLPMX_64.dll" could not be found'
+(once for the search and again for the connection to the last port), without saying what it means.
+
+Connection/TLPMx.py:
+- new DriverNotFoundError (subclass of FileNotFoundError, so old except clauses still catch it), raised if the dll
+  is in none of the IVI folders
+- DRIVER_HINT: what a missing driver means: the Power Meter panel cannot search or connect power meters, all other
+  devices work normally, install the Thorlabs "Optical Power Monitor" software (contains the TLPMX driver) and press
+  refresh
+- getResources() passes the DriverNotFoundError to the caller instead of logging it as error
+
+Windows/PowerMeter.py:
+- showDriverMissing(): logs the explanation once as warning, status "No driver" with the explanation as tooltip,
+  combobox entry "No driver", refresh button stays enabled (tries again)
+- search failed / connection failed with DriverNotFoundError: no error line per attempt, automatic reconnect stopped,
+  a message box only for a connection started by the user (explains the driver instead of "refresh the list first")
+- a later successful search (driver installed) clears the state and logs "the Thorlabs driver was found"
+
+Tested: panel offscreen with the dll paths redirected to an empty folder and a stored last port: one warning, status
+and combobox "No driver", refresh again without a second warning, manual connect shows the driver message box.
+
+README: TODOs updated.
+
 ## v0.1.111 (2026-11-05)
 
-**Script editor: tabs as wide as two spaces**
+**Script editor: tabs as wide as two spaces** (e7c6b12)
 
 (v0.1.109 and v0.1.110 are on the branch "oscilloscope".)
 
