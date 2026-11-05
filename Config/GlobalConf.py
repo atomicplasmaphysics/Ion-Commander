@@ -172,8 +172,8 @@ class DefaultParams:
         'laser_chiller_temperature_high': ('Laser', 'Upper limit of the chiller temperature', '°C', -50, 100),
         'laser_chiller_flow_low': ('Laser', 'Lower limit of the chiller flow', 'lpm', 0, 100),
         'laser_chiller_flow_high': ('Laser', 'Upper limit of the chiller flow', 'lpm', 0, 100),
-        'laser_chiller_pressure_low': ('Laser', 'Lower limit of the chiller pressure', '', 0, 1000),
-        'laser_chiller_pressure_high': ('Laser', 'Upper limit of the chiller pressure', '', 0, 1000),
+        'laser_chiller_pressure_low': ('Laser', 'Lower limit of the chiller pressure (replaced by ?CHPL of the laser)', 'psi', 0, 1000),
+        'laser_chiller_pressure_high': ('Laser', 'Upper limit of the chiller pressure (replaced by ?CHPH of the laser)', 'psi', 0, 1000),
         'laser_baseplate_temperature_off': ('Laser', 'Baseplate temperature limit (off)', '°C', -50, 100),
         'laser_baseplate_temperature_on': ('Laser', 'Baseplate temperature limit (on)', '°C', -50, 100),
         'laser_ir_wavelength': ('Laser', 'IR wavelength', 'nm', 1, 100000),
@@ -311,7 +311,7 @@ class GlobalConf:
     title = 'Ion Commander'
 
     # version (single source of truth - update only here)
-    version = '0.1.117'
+    version = '0.1.118'
 
     # logger
     logger = logging.getLogger(title)

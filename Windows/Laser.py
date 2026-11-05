@@ -199,9 +199,11 @@ class LaserVBoxLayout(QVBoxLayout):
         self.label_chiller_pressure = QLabel('Pressure')
         self.indicator_chiller_pressure = IndicatorLed()
         self.indicator_chiller_pressure.setToolTip('Green if the chiller pressure is within the limits')
-        # TODO: check if unit is right
-        self.status_chiller_pressure = DisplayLabel(value=0, target_value=0, deviation=5, unit='bar', decimals=1, alignment_flag=Qt.AlignmentFlag.AlignLeft)
-        self.status_chiller_pressure.setToolTip('Chiller pressure')
+        # ?CHP has no unit in the Monaco manual (1297688, table 7-2). The laser reports 20 with the limits 3 (?CHPL) and
+        # 35 (?CHPH): bar is impossible for the coolant loop of the Termotek/SMC chiller (pumps of a few bar), psi fits
+        # (20 psi = 1.4 bar), so it is shown in psi. There is no set point: green in the middle, red at the limits of the laser.
+        self.status_chiller_pressure = DisplayLabel(value=0, target_value=0, deviation=5, unit='psi', decimals=1, alignment_flag=Qt.AlignmentFlag.AlignLeft)
+        self.status_chiller_pressure.setToolTip('Chiller pressure (?CHP, most likely psi: the unit is not given in the Monaco manual), green within the limits of the laser (?CHPL/?CHPH)')
 
         self.chiller_grid.addWidgets(
             self.label_chiller_flow,
@@ -479,9 +481,14 @@ class LaserVBoxLayout(QVBoxLayout):
                 GlobalConf.logger.error(f'Chiller pressure must be <float> and not -1, got {type(pressure)} with value "{pressure}"')
                 return
 
-            self.status_chiller_pressure.setValue(pressure)
-            # TODO: no idea if this is correct
+            # no set point: green in the middle of the limits of the laser, red at the limits (deviation = half of the range)
+            self.status_chiller_pressure.setDeviation(max(0., (self.chiller_pressure_high - self.chiller_pressure_low) / 2))
             self.status_chiller_pressure.setTargetValue((self.chiller_pressure_high + self.chiller_pressure_low) / 2)
+            self.status_chiller_pressure.setValue(pressure)
+            self.status_chiller_pressure.setToolTip(
+                f'Chiller pressure {pressure:g} psi = {pressure * 0.0689476:.2f} bar (?CHP, the unit is not given in the Monaco manual, '
+                f'psi fits the values), limits of the laser {self.chiller_pressure_low:g} to {self.chiller_pressure_high:g}'
+            )
             self.indicator_chiller_pressure.setValue(self.chiller_pressure_low <= pressure <= self.chiller_pressure_high)
 
         self.device_wrapper.threaded_connection.callback(

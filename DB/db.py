@@ -1110,7 +1110,7 @@ class DB:
         :param chst: chiller set temperature in [°C]
         :param bt: baseplate temperature in [°C]
         :param chf: chiller flowrate in [lpm]
-        :param chp: chiller pressure in [bar]
+        :param chp: chiller pressure (?CHP, most likely psi)
         :param mrr: amplifier repetition rate in [kHz]
         :param pw: pulse width in [fs]
         :param rrd: repetition rate divisor

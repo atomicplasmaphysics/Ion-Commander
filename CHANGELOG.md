@@ -2,9 +2,30 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.118 (2026-11-05)
+
+**Laser: chiller pressure in psi, colour from the limits of the laser**
+
+The chiller pressure was shown in bar with the target "middle of the limits" and a fixed deviation of 5 (two TODOs).
+
+Checked the Coherent Monaco IR operator's manual (1297688, downloaded to the scratchpad, table 7-2 RS-232 commands):
+?CHP/?CHPH/?CHPL are only described as "chiller pressure / maximum / minimum pressure", without a unit, and there is
+no pressure set point. The laser reports 20 with the limits 3 and 35. Bar is impossible for the coolant loop of the
+approved chillers (Termotek P307 / SMC HRR012, pumps of a few bar); psi fits (20 psi = 1.4 bar).
+
+Windows/Laser.py: unit psi, the tooltip shows the value in psi and bar, the note that the unit is not documented and
+the limits of the laser; the colour uses the middle of the limits of the laser as reference and half of the range as
+deviation (green in the middle, red at the limits; before: red already 5 away from the middle while the LED was
+still green). The TODOs are removed.
+DB/db.py (docstring) and the preferences texts of the chiller pressure limits say psi.
+
+Tested: GUI startup test, DisplayLabel with the new deviation.
+
+README: TODOs updated.
+
 ## v0.1.117 (2026-11-05)
 
-**Pressure: click on the small graph shows the gauge in the History tab, orange line while rising**
+**Pressure: click on the small graph shows the gauge in the History tab, orange line while rising** (bd17725)
 
 Utility/Layouts.py, PressureSparkline:
 - clicked signal (left click), pointing hand cursor, hint in the tooltip

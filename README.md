@@ -298,7 +298,8 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [ ] Connect the other devices in the background as well (PSU/EBIS/Electrometer open serial ports in the GUI thread, ISEG echo detection takes a while)
 - [ ] EBIS heating current: enable button directly at the current row (currently blocked by the warning message box on `editingFinished`, `# TODO` in `Windows/EBIS.py`)
 - [ ] PSU: decide if all other channels must be switched on again after a polarity switch (`# TODO` in `PSU.py`)
-- [ ] Laser: verify the unit of the chiller pressure (shown as bar) and its target value (currently the middle of the lower and upper limit), `# TODO`s in `Laser.py`
+- [x] Laser: unit of the chiller pressure: the Monaco operator's manual (1297688) gives no unit for `?CHP`; 20 with limits 3/35 rules out bar (Termotek/SMC coolant pumps give a few bar), psi fits (1.4 bar) -> shown in psi with bar in the tooltip; no set point exists: green in the middle, red at the limits of the laser (`?CHPL`/`?CHPH`)
+- [ ] Laser: confirm the chiller pressure unit with Coherent support or the display of the chiller (psi assumed)
 - [ ] Laser: verify the RF level / output frequency calculation
 - [ ] Laser: also log `mrr`, `rrd` and `sb` (commented out in `Laser.log`, bare `# TODO` there; `state_rrd_setting` is never set)
 - [x] Laser: catch more socket errors on connect (`TELNET_ERRORS`)
