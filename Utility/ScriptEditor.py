@@ -27,7 +27,15 @@ class ScriptFunction(NamedTuple):
 SCRIPT_KEYWORDS = {
     'TIME': 'TIME <seconds>\nInterval between the steps (first line of every script)',
     'WAIT': 'WAIT: does nothing for one interval\nWAIT <seconds>: this step takes the given time\nWAIT % <values>: wait times as loop values',
-    'VAR': 'VAR <name> <values>: loop of the indented block over the values ($name)\nVAR <name> <value>: variable for the following lines',
+    'VAR': 'VAR <name> <values>: loop of the indented block over the values ($name)\nVAR <name> <value>: variable for the following lines\n'
+           'VAR <name> = DEVICE:function(...): variable from the answer of a device (first number), read when the script runs,\n'
+           '    usable in commands, PRINT and WAIT_UNTIL (e.g. VAR i = ELECTROMETER:readAverage(10), then PSU:voltageSet(0,$i*1E12))',
+    'WAIT_UNTIL': 'WAIT_UNTIL DEVICE:function(...) <comparison> <value> [TIMEOUT <seconds>] [EVERY <seconds>] [CONTINUE]\n'
+                  'Reads the device again and again (every EVERY seconds, default: TIME) until the condition is true, e.g.\n'
+                  '    WAIT_UNTIL PRESSURE:getPressure(0) < 1E-8 TIMEOUT 3600 EVERY 5\n'
+                  'Comparisons: < <= > >= == !=, the first number of the answer is compared (True/False = 1/0).\n'
+                  'Every reading is written to the results. After TIMEOUT the script stops, with CONTINUE it goes on\n'
+                  '(no TIMEOUT: waits until Stop). An error answer (device not connected) counts as "not yet".',
     'PRINT': 'PRINT <text>\nWrites the text into the output and the results (takes no time, %, %1 and $name are replaced)',
 }
 
@@ -38,6 +46,22 @@ STRING_PATTERN = re.compile(r'\'[^\']*\'?|"[^"]*"?')
 # "DEVICE:function" at the start of a single command
 COMMAND_PATTERN = re.compile(r'\s*([A-Za-z_]\w*)(?::([A-Za-z_]\w*))?')
 INDENT_PATTERN = re.compile(r'^\t*')
+# device call in "WAIT_UNTIL <call> ..." and "VAR <name> = <call>"
+KEYWORD_CALL_PATTERNS = (
+    re.compile(r'(WAIT_UNTIL\s+)([^<>=!\s]+)', re.IGNORECASE),
+    re.compile(r'(VAR\s+\$?[A-Za-z_]\w*\s*=\s*)(\S+)', re.IGNORECASE),
+)
+OPTION_PATTERN = re.compile(r'(?<=\s)(TIMEOUT|EVERY|CONTINUE)(?=\s|$)', re.IGNORECASE)
+
+
+def keywordCall(body: str) -> tuple[int, str] | None:
+    """(position, call) of the device call of a WAIT_UNTIL or "VAR <name> = <call>" line (body without tabs), else None"""
+
+    for pattern in KEYWORD_CALL_PATTERNS:
+        match = pattern.match(body)
+        if match is not None:
+            return match.start(2), match.group(2)
+    return None
 
 
 class CommandPart(NamedTuple):
@@ -210,10 +234,18 @@ class ScriptCatalog:
         problems = []
         for line_nbr, line in enumerate(script.split('\n'), 1):
             text = line.strip()
-            if line_nbr == 1 or not text or text.startswith('#') or text.split(' ')[0].upper() in SCRIPT_KEYWORDS:
+            if line_nbr == 1 or not text or text.startswith('#'):
                 continue
-            # the command is the first part of the line (values follow after a space)
-            for part in commandParts(text.split(' ')[0]):
+            if text.split(' ')[0].upper() in SCRIPT_KEYWORDS:
+                # WAIT_UNTIL and "VAR <name> = <call>" contain a device call
+                call = keywordCall(text)
+                if call is None:
+                    continue
+                command = call[1]
+            else:
+                # the command is the first part of the line (values follow after a space)
+                command = text.split(' ')[0]
+            for part in commandParts(command):
                 message = self.checkCommand(part.device, part.function, part.call)
                 if message:
                     problems.append((line_nbr, message))
@@ -313,24 +345,35 @@ class ScriptHighlighter(QSyntaxHighlighter):
                 match = re.match(r'\s+(\$?[A-Za-z_]\w*)', text[rest_start:])
                 if match:
                     self.setFormat(rest_start + match.start(1), len(match.group(1)), self.formats['placeholder'])
+            call = keywordCall(body)
+            if call is not None:
+                self.highlightCall(indent + call[0], call[1])
+            if keyword == 'WAIT_UNTIL':
+                for match in OPTION_PATTERN.finditer(text):
+                    self.setFormat(match.start(), len(match.group(0)), self.formats['keyword'])
         elif body:
             self.highlightValues(text, indent)
-            for part in commandParts(word):
-                device_start = indent + part.device_start
-                self.setFormat(device_start, len(part.device), self.formats['device'])
-                if part.function:
-                    self.setFormat(indent + part.function_start, len(part.function), self.formats['function'])
-                message = self.catalog.checkCommand(part.device, part.function, part.call)
-                if message.startswith('unknown device'):
-                    self.underline(device_start, len(part.device))
-                elif message.startswith('unknown function'):
-                    self.underline(indent + part.function_start, len(part.function))
-                elif message:
-                    # wrong arguments: the whole call
-                    self.underline(indent + part.function_start, len(part.call))
+            self.highlightCall(indent, word)
 
         if line_nbr == self.error_line and text.strip():
             self.underline(indent, len(text) - indent)
+
+    def highlightCall(self, start: int, command: str):
+        """Device and function of the command(s) starting at <start>, unknown names and wrong arguments underlined"""
+
+        for part in commandParts(command):
+            device_start = start + part.device_start
+            self.setFormat(device_start, len(part.device), self.formats['device'])
+            if part.function:
+                self.setFormat(start + part.function_start, len(part.function), self.formats['function'])
+            message = self.catalog.checkCommand(part.device, part.function, part.call)
+            if message.startswith('unknown device'):
+                self.underline(device_start, len(part.device))
+            elif message.startswith('unknown function'):
+                self.underline(start + part.function_start, len(part.function))
+            elif message:
+                # wrong arguments: the whole call
+                self.underline(start + part.function_start, len(part.call))
 
     def highlightValues(self, text: str, start: int):
         """Numbers, strings and placeholders/variables from <start> to the end of the line"""
@@ -634,12 +677,14 @@ class ScriptEditor(FileEditor):
         indent = len(text) - len(body)
         if body and not body.startswith('#'):
             word = body.split(' ')[0]
+            call = keywordCall(body) if word.upper() in SCRIPT_KEYWORDS else (0, word)
             if word.upper() in SCRIPT_KEYWORDS and indent <= column <= indent + len(word):
                 parts.append(self.documentation(word))
-            elif word.upper() not in SCRIPT_KEYWORDS:
-                for part in commandParts(word):
-                    end = indent + (part.function_start + len(part.call) if part.function else part.device_start + len(part.device))
-                    if indent + part.device_start <= column <= end:
+            elif call is not None:
+                start = indent + call[0]
+                for part in commandParts(call[1]):
+                    end = start + (part.function_start + len(part.call) if part.function else part.device_start + len(part.device))
+                    if start + part.device_start <= column <= end:
                         message = self.catalog.checkCommand(part.device, part.function, part.call)
                         if message:
                             parts.append(f'<span style="color: {self.highlighter.error_color.name()}">{escape(message)}</span>')

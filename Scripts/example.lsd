@@ -1,8 +1,8 @@
 TIME 1
 # =====================================================================================================================
 # Example of all features of the script language. You can simply press Run:
-# all active lines only READ values, nothing is changed on the devices (see section 10 for scans that change something).
-# A device that is not connected only answers with an error, the script continues.
+# all active lines only READ values, nothing is changed on the devices (see section 12 for scans that change something).
+# A device that is not connected only answers with an error, the script continues (only section 10 stops then).
 #
 # Rules:
 # - The first line must be "TIME <seconds>": the time of one step (also decimals, e.g. TIME 0.5).
@@ -108,15 +108,39 @@ VAR factor 1, 2
 	WAIT $factor*$pause
 
 
-# --- 9. Results -------------------------------------------------------------------------------------------------------
-# Every run writes into the output folder below the editor (the button next to it opens the folder):
-#   <script>_<date>_<time>.csv: every command with time_s, step, command, state, answer, value
-#                               (state 0 = no error, value = first number of the answer, PRINT texts are rows as well)
-#   <script>_<date>_<time>.log: the output that is shown below the editor
+# --- 9. WAIT_UNTIL: wait for a condition ------------------------------------------------------------------------------
+# Reads a device again and again until the condition is true (every reading is a row in the results):
+#   WAIT_UNTIL DEVICE:function(...) <comparison> <value> [TIMEOUT <seconds>] [EVERY <seconds>] [CONTINUE]
+# Comparisons: < <= > >= == !=, the first number of the answer is compared. EVERY: time between two readings (default:
+# TIME). TIMEOUT: the script stops if the condition is not true in time, with CONTINUE it goes on. Without TIMEOUT it
+# waits until Stop is pressed. A device that is not connected answers with an error, that counts as "not yet".
+# The pressure is below 1000 mbar, so this is true at the first reading (without gauges it goes on after 3 s):
+WAIT_UNTIL PRESSURE:getPressure(0) < 1000 TIMEOUT 3 EVERY 1 CONTINUE
+# e.g. before a measurement: wait at most one hour until the vacuum is good, else stop the script
+#WAIT_UNTIL PRESSURE:getPressure(0) < 1E-8 TIMEOUT 3600 EVERY 10
+
+
+# --- 10. Values from devices: VAR <name> = DEVICE:function(...) -------------------------------------------------------
+# The value is read when the script runs (the first number of the answer). It can be used in commands (also with math),
+# PRINT and WAIT_UNTIL, but not as loop values, ranges or WAIT times (they are needed before the script starts).
+# If the device answers with an error, the script STOPS here (the variable has no value): this part needs the pressure
+# gauges, everything above was run already.
+VAR p = PRESSURE:getPressure(0)
+PRINT pressure of gauge 0: $p mbar
+# compare with the value read before: true at once if gauge 1 is below 10 times gauge 0, else it goes on after 3 s
+WAIT_UNTIL PRESSURE:getPressure(1) < $p*10 TIMEOUT 3 EVERY 1 CONTINUE
 PRINT Example script finished
 
 
-# --- 10. Scans that CHANGE something: remove the "#" at the beginning of the lines of a scan to use it ----------------
+# --- 11. Results ------------------------------------------------------------------------------------------------------
+# Every run writes into the output folder below the editor (the button next to it opens the folder):
+#   <script>_<date>_<time>.csv: every command with time_s, step, command, state, answer, value
+#                               (state 0 = no error, value = first number of the answer, PRINT texts are rows as well,
+#                               a stopped script has a row STOPPED with the reason)
+#   <script>_<date>_<time>.log: the output that is shown below the editor
+
+
+# --- 12. Scans that CHANGE something: remove the "#" at the beginning of the lines of a scan to use it ----------------
 # Check the polarity and the output state of the channels first!
 # The EBIS potential differences of the preferences are NOT checked for scripts, the limits of the panels neither.
 # Strings in arguments are only replaced, not calculated, e.g. 'run_%.lmf'.
@@ -146,6 +170,15 @@ PRINT Example script finished
 #	LASER:rrSet(%) 10, 1
 #		WAIT % 2
 #		POWER:measurePower();CAMERA:captureImage('rl_%1_rr_%2')
+
+# A voltage from a measured value: channel 1 gets half of the voltage measured on channel 0
+#VAR u = PSU:measureVoltage(0)
+#PSU:voltageSet(1,$u/2)
+
+# Wait until the vacuum is good before the high voltage is ramped (the script stops if it is not reached in 30 min)
+#WAIT_UNTIL PRESSURE:getPressure(0) < 5E-9 TIMEOUT 1800 EVERY 10
+#PSU:voltageSet(0,%) 0:1000:100
+#	WAIT 10
 
 # Delay scan in ps with a stored list mode file for every delay (COBOLD only works if the Measure tab is enabled)
 #DELAY:moveToTime(%) 0:10:0.5

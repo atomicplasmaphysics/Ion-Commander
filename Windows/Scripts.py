@@ -24,7 +24,7 @@ from Utility.FileDialogs import selectFolderDialog
 from Utility.Icons import getIcon
 from Utility.ScriptEditor import ScriptEditor, ScriptCatalog
 
-from Socket.ScriptServer import ScriptServer, CommandQueue, formatDuration, dryRun
+from Socket.ScriptServer import ScriptServer, CommandQueue, formatDuration, dryRun, stepCommands, isWaitUntil
 
 
 class ScriptsWindow(TabWidget):
@@ -367,6 +367,10 @@ class ScriptsWindow(TabWidget):
 
         info = f'{len(queue.queue)} steps, about {formatDuration(queue.duration())}'
         tooltip = 'Number of steps and planned duration of the script\n(longer if commands take longer than the interval)'
+        waits = sum(1 for step in queue.queue for command in stepCommands(step) if isWaitUntil(command))
+        if waits:
+            info += f' + {waits} WAIT_UNTIL'
+            tooltip += '\nplus the time of the WAIT_UNTIL lines (they wait until their condition is true)'
         # the parser does not know the devices: unknown devices/functions and wrong arguments are only found here (the commands would fail)
         unknown = self.script_editor.catalog.checkScript(script)
         if unknown:
@@ -445,6 +449,7 @@ class ScriptsWindow(TabWidget):
             )
             self.script_server.log.connect(self.processLogScript)
             self.script_server.finish.connect(self.processFinishScript)
+            self.script_run_progress.setToolTip('')
             self.script_server.start()
             self.progress_timer.start()
 
@@ -484,10 +489,17 @@ class ScriptsWindow(TabWidget):
         self.progress_timer.stop()
         self.disableWidgets(False)
 
+        duration = monotonic() - self.script_run_start
+        # the script stopped by itself (WAIT_UNTIL timeout, a variable without value, ...)
+        error = self.script_server.worker.error if self.script_server is not None else ''
+        if error:
+            self.script_run_progress.setFormat('Stopped (see output)')
+            self.script_run_progress.setToolTip(error)
+            EventLog.log('Scripts', 'script_stopped', f'"{self.script_run_name}" stopped after {formatDuration(duration)}: {error}', duration)
+            return
+
         self.script_run_progress.setValue(100)
         self.script_run_progress.setFormat('Finished')
-
-        duration = monotonic() - self.script_run_start
         EventLog.log('Scripts', 'script_finished', f'"{self.script_run_name}" finished after {formatDuration(duration)}', duration)
 
     def processLogScript(self, log: str):

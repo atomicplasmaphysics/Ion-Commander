@@ -21,6 +21,19 @@ NUMBER_PATTERN = re.compile(r'[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?')
 TOKEN_PATTERN = re.compile(r'%(\d+)|%|\$([A-Za-z_]\w*)')
 OWN_PLACEHOLDER_PATTERN = re.compile(r'%(?!\d)')
 VARIABLE_NAME_PATTERN = re.compile(r'^[A-Za-z_]\w*$')
+# "DEVICE:function(arguments)": a single call (WAIT_UNTIL, VAR <name> = <call>)
+CALL_PATTERN = re.compile(r'^[A-Za-z_]\w*:[A-Za-z_]\w*\(.*\)$')
+# WAIT_UNTIL <call> <comparison> <value> [TIMEOUT <seconds>] [EVERY <seconds>]
+# WAIT_UNTIL <call> <comparison> <value> [TIMEOUT <seconds>] [EVERY <seconds>] [CONTINUE] (options in any order)
+CONDITION_PATTERN = re.compile(r'^(?P<call>[^<>=!\s]+?)\s*(?P<op><=|>=|==|!=|<|>)\s*(?P<value>[^\s]+)(?P<options>(?:\s+.*)?)$')
+# VAR <name> = <call>: variable from the answer of a device (read when the script runs)
+DEVICE_VARIABLE_PATTERN = re.compile(r'^VAR\s+\$?(?P<name>[^\s=]+)\s*=\s*(?P<call>.*)$', re.IGNORECASE)
+RUNTIME_TOKEN_PATTERN = re.compile(r'\$[A-Za-z_]\w*')
+COMPARISONS = {
+    '<': operator.lt, '<=': operator.le, '>': operator.gt, '>=': operator.ge, '==': operator.eq, '!=': operator.ne,
+}
+# shortest time between two readings of WAIT_UNTIL
+MIN_CONDITION_INTERVAL = 0.1
 # a script with more steps is not built (e.g. nested ranges by mistake)
 MAX_STEPS = 1000000
 
@@ -171,7 +184,7 @@ def replaceTokens(text: str, values: dict[str, str], brackets: bool = False, str
             raise ValueError('"%" has no value (values are given after the command, e.g. "PSU:voltageSet(0,%) 0:10:1")')
         if token.startswith('%'):
             raise ValueError(f'"{token}" has no value (%1, %2, ... are the values of the enclosing loop lines with 0, 1, ... tabs)')
-        raise ValueError(f'"{token}" is not defined (define it above with "VAR {token[1:]} <values>")')
+        raise ValueError(f'"{token}" is not defined (define it above with "VAR {token[1:]} <values>" or "VAR {token[1:]} = DEVICE:function(...)")')
 
     return TOKEN_PATTERN.sub(replace, text)
 
@@ -253,6 +266,67 @@ def isPrint(command: str) -> bool:
     return command == 'PRINT' or command.startswith('PRINT ')
 
 
+def isWaitUntil(command: str) -> bool:
+    """True for "WAIT_UNTIL <call> <comparison> <value> ..." (built step command)"""
+    return command.startswith('WAIT_UNTIL ')
+
+
+def isSetVariable(command: str) -> bool:
+    """True for "SETVAR <name> <call>" (built step command of "VAR <name> = <call>")"""
+    return command.startswith('SETVAR ')
+
+
+def parseCondition(text: str) -> dict[str, str] | None:
+    """
+    Parts of "<call> <comparison> <value> [TIMEOUT <s>] [EVERY <s>] [CONTINUE]" or None if it is invalid:
+    {'call', 'op', 'value', 'timeout', 'every', 'continue'} ('' if an option is not given, continue: 'CONTINUE' or '')
+    """
+
+    match = CONDITION_PATTERN.match(text.strip())
+    if match is None or not CALL_PATTERN.match(match.group('call')):
+        return None
+    condition = {'call': match.group('call'), 'op': match.group('op'), 'value': match.group('value'), 'timeout': '', 'every': '', 'continue': ''}
+    options = match.group('options').split()
+    while options:
+        option = options.pop(0).upper()
+        if option == 'CONTINUE' and not condition['continue']:
+            condition['continue'] = 'CONTINUE'
+        elif option in ('TIMEOUT', 'EVERY') and options and not condition[option.lower()]:
+            condition[option.lower()] = options.pop(0)
+        else:
+            return None
+    return condition
+
+
+def stepCall(command: str) -> str | None:
+    """The device call of a WAIT_UNTIL/SETVAR step command (None for other commands)"""
+
+    if isWaitUntil(command):
+        condition = parseCondition(command[len('WAIT_UNTIL '):])
+        return condition['call'] if condition is not None else None
+    if isSetVariable(command):
+        return command.split(' ', 2)[2]
+    return None
+
+
+def answerValue(answer: str) -> float | str | None:
+    """
+    Value of an answer of the CommandServer ("state:answer"): the first number (True/False = 1/0), the text if it has no number,
+    None if the state is an error
+
+    :param answer: answer as received, e.g. "0:2.3e-08", "0:(1.2e-12, 3e-14, 10)", "0:True"
+    """
+
+    state, _, text = answer.partition(':')
+    if state != '0':
+        return None
+    text = text.strip()
+    if text in ('True', 'False'):
+        return float(text == 'True')
+    numbers = NUMBER_PATTERN.findall(text)
+    return float(numbers[0]) if numbers else text
+
+
 def waitSeconds(command: str) -> float | None:
     """Seconds of "WAIT <seconds>", None for other commands (also for the plain "WAIT")"""
 
@@ -280,7 +354,8 @@ def stepDuration(commands: list[str], interval: float) -> float:
     waits = [seconds for seconds in (waitSeconds(command) for command in commands) if seconds is not None]
     if waits:
         return max(waits)
-    if commands and all(isPrint(command) for command in commands):
+    # WAIT_UNTIL waits as long as needed (not planned), a step with nothing else takes no time of its own
+    if commands and all(isPrint(command) or isWaitUntil(command) for command in commands):
         return 0.
     return interval
 
@@ -330,15 +405,20 @@ def dryRun(queue: 'CommandQueue', check: Callable[[str], str] | None = None, max
         for command in commands:
             if check is None or isPrint(command) or command == 'WAIT' or waitSeconds(command) is not None:
                 continue
+            call = stepCall(command) or command
+            # variables from device answers are only known when the script runs: checked with a number
+            call = RUNTIME_TOKEN_PATTERN.sub('0', call)
             if command not in checked:
-                checked[command] = check(command)
+                checked[command] = check(call)
             if checked[command]:
                 problems += 1
                 lines.append(f'{"":>7}  {"":>10}  ^ problem with "{command}": {checked[command]}')
         start += duration
     if len(queue.queue) > max_steps:
         lines.append(f'... {len(queue.queue) - max_steps} more steps are not listed (and not checked)')
-    lines.append(f'End at {formatClock(sum(durations))} (planned, longer if commands take longer than the interval)')
+    waits = sum(1 for step in queue.queue for command in stepCommands(step) if isWaitUntil(command))
+    lines.append(f'End at {formatClock(sum(durations))} (planned, longer if commands take longer than the interval'
+                 + (f', plus the time of {waits} WAIT_UNTIL)' if waits else ')'))
     if check is not None:
         lines.append(f'{problems} command{"" if problems == 1 else "s"} with a problem (marked with "^"), they would fail' if problems else 'All commands are known and have fitting arguments')
     return lines, problems
@@ -380,8 +460,8 @@ class ScriptLine(NamedTuple):
     """One parsed line of a script"""
     number: int  # line number (starting with 1)
     indent: int  # number of tabs
-    kind: str  # 'COMMAND', 'PRINT', 'WAIT' or 'VAR'
-    text: str  # command / text of PRINT / seconds of WAIT ('' = one interval) / name of the variable
+    kind: str  # 'COMMAND', 'PRINT', 'WAIT', 'VAR', 'WAIT_UNTIL' or 'SETVAR' (VAR <name> = <call>)
+    text: str  # command / text of PRINT / seconds of WAIT ('' = one interval) / name of the variable / condition of WAIT_UNTIL / "<name> <call>"
     values: list[str]  # values after the command (not evaluated yet, empty: no values)
     source: str  # line without tabs (for error messages)
 
@@ -451,6 +531,28 @@ class CommandQueue:
             except ValueError:
                 raise ValueError(f'"WAIT <seconds>" expects one number >= 0, got "{text}"')
             return f'WAIT {formatNumber(seconds)}'
+        if line.kind == 'WAIT_UNTIL':
+            condition = parseCondition(line.text)
+            command = f'WAIT_UNTIL {substituteValues(condition["call"], values)} {condition["op"]} {evaluateText(condition["value"], values)}'
+            for option in ('timeout', 'every'):
+                if not condition[option]:
+                    continue
+                text = evaluateText(condition[option], values)
+                try:
+                    seconds = float(text)
+                    if seconds <= 0:
+                        raise ValueError
+                except ValueError:
+                    raise ValueError(f'{option.upper()} of WAIT_UNTIL expects one number > 0, got "{text}"')
+                command += f' {option.upper()} {formatNumber(seconds)}'
+            if condition['continue']:
+                if not condition['timeout']:
+                    raise ValueError('CONTINUE needs a TIMEOUT (the script continues after the timeout instead of stopping)')
+                command += ' CONTINUE'
+            return command
+        if line.kind == 'SETVAR':
+            name, call = line.text.split(' ', 1)
+            return f'SETVAR {name} {substituteValues(call, values)}'
         return substituteValues(line.text, values)
 
     @staticmethod
@@ -484,6 +586,22 @@ class CommandQueue:
 
             try:
                 context = {**loop_values, **variables}
+                # variables from device answers ("VAR <name> = <call>") are only known when the script runs: their value is their name
+                runtime = [token for argument in line.values for token in RUNTIME_TOKEN_PATTERN.findall(argument) if context.get(token) == token]
+                if runtime:
+                    raise ValueError(f'{runtime[0]} is read from a device when the script runs, it can only be used in commands, PRINT and WAIT_UNTIL (not as values, ranges or WAIT times)')
+                if line.kind == 'WAIT' and any(context.get(token) == token for token in RUNTIME_TOKEN_PATTERN.findall(line.text)):
+                    raise ValueError('a variable from a device answer cannot be a WAIT time (use WAIT_UNTIL for conditions)')
+
+                if line.kind == 'SETVAR':
+                    if has_block:
+                        raise ValueError('"VAR <name> = <call>" reads one value, it cannot have an indented block')
+                    name = line.text.split(' ', 1)[0]
+                    steps.append(CommandQueue._lineCommand(line, context))
+                    variables[f'${name}'] = f'${name}'
+                    index += 1
+                    continue
+
                 values = [value for argument in line.values for value in evaluateValues(argument, context)] if line.values else [None]
 
                 # VAR without block: variable for the following lines of this level (and their blocks)
@@ -552,11 +670,31 @@ class CommandQueue:
         if func_name.upper() == 'TIME':
             raise ScriptError(line_nbr, line, 'TIME already set in line 1')
 
+        # WAIT_UNTIL <call> <comparison> <value> [TIMEOUT <seconds>] [EVERY <seconds>]: reads the device again and again
+        if func_name.upper() == 'WAIT_UNTIL':
+            condition = parseCondition(line[len(func_name):])
+            if condition is None:
+                raise ScriptError(
+                    line_nbr, line,
+                    '"WAIT_UNTIL <DEVICE:function(...)> <comparison> <value> [TIMEOUT <seconds>] [EVERY <seconds>] [CONTINUE]" expected, '
+                    'comparisons: < <= > >= == !=, e.g. "WAIT_UNTIL PRESSURE:getPressure(0) < 1E-8 TIMEOUT 3600 EVERY 5"'
+                )
+            if ';' in condition['call']:
+                raise ScriptError(line_nbr, line, 'WAIT_UNTIL reads one device call, ";" is not possible')
+            for option in ('timeout', 'every'):
+                if condition[option] and not TOKEN_PATTERN.search(condition[option]):
+                    try:
+                        if float(condition[option]) <= 0:
+                            raise ValueError
+                    except ValueError:
+                        raise ScriptError(line_nbr, line, f'{option.upper()} expects a number of seconds > 0')
+            return ScriptLine(line_nbr, indent, 'WAIT_UNTIL', line[len(func_name):].strip(), [], line)
+
         # WAIT: one interval, WAIT <seconds>: this step takes the given time instead of the interval,
         # WAIT % <values>: wait times as loop values, WAIT $t / WAIT %1*2: wait time from a variable/loop
         if func_name.upper().startswith('WAIT'):
             if func_name.upper() != 'WAIT':
-                raise ScriptError(line_nbr, line, 'unknown statement, did you mean "WAIT", "WAIT <seconds>" or "WAIT % <values>"?')
+                raise ScriptError(line_nbr, line, 'unknown statement, did you mean "WAIT", "WAIT <seconds>", "WAIT % <values>" or "WAIT_UNTIL <condition>"?')
             seconds = parts[1] if len(parts) > 1 else ''
             wait_values = values(2)
             if OWN_PLACEHOLDER_PATTERN.search(seconds) and not wait_values:
@@ -570,6 +708,16 @@ class CommandQueue:
                 except ValueError:
                     raise ScriptError(line_nbr, line, '"WAIT <seconds>" expects one number >= 0')
             return ScriptLine(line_nbr, indent, 'WAIT', seconds, wait_values, line)
+
+        # VAR <name> = <call>: variable from the answer of a device (the first number, read when the script runs)
+        device_variable = DEVICE_VARIABLE_PATTERN.match(line)
+        if func_name.upper() == 'VAR' and device_variable is not None:
+            name, call = device_variable.group('name'), device_variable.group('call').strip()
+            if not VARIABLE_NAME_PATTERN.match(name):
+                raise ScriptError(line_nbr, line, f'"{name}" is not a valid name (letters, digits and "_", not starting with a digit)')
+            if not CALL_PATTERN.match(call) or ';' in call or ' ' in call:
+                raise ScriptError(line_nbr, line, '"VAR <name> = <DEVICE:function(...)>" expects one device call without spaces, e.g. "VAR i = ELECTROMETER:readAverage(10)"')
+            return ScriptLine(line_nbr, indent, 'SETVAR', f'{name} {call}', [], line)
 
         # VAR <name> <values>: loop over the values (with indented block) or a variable for the following lines
         if func_name.upper() == 'VAR':
@@ -705,6 +853,10 @@ class ScriptServerWorker(QRunnable):
         self.is_running = False
         # time (time()) when the next step is executed
         self.next_time = 0.
+        # variables from device answers ("VAR <name> = <call>"), {'$name': value}
+        self.variables: dict[str, str] = {}
+        # why the script stopped by itself ('' if it finished or was stopped by the user)
+        self.error = ''
 
     def stepDuration(self, commands: list[str]) -> float:
         """Duration of a step (see <stepDuration>)"""
@@ -743,23 +895,103 @@ class ScriptServerWorker(QRunnable):
         self.next_time += self.stepDuration(commands)
 
         for command in commands:
+            if not self.is_running:
+                return
             if command == 'WAIT' or waitSeconds(command) is not None:
                 continue
             if isPrint(command):
                 elapsed_time = time() - self.command_queue.start_time
-                text = command[len('PRINT'):].strip()
+                text = replaceTokens(command[len('PRINT'):].strip(), self.variables, strict=False)
                 self.signal.log.emit(f'PRINT at {elapsed_time:.3f} seconds: {text}')
                 # empty state: no command was sent
                 self.signal.result.emit(elapsed_time, self.command_queue_idx, 'PRINT', f':{text}')
                 continue
-            self.socket_connection.sendall(command.encode(self.encoding))
-            elapsed_time = time() - self.command_queue.start_time
-            self.command_queue.command_times.append(elapsed_time)
-            recv_msg = self.socket_connection.recv(4096).decode(self.encoding)
-            self.signal.log.emit(f'ScriptServer sent "{command}" at {elapsed_time:.3f} seconds and received "{recv_msg}"')
-            self.signal.result.emit(elapsed_time, self.command_queue_idx, command, recv_msg)
+            try:
+                if isWaitUntil(command):
+                    if not self.waitUntil(command):
+                        return
+                    # the following steps are planned from the end of the wait (no burst of steps to catch up)
+                    self.next_time = max(self.next_time, time() + self.stepDuration([c for c in commands if not isWaitUntil(c) and not isPrint(c)]))
+                    continue
+                if isSetVariable(command):
+                    _, name, call = command.split(' ', 2)
+                    answer = self.send(self.substituteVariables(call))
+                    value = answerValue(answer)
+                    if value is None:
+                        self.fail(f'VAR {name}: "{call}" answered with an error ("{answer}"), the variable has no value')
+                        return
+                    self.variables[f'${name}'] = formatNumber(value) if isinstance(value, float) else value
+                    self.signal.log.emit(f'VAR ${name} = {self.variables[f"${name}"]}')
+                    continue
+                self.send(self.substituteVariables(command))
+            except ValueError as error:
+                self.fail(f'"{command}": {error}')
+                return
 
         self.command_queue_idx += 1
+
+    def substituteVariables(self, command: str) -> str:
+        """Replaces the variables from device answers in a command (math in the arguments is calculated)"""
+        return substituteValues(command, self.variables) if RUNTIME_TOKEN_PATTERN.search(command) else command
+
+    def send(self, command: str) -> str:
+        """Sends one command, returns the answer (written to the log and the results)"""
+
+        self.socket_connection.sendall(command.encode(self.encoding))
+        elapsed_time = time() - self.command_queue.start_time
+        self.command_queue.command_times.append(elapsed_time)
+        recv_msg = self.socket_connection.recv(4096).decode(self.encoding)
+        self.signal.log.emit(f'ScriptServer sent "{command}" at {elapsed_time:.3f} seconds and received "{recv_msg}"')
+        self.signal.result.emit(elapsed_time, self.command_queue_idx, command, recv_msg)
+        return recv_msg
+
+    def fail(self, message: str):
+        """Stops the script because of an error in a step"""
+
+        self.error = message
+        elapsed_time = time() - self.command_queue.start_time
+        self.signal.log.emit(f'Script stopped at {elapsed_time:.3f} seconds: {message}')
+        self.signal.result.emit(elapsed_time, self.command_queue_idx, 'STOPPED', f'1:{message}')
+        self.is_running = False
+        self.signal.finish.emit()
+
+    def waitUntil(self, command: str) -> bool:
+        """
+        WAIT_UNTIL: reads the device again and again until the condition is true (every reading is in the results).
+        An error answer counts as "not yet". Returns False if the script was stopped or the timeout is over (the script stops).
+        """
+
+        condition = parseCondition(command[len('WAIT_UNTIL '):])
+        compare = COMPARISONS[condition['op']]
+        timeout = float(condition['timeout']) if condition['timeout'] else None
+        every = float(condition['every']) if condition['every'] else (self.command_queue.interval or 1.)
+        every = max(MIN_CONDITION_INTERVAL, every)
+        start = time()
+        self.signal.log.emit(f'WAIT_UNTIL {condition["call"]} {condition["op"]} {condition["value"]} (every {formatNumber(every)} s'
+                             + (f', timeout {formatNumber(timeout)} s)' if timeout else ')'))
+        while self.is_running:
+            limit = evaluateText(condition['value'], self.variables) if RUNTIME_TOKEN_PATTERN.search(condition['value']) else condition['value']
+            try:
+                limit_value = float(limit)
+            except ValueError:
+                raise ValueError(f'the value to compare with is not a number: "{limit}"')
+            value = answerValue(self.send(self.substituteVariables(condition['call'])))
+            if isinstance(value, float) and compare(value, limit_value):
+                self.signal.log.emit(f'WAIT_UNTIL fulfilled after {time() - start:.1f} s: {formatNumber(value)} {condition["op"]} {formatNumber(limit_value)}')
+                return True
+            if timeout is not None and time() - start >= timeout:
+                message = f'WAIT_UNTIL {condition["call"]} {condition["op"]} {limit} was not fulfilled within {formatNumber(timeout)} s (last value: {value})'
+                if condition['continue']:
+                    elapsed_time = time() - self.command_queue.start_time
+                    self.signal.log.emit(f'{message}, the script continues (CONTINUE)')
+                    self.signal.result.emit(elapsed_time, self.command_queue_idx, 'WAIT_UNTIL', f'1:{message}, continued')
+                    return True
+                self.fail(message)
+                return False
+            wake = time() + every if timeout is None else min(time() + every, start + timeout)
+            while self.is_running and time() < wake:
+                sleep(min(0.05, max(0., wake - time())))
+        return False
 
     def stop(self):
         """Stops execution of commands"""

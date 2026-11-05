@@ -81,6 +81,21 @@ VAR u 0:50:0.5                                 # VAR with block: loop over the v
 	WAIT % 1, 5                                # WAIT % <values>: wait times as loop values (also WAIT $t, WAIT %1*2)
 	PRINT u = $u V                             # placeholders/variables are also replaced in PRINT texts
 ```
+Conditions and values read from devices while the script runs:
+```
+TIME 1
+WAIT_UNTIL PRESSURE:getPressure(0) < 1E-8 TIMEOUT 3600 EVERY 10   # reads every 10 s until true, stops the script after 1 h
+WAIT_UNTIL PRESSURE:getPressure(1) < 1E-7 TIMEOUT 600 CONTINUE    # CONTINUE: goes on after the timeout instead of stopping
+VAR i = ELECTROMETER:readAverage(10)          # variable from a device answer (first number), read when the line is reached
+PRINT current $i A
+PSU:voltageSet(1,$i*1E12)                      # usable in commands (with math), PRINT and WAIT_UNTIL (e.g. "< $i*2")
+```
+`WAIT_UNTIL` compares the first number of the answer (`<`, `<=`, `>`, `>=`, `==`, `!=`, True/False = 1/0) every `EVERY`
+seconds (default: `TIME`); every reading is a row in the results. An error answer (device not connected) counts as "not yet".
+Without `TIMEOUT` it waits until Stop. The steps after it are planned from the end of the wait (no burst of steps).
+A `VAR <name> = <call>` whose device answers with an error stops the script; such variables cannot be loop values, ranges or
+`WAIT` times (those are needed before the script starts). A stopped script has a row `STOPPED` with the reason in the results.
+
 A variable set inside a block is only valid in that block. The Scripts tab checks the script while editing and shows
 the number of steps and the planned duration (or the first error with its line), the progress bar shows the step,
 the time until the next step and the remaining time (planned: longer if commands take longer than the interval).
@@ -325,7 +340,9 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] `WAIT <seconds>` and `PRINT <text>` in scripts, selectable output folder (results CSV and log)
 - [x] Script loops: an indented block only belongs to the line directly above it (before, all lines of the same level got the block)
 - [x] `WAIT %` (wait times as loop values) and a total duration estimate before starting a script
-- [ ] Conditions in scripts (wait-until e.g. `WAIT_UNTIL PRESSURE < 1E-8`), variables from device answers (e.g. `VAR i ELECTROMETER:readAverage(10)`)
+- [x] Conditions in scripts: `WAIT_UNTIL PRESSURE:getPressure(0) < 1E-8 TIMEOUT 3600 EVERY 10 [CONTINUE]` reads the device again and again until the condition is true (every reading in the results, timeout stops the script or continues), variables from device answers `VAR i = ELECTROMETER:readAverage(10)` (read when the script runs, usable in commands with math, PRINT and WAIT_UNTIL); editor highlighting/checks/tooltips, dry run, example section 9/10
+- [ ] Scripts: `IF <condition>` blocks (e.g. skip a step if a value is out of range) and `BREAK` out of a loop when a condition is true
+- [ ] Scripts: `VAR <name> = <call>` with a fallback value (e.g. `DEFAULT 0`) instead of stopping if the device answers with an error
 - [x] Syntax check of scripts while editing (steps, planned duration or the first error with its line number)
 - [x] Highlight the faulty line in the script editor (red wavy underline, error as tooltip; line numbers are right also with empty lines at the beginning)
 - [x] Script editor: syntax highlighting (comments grey, statements, devices, functions, numbers, strings, placeholders) for the light and the dark theme

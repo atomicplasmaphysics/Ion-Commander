@@ -276,8 +276,10 @@ the command as UTF-8 bytes without line ending, read the answer, split it at the
 
 The Scripts tab (`Scripts/*.lsd`, documented in the README and in `Scripts/example.lsd`) sends exactly these commands
 with a fixed time per step, loops, ranges, math and a results CSV, and it checks the functions and their arguments
-while editing. Use a script for scans that are written by hand; use the CommandServer directly from your own program
-when you need logic (wait until a pressure is reached, react to measured values, combine with other instruments).
+while editing. Scripts can also wait for a condition (`WAIT_UNTIL PRESSURE:getPressure(0) < 1E-8 TIMEOUT 3600`) and use
+values read from a device (`VAR i = ELECTROMETER:readAverage(10)`, then `$i` in the following commands). Use a script for
+scans that are written by hand; use the CommandServer directly from your own program when you need more logic (branches,
+fits, combining with other instruments).
 
 ## Function reference
 

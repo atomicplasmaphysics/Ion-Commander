@@ -2,9 +2,52 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.116 (2026-11-05)
+
+**Scripts: WAIT_UNTIL conditions and variables from device answers**
+
+Until now every value of a script was known before the start (the steps are built when the script is parsed), so a
+script could not wait for a pressure or use a measured value. Both work now; the waiting is done by reading the
+device again and again.
+
+Socket/ScriptServer.py:
+- WAIT_UNTIL DEVICE:function(...) <comparison> <value> [TIMEOUT <s>] [EVERY <s>] [CONTINUE] (options in any order):
+  the worker sends the call every EVERY seconds (default: TIME, at least 0.1 s) and compares the first number of the
+  answer (< <= > >= == !=, True/False = 1/0) with the value (placeholders, variables and math allowed). Every
+  reading is a row in the results CSV. An error answer counts as "not yet". After TIMEOUT the script stops (row
+  STOPPED with the reason, event script_stopped), with CONTINUE it goes on. Without TIMEOUT it waits until Stop.
+  The steps after the wait are planned from its end (no burst of steps to catch up). A WAIT_UNTIL step takes no
+  planned time; the planned duration says "+ n WAIT_UNTIL".
+- VAR <name> = DEVICE:function(...): a step that sends the call when the script runs and stores the first number of
+  the answer (or the text) as $name. It can be used in later commands (math in the arguments is calculated when they
+  are sent, e.g. PSU:voltageSet(1,$i*1E12)), in PRINT and in WAIT_UNTIL. An error answer stops the script (the
+  variable would have no value). Using it as loop value, range or WAIT time, before it is defined or with an
+  indented block gives a clear error while editing.
+- dry run checks the calls of WAIT_UNTIL/VAR = as well (variables from devices as numbers)
+- error messages mention WAIT_UNTIL and "VAR <name> = DEVICE:function(...)"
+
+Utility/ScriptEditor.py: statement WAIT_UNTIL with documentation (completion, tooltip), VAR documentation extended;
+the device call in WAIT_UNTIL and "VAR <name> = <call>" lines is highlighted, checked (unknown functions/wrong
+arguments underlined, listed below the editor) and has the function tooltip; TIMEOUT/EVERY/CONTINUE highlighted.
+
+Windows/Scripts.py: info "... + n WAIT_UNTIL", a script that stopped by itself shows "Stopped (see output)" with the
+reason as tooltip and logs the event script_stopped instead of script_finished.
+
+Scripts/example.lsd: new section 9 (WAIT_UNTIL with CONTINUE, true at once with gauges, goes on after 3 s without)
+and 10 (VAR p = PRESSURE:getPressure(0), PRINT and WAIT_UNTIL with $p*10; stops there if the gauges are not
+connected, it is the last active part), commented scans with a voltage from a measured value and waiting for the
+vacuum before a ramp; section numbers of results/scans updated.
+
+README (script language, TODOs) and COMMANDSERVER.md ("Scripts or direct commands?") updated.
+
+Tested: parser (conditions, options, errors, loops with WAIT_UNTIL, runtime variables), runs against a fake
+CommandServer (pressure below the limit at the 3rd reading every 0.2 s, variable math 2.5e-12*1E12+1 = 3.5, timeout
+stops before the next command, CONTINUE goes on, error answer of VAR stops), editor checks/underline, example script
+(parser, catalog, run against a fake server, 66 steps), Scripts tab tests, GUI startup test: ALL OK.
+
 ## v0.1.115 (2026-11-05)
 
-**Database: delete the old pressure tables after checking every reading**
+**Database: delete the old pressure tables after checking every reading** (f8de91e)
 
 The old tables Pressure and PressureRS485 (one column per gauge) were copied to PressureReadings at the migration
 (v0.1.85) and are not used anymore, but they stayed in the file.
