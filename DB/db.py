@@ -449,6 +449,7 @@ class DB:
 
     default_last_seconds = 300
     pressure_migrated_name = 'pressure_migrated'
+    legacy_pressure_deleted_name = 'legacy_pressure_deleted'
 
     def __init__(
         self,
@@ -513,6 +514,8 @@ class DB:
 
         # why the old pressure data could not be moved to the new table (tried again at the next start), empty if there is no problem
         self.migration_error = ''
+        # cursor of a running check/delete of the old pressure tables (to interrupt it)
+        self.legacy_pressure_cursor = None
 
         if not no_setup:
             self.setUp()
@@ -777,6 +780,132 @@ class DB:
 
         GlobalConf.logger.info(f'DB: Old pressure data moved to "{table}" in {(datetime.now() - started).total_seconds():.1f} s')
         self.insertEvent('Database', 'pressure_migrated', f'Old pressure data moved to "{table}", the old tables are unchanged')
+
+    def legacyPressureTables(self) -> list[str]:
+        """Old pressure tables (one column per gauge) that are still in the database"""
+
+        if self.db_type != DB.DBType.duckdb or self.connection is None:
+            return []
+        existing = self.existingTables()
+        return [table for table in PressureTable.legacy_tables if table in existing]
+
+    def checkLegacyPressure(self, cursor=None) -> dict:
+        """
+        Checks that every reading of the old pressure tables is in the table with all gauges (same time, gauge and pressure,
+        a 0 of the old tables is NULL there, duplicates are counted). Only reads, it can run in a background thread.
+
+        :param cursor: cursor to use (e.g. inside of a transaction), else a new one
+        :returns: {'migrated': bool, 'tables': {table: {'rows': int, 'columns': {column: missing readings}}}, 'missing': int, 'ok': bool}
+        """
+
+        own_cursor = cursor is None
+        if own_cursor:
+            cursor = self.connection.cursor()
+            self.legacy_pressure_cursor = cursor
+        try:
+            tables = self.legacyPressureTables()
+            existing = self.existingTables()
+            migrated = self.info_table.name in existing and self.pressure_table.name in existing and bool(
+                cursor.execute(f'''SELECT 1 FROM {self.info_table.name} WHERE Name = ?;''', (self.pressure_migrated_name, )).fetchall()
+            )
+            report = {'migrated': migrated, 'tables': {}, 'missing': 0, 'ok': False}
+            if not migrated:
+                # nothing to compare with, the tables are only listed
+                for legacy_table in tables:
+                    report['tables'][legacy_table] = {'rows': cursor.execute(f'''SELECT count(*) FROM "{legacy_table}";''').fetchone()[0], 'columns': {}}
+                return report
+            table = self.pressure_table.name
+            for legacy_table in tables:
+                gauges = PressureTable.legacy_tables[legacy_table]
+                columns = {row[0] for row in cursor.execute(
+                    '''SELECT column_name FROM information_schema.columns WHERE table_catalog = current_database() AND table_schema = 'main' AND table_name = ?;''', (legacy_table, )
+                ).fetchall()}
+                named_columns = {row[0] for row in cursor.execute(
+                    f'''SELECT ColumnName FROM {self.labels_table.name} WHERE TableName = ?;''', (legacy_table, )
+                ).fetchall()}
+                rows = cursor.execute(f'''SELECT count(*) FROM "{legacy_table}";''').fetchone()[0]
+                result = {'rows': rows, 'columns': {}}
+                for column, gauge in gauges.items():
+                    if column not in columns:
+                        continue
+                    value = f'CAST(NULLIF("{column}", 0) AS FLOAT)'
+                    # like the migration: columns of gauges that never had a name only count rows with a reading
+                    where = '' if column in named_columns else f' WHERE {value} IS NOT NULL'
+                    missing = cursor.execute(f'''
+                        WITH old AS (SELECT Time, {value} AS Value, count(*) AS n FROM "{legacy_table}"{where} GROUP BY ALL),
+                        new AS (
+                            SELECT Time, Pressure AS Value, count(*) AS n FROM {table}
+                            WHERE Gauge = ? AND Time BETWEEN (SELECT min(Time) FROM "{legacy_table}") AND (SELECT max(Time) FROM "{legacy_table}")
+                            GROUP BY ALL
+                        )
+                        SELECT coalesce(sum(old.n - coalesce(new.n, 0)), 0) FROM old
+                        LEFT JOIN new ON old.Time = new.Time AND old.Value IS NOT DISTINCT FROM new.Value
+                        WHERE coalesce(new.n, 0) < old.n;''', (gauge, )).fetchone()[0]
+                    result['columns'][column] = int(missing)
+                    report['missing'] += int(missing)
+                report['tables'][legacy_table] = result
+            report['ok'] = migrated and bool(tables) and report['missing'] == 0
+            return report
+        finally:
+            if own_cursor:
+                self.legacy_pressure_cursor = None
+                cursor.close()
+
+    def interruptLegacyPressure(self):
+        """Stops a running <checkLegacyPressure>/<deleteLegacyPressure> (from another thread), a delete is rolled back"""
+
+        cursor = self.legacy_pressure_cursor
+        if cursor is not None:
+            cursor.interrupt()
+
+    def deleteLegacyPressure(self) -> dict:
+        """
+        Deletes the old pressure tables after checking them again (<checkLegacyPressure>) in the same transaction: if a single reading is
+        missing in the table with all gauges, nothing is deleted. The names of the old tables (labels) are kept.
+        The file does not get smaller by this (DuckDB reuses the free space for new data), a backup is a compact copy.
+
+        :returns: report of the check
+        :raises RuntimeError: if the check fails (nothing is deleted)
+        """
+
+        cursor = self.connection.cursor()
+        self.legacy_pressure_cursor = cursor
+        cursor.execute('BEGIN TRANSACTION;')
+        try:
+            report = self.checkLegacyPressure(cursor)
+            if not report['ok']:
+                raise RuntimeError(self.legacyPressureProblem(report))
+            for legacy_table in report['tables']:
+                cursor.execute(f'''DROP TABLE "{legacy_table}";''')
+            text = ', '.join(f'{name} ({info["rows"]} rows)' for name, info in report['tables'].items())
+            cursor.execute(f'''INSERT INTO {self.info_table.name} (Name, Value) VALUES (?, ?);''', (self.legacy_pressure_deleted_name, f'{GlobalConf.version}: {text}'))
+            cursor.execute('COMMIT;')
+        except Exception:
+            try:
+                cursor.execute('ROLLBACK;')
+            except DuckDBError:
+                pass
+            raise
+        finally:
+            self.legacy_pressure_cursor = None
+            cursor.close()
+
+        GlobalConf.logger.info(f'DB: Old pressure tables deleted after the check: {text}')
+        self.insertEvent('Database', 'legacy_pressure_deleted', f'Old pressure tables deleted after checking that all readings are in "{self.pressure_table.name}": {text}')
+        return report
+
+    @staticmethod
+    def legacyPressureProblem(report: dict) -> str:
+        """Why the old pressure tables must not be deleted (empty if they can)"""
+
+        if not report['tables']:
+            return 'There are no old pressure tables.'
+        if not report['migrated']:
+            return 'The old pressure data was not moved to the new table yet (no migration entry in the database).'
+        if report['missing']:
+            columns = ', '.join(f'{table}.{column}: {missing}' for table, info in report['tables'].items() for column, missing in info['columns'].items() if missing)
+            return f'{report["missing"]} readings of the old tables are not in the new table ({columns}).'
+        return ''
 
     def updateColumns(self):
         """Updates all columns of all tables. WARNING: will delete old columns that are not used"""

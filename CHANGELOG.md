@@ -2,9 +2,47 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.115 (2026-11-05)
+
+**Database: delete the old pressure tables after checking every reading**
+
+The old tables Pressure and PressureRS485 (one column per gauge) were copied to PressureReadings at the migration
+(v0.1.85) and are not used anymore, but they stayed in the file.
+
+DB/db.py:
+- legacyPressureTables(): old pressure tables that still exist
+- checkLegacyPressure(): read-only check that every reading of the old tables is in PressureReadings: per column
+  (gauge) the (time, pressure) pairs of the old table (0 = NULL, columns without a name only rows with a reading,
+  exactly like the migration) are counted against the rows of that gauge in the time range of the old table,
+  duplicates included; the report lists the missing readings per column; without the migration entry in
+  DatabaseInfo nothing is compared and the check fails
+- deleteLegacyPressure(): BEGIN, the same check with the transaction's cursor, DROP TABLE only if nothing is missing,
+  entry legacy_pressure_deleted in DatabaseInfo, COMMIT; any problem rolls back (nothing deleted); event
+  "legacy_pressure_deleted" with the row counts; the labels of the old tables are kept
+- interruptLegacyPressure(): stops a running check/delete from another thread (a delete is rolled back)
+
+New Windows/LegacyPressure.py: dialog "Delete old pressure tables": explanation, copy from before the migration
+(backup folder), Check (background, about a minute, logging continues), Delete only after a passed check and a
+question (default No), result with the hint that the file only gets smaller with a backup + restore (button
+"Backups..." opens the backups dialog).
+
+Windows/Main.py: menu Database > "Delete old pressure tables..." (only visible while the tables exist); closing the
+program stops a running check/delete, the backups dialog waits until it is finished.
+
+Tested only on scratch copies of DB/backup/Laserlab_before_pressure_migration_2026-11-02 (unpacked into the
+scratchpad, the live database was not opened):
+- migration, check: 66,076,697 rows of Pressure, 0 of PressureRS485, nothing missing (about 45 s)
+- one deleted reading and one changed value in PressureReadings are found (1 missing), deleteLegacyPressure refuses
+  and the tables stay; after putting the reading back the delete works, DatabaseInfo/Events entries written
+- a thread inserting every 0.5 s during check + drop + commit waited at most 0.13 s (GUI logging not blocked)
+- after the delete the database opens normally (no migration needed); a backup is 1.35 GB instead of 2.06 GB
+- dialog offscreen: stopped check, passed check, "No" deletes nothing, delete, backups button
+
+README: database section and TODOs updated.
+
 ## v0.1.114 (2026-11-05)
 
-**Monitor tab: connection rows like the Control tab**
+**Monitor tab: connection rows like the Control tab** (b693165)
 
 The connection rows of the Monitor tab looked different from the Control tab (PSU, EBIS, Pressure, Delay stage):
 the Power Meter used two lines ("Connection and Status" with the status text, the selection below), the Electrometer

@@ -171,7 +171,11 @@ The first label of a column is stored as valid from the beginning (time 0), so i
 **Old pressure tables:** `Pressure` (columns `PITBUL`, `LSD`, `ESD`, `Prevac`) and `PressureRS485` (`Gauge01` ... `Gauge16`) of older versions are copied once to `PressureReadings` at
 the first start, with their names: `PITBUL` to `Prevac` become `ADC 1` to `ADC 4`, `GaugeNN` becomes `RS485 N`. A pressure of 0 meant "no reading" and becomes NULL. Before that, a checked copy of the
 database file is stored in `DB/backup/before_pressure_migration_<date>_<time>`. The copy is one transaction that is compared with a hash of every value, if anything is wrong nothing is
-changed, a message is shown and it is tried again at the next start. `DatabaseInfo` stores that it is done. The old tables stay unchanged and are not used anymore, they can only be deleted by hand.
+changed, a message is shown and it is tried again at the next start. `DatabaseInfo` stores that it is done. The old tables stay unchanged and are not used anymore.
+`Database > Delete old pressure tables...` (only shown while they exist) compares every reading of the old tables with `PressureReadings` (time, gauge, pressure, duplicates counted; about a
+minute in the background, logging continues) and deletes them only if all readings are found; the delete checks again in the same transaction, so nothing is deleted if a single reading is
+missing. The names (labels) are kept, the delete is stored in `DatabaseInfo` and as event. The file does not get smaller by this (DuckDB reuses the space for new data): create a backup
+(a compact copy) and restore it to make it smaller.
 
 New tables are created automatically at startup, existing tables are never changed automatically.
 Adding a new column to an existing table needs `DB.addNewColumns()` (make a copy of the database file first and close the GUI,
@@ -376,7 +380,8 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [ ] Electrometer: log values with zero check on as well (with a flag), so the History shows that the instrument was connected
 - [ ] History: store prediction fits as events/notes and show the predicted curve after a restart
 - [x] Database no fixed names of Pressure gauges and no fixed length → one table `PressureReadings` for LucidControl & RS485 bus, old data is moved automatically
-- [ ] Database: option to delete the old tables `Pressure` and `PressureRS485` after checking the migration (about 0.6 GB are stored twice until then)
+- [x] Database: option to delete the old tables `Pressure` and `PressureRS485` after checking the migration (`Database > Delete old pressure tables...`, every reading compared, delete checked again in the same transaction; tested on a copy of the backup before the migration: 66 M rows found, a missing/changed reading refuses the delete, backup + restore makes the file about 0.7 GB smaller)
+- [ ] Database: "Compact" button (backup + restore in one step) to make the file smaller after deleting data
 - [ ] Pressure panel: add gauges of other devices (e.g. TPG300 directly) now that the table does not depend on the connection
 - [x] History: Min/Max band works with the logarithmic y-axis, has gaps where the data has gaps and handles values <= 0
 - [x] Database backups and restores: menu `Database > Backups...`, made while logging, optionally zipped, checked after copying; a restore keeps the previous database in the backup folder

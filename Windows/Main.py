@@ -29,6 +29,7 @@ from Windows.Simulation import SimulationWindow
 from Windows.Settings import SettingsDialog
 from Windows.GaugeNames import GaugeNamesDialog
 from Windows.DatabaseBackups import DatabaseBackupsDialog
+from Windows.LegacyPressure import LegacyPressureDialog
 from Windows.DelayStageCalibration import DelayStageCalibrationDialog
 
 
@@ -143,7 +144,16 @@ class MainWindow(QMainWindow):
         self.action_database_backups = self.menu_database.addAction('Backups...')
         self.action_database_backups.setToolTip('Create a backup of the database while the logging continues, or restore a backup')
         self.action_database_backups.triggered.connect(self.showDatabaseBackups)
+        # only shown while the old pressure tables (one column per gauge) are still in the database
+        self.legacy_pressure: LegacyPressureDialog | None = None
+        self.action_legacy_pressure = self.menu_database.addAction('Delete old pressure tables...')
+        self.action_legacy_pressure.setToolTip('Checks that all readings of the old pressure tables are in the new table and deletes the old tables')
+        self.action_legacy_pressure.triggered.connect(self.showLegacyPressure)
+        self.action_legacy_pressure.setVisible(bool(self.database.legacyPressureTables()))
         self.menu_database.aboutToShow.connect(self.updateDatabaseSize)
+        self.menu_database.aboutToShow.connect(
+            lambda: self.action_legacy_pressure.setVisible(bool(self.database.legacyPressureTables()) or (self.legacy_pressure is not None and self.legacy_pressure.isBusy()))
+        )
         self.updateDatabaseSize()
 
         self.menu_settings = self.menuBar().addMenu('Settings')
@@ -316,11 +326,24 @@ class MainWindow(QMainWindow):
     def showDatabaseBackups(self):
         """Opens the dialog for the backups of the database (a running backup stays in the dialog when it is closed)"""
 
+        if self.legacy_pressure is not None and self.legacy_pressure.isBusy():
+            QMessageBox.information(self, 'Check is running', 'The old pressure tables are being checked/deleted, please wait until it is finished.')
+            return
         if self.database_backups is None:
             self.database_backups = DatabaseBackupsDialog(self.database, self.databaseRestored)
         self.database_backups.updateTable()
         self.database_backups.show()
         self.database_backups.raise_()
+
+    def showLegacyPressure(self):
+        """Opens the dialog to check and delete the old pressure tables"""
+
+        if self.legacy_pressure is None:
+            self.legacy_pressure = LegacyPressureDialog(self.database, self.showDatabaseBackups, self)
+        if not self.legacy_pressure.isBusy():
+            self.legacy_pressure.showTables()
+        self.legacy_pressure.show()
+        self.legacy_pressure.raise_()
 
     def databaseRestored(self, backup: Path, saved_path: Path):
         """
@@ -420,6 +443,9 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
             self.database_backups.cancelAndWait()
+        if self.legacy_pressure is not None and self.legacy_pressure.isBusy():
+            # only reads or one transaction: stopping it changes nothing
+            self.legacy_pressure.cancelAndWait()
 
         # show splash screen while shutting down
         screen = QApplication.primaryScreen().availableVirtualGeometry()
@@ -446,6 +472,8 @@ class MainWindow(QMainWindow):
 
         if self.database_backups is not None:
             self.database_backups.close()
+        if self.legacy_pressure is not None:
+            self.legacy_pressure.close()
 
         self.database.close()
         self.server.stopServer()
