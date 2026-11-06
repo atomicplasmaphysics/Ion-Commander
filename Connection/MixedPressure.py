@@ -5,6 +5,12 @@ from Connection.LucidControl import LucidControlConnection
 
 
 class MixedPressureConnection(LucidControlConnection):
+    # data elements of the answers for the results CSV of scripts ((name, unit), ...)
+    result_elements = {
+        'getPressure': (('pressure', 'mbar'),),
+        'getPressureAll': tuple((f'gauge_{channel}', 'mbar') for channel in range(4)),
+    }
+
     def __init__(
         self,
         comport: str,

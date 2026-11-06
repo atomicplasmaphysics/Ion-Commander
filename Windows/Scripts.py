@@ -439,7 +439,8 @@ class ScriptsWindow(TabWidget):
         results_file = output_folder / f'{script_name}_{datetime.now():%Y%m%d_%H%M%S}.csv'
 
         try:
-            self.script_server = ScriptServer(self.script_editor.toPlainText(), results_file=results_file)
+            # known data elements (e.g. mean, std, n of ELECTROMETER:readAverage) get their own columns in the CSV
+            self.script_server = ScriptServer(self.script_editor.toPlainText(), results_file=results_file, result_elements=self.script_editor.catalog.resultElements)
             self.script_output.appendPlainText(
                 f'Results (every command and its answer) are written to "{results_file.resolve()}", '
                 f'the output to "{results_file.with_suffix(".log").name}"'

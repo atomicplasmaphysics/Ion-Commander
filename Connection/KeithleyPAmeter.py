@@ -99,6 +99,17 @@ class KeithleyPAmeterConnection(COMConnection):
         ECHO_DISABLED = auto()
         ECHO_AUTO = auto()
 
+    # data elements of the answers for the results CSV of scripts ((name, unit), ...): every element gets its own column
+    # (the electrometer panel measures the current, readValue is the selected function)
+    result_elements = {
+        'readAverage': (('mean', 'A'), ('std', 'A'), ('n', '')),
+        'readCurrent': (('current', 'A'),),
+        'getLastData': (('current', 'A'),),
+        'readValue': (('reading', ''),),
+        'getCurrentRange': (('range', 'A'),),
+        'getNPLC': (('nplc', 'PLC'),),
+    }
+
     class MemoryLocation(Enum):
         """Memory locations of user-programs"""
         LOC_0 = '0'

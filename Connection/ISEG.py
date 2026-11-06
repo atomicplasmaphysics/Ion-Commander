@@ -92,6 +92,14 @@ class ISEGConnection(COMConnection):
     :param strict: If identification string should contain <strict>-string
     """
 
+    # data elements of the answers for the results CSV of scripts ((name, unit), ...), one channel
+    result_elements = {
+        'measureVoltage': (('voltage', 'V'),),
+        'measureCurrent': (('current', 'A'),),
+        'readVoltage': (('set_voltage', 'V'),),
+        'readCurrent': (('set_current', 'A'),),
+    }
+
     class EchoMode(Enum):
         ECHO_ENABLED = auto()
         ECHO_DISABLED = auto()

@@ -2,9 +2,44 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.125 (2026-11-06)
+
+**Scripts: data elements and units of the answers in the results CSV (Keithley mean, std, n as columns)**
+
+The results CSV of a script had one number per answer (`value` = first number). For ELECTROMETER:readAverage the
+standard deviation and the number of readings were only in the answer text "(mean, std, n)".
+
+Connection classes can describe their answers with a class attribute
+`result_elements = {function: ((name, unit), ...)}`:
+- KeithleyPAmeterConnection: readAverage (mean A, std A, n), readCurrent / getLastData (current A), readValue,
+  getCurrentRange (A), getNPLC (PLC)
+- MixedPressureConnection: getPressure (pressure mbar), getPressureAll (gauge_0..3 mbar)
+- ISEGConnection (PSU/EBIS): measureVoltage (V), measureCurrent (A), readVoltage / readCurrent (set values)
+
+Utility/ScriptEditor.py: ScriptCatalog.resultElements(device, function) reads them from the connection class.
+
+Socket/ScriptServer.py:
+- new argument result_elements (callable (device, function) -> elements or None)
+- columns: time_s, step, command, state, answer, value, unit, elements and value_2, value_3, ... only as many as the
+  functions of the script need (found when the script is parsed, also calls in VAR/WAIT_UNTIL)
+- known answers: value = first element, unit of the first element, elements = e.g. "mean [A], std [A], n", every
+  further element in value_2, value_3; numbers are taken with nan/inf (an overflowed average "(nan, nan, 0)" gives
+  nan, nan, 0 instead of value = 0 as before for the value column); error answers stay empty
+- resultColumns(elements, answer_text) as a function (tested without socket)
+
+Windows/Scripts.py passes the catalog of the editor, so runs from the Scripts tab get the columns.
+
+Scripts/example.lsd: ELECTROMETER:readAverage(5) in section 3 with the explanation of the columns, section 11
+(results) describes the new columns. README: script results paragraph and TODOs.
+
+Tested: resultColumns (nan, namedtuple text, unknown), catalog lookup, runs against a fake CommandServer with/without
+elements (header with value_2/value_3 only when needed, mean/std/n columns, pressure unit, commands without elements
+empty, VAR call, overflow with nan); script tests of v0.1.106/116 (conditions, editor, save) and the example script
+(72 steps, readAverage added to the allowed read functions): ALL OK.
+
 ## v0.1.124 (2026-11-06)
 
-**EBIS: potential differences table in the EBIS panel, soft limit explained, README TODOs cleaned up**
+**EBIS: potential differences table in the EBIS panel, soft limit explained, README TODOs cleaned up** (91859fc)
 
 The table of the allowed potential differences between Cathode, Drift Tube 1-3 and Repeller was only reachable in
 Settings > Preferences. It is now the last group box of the EBIS panel ("Potential Differences", below the pressure

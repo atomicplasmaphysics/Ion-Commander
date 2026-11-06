@@ -193,6 +193,16 @@ class ScriptCatalog:
         """Function of a device or None"""
         return self.functions(device).get(name)
 
+    def resultElements(self, device: str, name: str) -> tuple[tuple[str, str], ...] | None:
+        """
+        Data elements of the answer of a function ((name, unit), ...) from <result_elements> of the connection class,
+        None if unknown (used for the columns of the results CSV of scripts)
+        """
+
+        cls = self.devices.get(device)
+        elements = getattr(cls, 'result_elements', None) if cls is not None else None
+        return elements.get(name) if isinstance(elements, dict) else None
+
     def checkCommand(self, device: str, function: str | None, call: str = '') -> str:
         """
         Error message for an unknown device or function or wrong arguments, '' if it is fine (or no devices are known)

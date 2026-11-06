@@ -30,6 +30,9 @@ WAIT 2
 PRESSURE:getPressure(0)
 PSU:measureVoltage(0)
 ELECTROMETER:getLastData()
+# 5 readings: mean, standard deviation and number of valid readings, each in its own column of the results CSV
+# (value = mean, value_2 = std, value_3 = n, unit A)
+ELECTROMETER:readAverage(5)
 POWER:measurePower()
 DELAY:getTime()
 CAMERA:getExposure()
@@ -140,9 +143,10 @@ PRINT Example script finished
 
 # --- 11. Results ------------------------------------------------------------------------------------------------------
 # Every run writes into the output folder below the editor (the button next to it opens the folder):
-#   <script>_<date>_<time>.csv: every command with time_s, step, command, state, answer, value
+#   <script>_<date>_<time>.csv: every command with time_s, step, command, state, answer, value, unit, elements, value_2, ...
 #                               (state 0 = no error, value = first number of the answer, PRINT texts are rows as well,
-#                               a stopped script has a row STOPPED with the reason)
+#                               a stopped script has a row STOPPED with the reason; answers with several data elements,
+#                               e.g. mean, std, n of ELECTROMETER:readAverage, get one column per element and the unit)
 #   <script>_<date>_<time>.log: the output that is shown below the editor
 
 

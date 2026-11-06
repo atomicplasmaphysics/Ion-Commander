@@ -17,6 +17,30 @@ from Config.GlobalConf import GlobalConf, DefaultParams
 
 RANGE_PATTERN = re.compile(r'^\s*(-?[\d.]+(?:[eE][-+]?\d+)?)\s*:\s*(-?[\d.]+(?:[eE][-+]?\d+)?)\s*:\s*(-?[\d.]+(?:[eE][-+]?\d+)?)\s*$')
 NUMBER_PATTERN = re.compile(r'[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?')
+# numbers of an answer including nan/inf (data elements of the results, e.g. "(nan, nan, 0)" of an overflowed average)
+ELEMENT_PATTERN = re.compile(r'(?<![\w.])[-+]?(?:nan|inf|(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)(?![\w.])', re.IGNORECASE)
+# first device call of a command ("DEVICE:function(")
+DEVICE_CALL_PATTERN = re.compile(r'\b([A-Z][A-Z0-9_]*):(\w+)\(')
+
+# data elements of an answer: ((name, unit), ...), e.g. (('mean', 'A'), ('std', 'A'), ('n', ''))
+ResultElements = tuple[tuple[str, str], ...]
+
+
+def resultColumns(elements: ResultElements | None, answer_text: str) -> tuple[str, str, list[str]]:
+    """
+    Columns of the data elements of an answer for the results CSV
+
+    :param elements: data elements of the function (None or empty: unknown)
+    :param answer_text: answer without the state, e.g. "(1.2e-12, 3e-14, 10)"
+    :returns: (unit of the first element, description of the elements, values of all elements as text ('' if missing))
+    """
+
+    if not elements:
+        return '', '', []
+    numbers = ELEMENT_PATTERN.findall(answer_text)
+    values = [numbers[index] if index < len(numbers) else '' for index in range(len(elements))]
+    description = ', '.join(f'{name} [{unit}]' if unit else name for name, unit in elements)
+    return elements[0][1], description, values
 # placeholders: "%" (value of the line), "%1", "%2", ... (value of the loop line with 0, 1, ... tabs) and variables "$name"
 TOKEN_PATTERN = re.compile(r'%(\d+)|%|\$([A-Za-z_]\w*)')
 OWN_PLACEHOLDER_PATTERN = re.compile(r'%(?!\d)')
@@ -1009,6 +1033,9 @@ class ScriptServer(QObject):
     :param debug: if debug messages should be displayed
     :param results_file: CSV file where every command and its answer is written to (None: no file), the output (log) of the
                          script is written to a file with the same name and the extension ".log"
+    :param result_elements: data elements of the answer of a function: (device, function) -> ((name, unit), ...) or None
+                            (e.g. ScriptCatalog.resultElements). Known answers get the unit, a description of the
+                            elements and every element in its own column (value, value_2, value_3, ...)
     """
 
     log = pyqtSignal(str)
@@ -1018,7 +1045,7 @@ class ScriptServer(QObject):
     # tab logs its own events)
     client_ports: set[int] = set()
 
-    results_header = ['time_s', 'step', 'command', 'state', 'answer', 'value']
+    results_header = ['time_s', 'step', 'command', 'state', 'answer', 'value', 'unit', 'elements']
 
     def __init__(
         self,
@@ -1027,16 +1054,22 @@ class ScriptServer(QObject):
         port: int = DefaultParams.cs_port,
         encoding: str = DefaultParams.cs_encoding,
         debug: bool = False,
-        results_file: str | Path | None = None
+        results_file: str | Path | None = None,
+        result_elements: Callable[[str, str], ResultElements | None] | None = None
     ):
         super().__init__()
         self.script = script
         self.results_file = Path(results_file) if results_file is not None else None
         self.log_file = self.results_file.with_suffix('.log') if self.results_file is not None else None
+        self.result_elements = result_elements
 
         self.command_queue = CommandQueue.parseScript(script)
         if self.command_queue.error or self.command_queue.interval == -1:
             raise ValueError(self.command_queue.error)
+
+        # columns value_2, value_3, ... for the functions of the script with several data elements
+        self.extra_value_columns = max([len(self.elementsOf(command)) - 1 for step in self.command_queue.queue for command in stepCommands(step)] + [0])
+        self.header = self.results_header + [f'value_{index + 2}' for index in range(self.extra_value_columns)]
 
         # remaining planned time from every step to the end (for the progress)
         self.remaining_durations = [0.] * (len(self.command_queue.queue) + 1)
@@ -1069,20 +1102,41 @@ class ScriptServer(QObject):
         if self.results_file is not None:
             self.results_file.parent.mkdir(parents=True, exist_ok=True)
             with open(self.results_file, 'w', newline='', encoding='utf-8') as file:
-                csv.writer(file).writerow(self.results_header)
+                csv.writer(file).writerow(self.header)
+
+    def elementsOf(self, command: str) -> ResultElements:
+        """Data elements of the answer of the (first) device call of a command (empty if unknown)"""
+
+        if self.result_elements is None:
+            return ()
+        match = DEVICE_CALL_PATTERN.search(command)
+        if match is None:
+            return ()
+        try:
+            return tuple(self.result_elements(match.group(1), match.group(2)) or ())
+        except Exception as error:
+            GlobalConf.logger.debug(f'ScriptServer: data elements of "{command}" unknown: {error}')
+            return ()
 
     @pyqtSlot(float, int, str, str)
     def handleResult(self, elapsed_time: float, step: int, command: str, answer: str):
-        """Writes the answer of a command into the results file (state = 0 means no error, value = first number of the answer)"""
+        """
+        Writes the answer of a command into the results file (state = 0 means no error, value = first number of the answer;
+        answers of functions with known data elements: unit, description of the elements and every element in its own column)
+        """
 
         if self.results_file is None:
             return
         state, _, answer_text = answer.partition(':')
         numbers = NUMBER_PATTERN.findall(answer_text) if state == '0' else []
         value = numbers[0] if numbers and answer_text.strip() not in ('None', 'Ok') else ''
+        unit, description, values = resultColumns(self.elementsOf(command), answer_text) if state == '0' else ('', '', [])
+        if values:
+            value = values[0]
+        extra = (values[1:] + [''] * self.extra_value_columns)[:self.extra_value_columns]
         try:
             with open(self.results_file, 'a', newline='', encoding='utf-8') as file:
-                csv.writer(file).writerow([f'{elapsed_time:.3f}', step + 1, command, state, answer_text, value])
+                csv.writer(file).writerow([f'{elapsed_time:.3f}', step + 1, command, state, answer_text, value, unit, description] + extra)
         except OSError as error:
             GlobalConf.logger.error(f'ScriptServer: could not write results to "{self.results_file}": {error}')
 

@@ -123,8 +123,12 @@ misses the brackets) and the faulty line of the syntax check are underlined in r
 sent, without sending anything. Commands with an unknown function or wrong arguments are marked with `^` (the first 10000 steps).
 
 Every command and its answer is written to `<output folder>/<script>_<date>_<time>.csv`
-(columns `time_s, step, command, state, answer, value`; `value` is the first number of the answer, e.g. the current;
-`PRINT` texts are rows with the command `PRINT`), the output of the run to `<script>_<date>_<time>.log`.
+(columns `time_s, step, command, state, answer, value, unit, elements` and `value_2, value_3, ...` if needed; `value` is the
+first number of the answer, e.g. the current; `PRINT` texts are rows with the command `PRINT`), the output of the run to
+`<script>_<date>_<time>.log`. Functions with known data elements (`result_elements` of the connection class) fill `unit`,
+`elements` and one column per element, e.g. `ELECTROMETER:readAverage(10)`: `value` = mean, `value_2` = std, `value_3` = n,
+`unit` = A, `elements` = `mean [A], std [A], n` (an overflow gives `nan`). Known so far: electrometer (`readAverage`,
+`readCurrent`, `getLastData`, ...), pressure (`getPressure`, `getPressureAll`) and PSU/EBIS (`measureVoltage`, `measureCurrent`, ...).
 The output folder is selected in the Scripts tab (default `Scripts/results`, remembered), the button next to it opens the folder in the file explorer.
 Example: `Scripts/PSU ramp electrometer.lsd` (symmetric ramp of two PSU channels, electrometer read after every step).
 
@@ -261,7 +265,8 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Keithley PicoAmp meter: check return values of `setCurrentRange`/`getLastData` (`KeithleyPAmeter.py`, rewritten after the manual, test: `python -m Connection.KeithleyPAmeter`, port `TEST_COMPORT` and `BAUDRATE` (9600) in the source code)
 - [x] Keithley 6514: run the device test routine with the real instrument (COM6, 9600 baud; READ? needs arm count 1, ^C recovers a blocked instrument, front panel defaults on close)
 - [ ] Keithley 6514: measure with a real current source (only the open input, ~1E-13 A, was measured) and check the zero correct procedure
-- [ ] Keithley 6514: offer the data elements/units in the CSV of the scripts (mean, std, n as separate columns)
+- [x] Keithley 6514: data elements/units in the CSV of the scripts: new columns `unit`, `elements` and `value_2, value_3, ...` (only as many as the functions of the script need), filled from `result_elements` of the connection class (electrometer: readAverage = mean/std/n, readCurrent, getLastData, ...; also pressure and PSU/EBIS measure functions), nan of an overflow is kept
+- [ ] Results CSV: data elements (`result_elements`) for the other devices as well (laser, power meter, camera beam, delay stage)
 - [x] Implement camera in the Monitor tab (FLIR/Teledyne via PySpin or harvesters, beam statistics, CommandServer `CAMERA`)
 - [x] Camera: test with the real camera (Blackfly S via harvesters; live view lagged: old buffered images, slow beam statistics, 0.1 s worker polling)
 - [x] Camera: virtual camera removed, auto levels off by default (the color scale covers the range of the camera)
