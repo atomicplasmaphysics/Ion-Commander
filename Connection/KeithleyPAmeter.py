@@ -297,6 +297,16 @@ class KeithleyPAmeterConnection(COMConnection):
         """Queries command and returns striped result separated by commas ',' in a (if possible float valued and without unit) list"""
         return convertInUnitList(self._queryAndReturn(cmd).split(','), unit)
 
+    def _hangTime(self, name: str, args: tuple, kwargs: dict) -> float | None:
+        """Expected maximum duration of a call in s for the detection of a hanging device (None: the default)"""
+
+        if name == 'readAverage':
+            count = args[0] if args else kwargs.get('count', 10)
+            return self._readingTimeout(int(count)) + 10
+        if name in ('readAll', 'readData'):
+            return self._readingTimeout(self.trigger_count) + 10
+        return None
+
     def _readingTimeout(self, count: int = 1) -> float:
         """Time in s that <count> readings can take (integration time + overhead, at least 10 s: the first reading after
         switching the function/zero check with auto range took 5.4 s on the real instrument)"""

@@ -1,15 +1,17 @@
 from typing import TYPE_CHECKING, Callable
-from threading import Event
+from threading import Event, Thread
 from time import time, sleep, monotonic
 
 
 from serial import SerialException
 
 
-from PyQt6.QtCore import QObject, pyqtSignal, QRunnable, pyqtSlot, QThreadPool
+from PyQt6.QtCore import QObject, pyqtSignal, QRunnable, pyqtSlot, QThreadPool, QTimer
 
 
-from Config.GlobalConf import GlobalConf
+from Config.GlobalConf import GlobalConf, DefaultParams
+
+from Utility.AutoReconnect import EventLog
 
 from Connection.ISEG import ISEGConnection
 from Connection.TPG300 import TPG300Connection
@@ -101,6 +103,9 @@ class ConnectionWorker(QRunnable):
         self.work = []
         # set when new work arrives, so the worker does not have to poll (polling added up to 0.1 s per call)
         self.work_event = Event()
+        # call that runs at the moment (for the detection of a hanging device): start (monotonic), name, arguments
+        self.busy_since: float | None = None
+        self.busy_call: tuple[str, tuple, dict] | None = None
 
     @pyqtSlot()
     def run(self):
@@ -119,12 +124,28 @@ class ConnectionWorker(QRunnable):
 
             callback_id, _, name, args, kwargs = self.work.pop(0)
 
+            self.busy_call = (name, args, kwargs)
+            self.busy_since = monotonic()
             try:
                 obj_func = getattr(self.connection, name)
-                result = obj_func(*args, **kwargs)
-                self.signal.result.emit(callback_id, result)
+                outcome = (True, obj_func(*args, **kwargs))
             except Exception as error:
-                self.signal.error.emit(callback_id, error)
+                outcome = (False, error)
+            finally:
+                self.busy_since = None
+                self.busy_call = None
+
+            # an abandoned worker (hanging device) returned after all: nobody waits for the result any more, its
+            # ThreadedConnection (and with it the signals) may be deleted already
+            if not self.running and name != 'close':
+                break
+            try:
+                if outcome[0]:
+                    self.signal.result.emit(callback_id, outcome[1])
+                else:
+                    self.signal.error.emit(callback_id, outcome[1])
+            except RuntimeError:
+                break
 
             if name == 'close':
                 self.close_called = True
@@ -179,9 +200,18 @@ class ThreadedConnection(QObject):
     """
     Baseclass for threaded connections
 
+    A call that does not return for a long time (a hanging device: no answer, but no exception either) is detected:
+    after <hangTime> seconds the worker is abandoned (it ends when the call returns), the connection is closed in the
+    background (this usually ends a blocked read) and <connection_aborted_function> is called, so the panel reconnects
+    like after a lost connection. Connection classes can give the expected duration of long calls with a method
+    _hangTime(name, args, kwargs) -> seconds or None (e.g. many readings of the electrometer).
+
     :param connection: Connection class
     :param connection_aborted_function: function to be called on aborted or lost connection
     """
+
+    # time that <close> waits for the worker (a hanging call would freeze the GUI otherwise)
+    close_timeout = 5.
 
     def __init__(
         self,
@@ -198,6 +228,10 @@ class ThreadedConnection(QObject):
 
         self.threadpool = QThreadPool.globalInstance()
         if self.connection is not None:
+            # every worker runs as long as its connection: a pool without a free thread would only queue it (many devices
+            # or abandoned workers of hanging devices)
+            if self.threadpool.activeThreadCount() >= self.threadpool.maxThreadCount():
+                self.threadpool.setMaxThreadCount(self.threadpool.maxThreadCount() + 1)
             self.threadpool.start(self.worker)
 
         self.callback_id = CallbackId()
@@ -209,11 +243,108 @@ class ThreadedConnection(QObject):
         # set on close, so (queued) errors of a closed connection do not trigger a lost connection again
         self.closed = False
         self.connection_aborted = False
+        # the device did not answer a call for longer than <hangTime>: the worker was abandoned
+        self.hanging = False
+        # start of a hanging call that was only reported (no connection_aborted_function)
+        self.hang_reported: float | None = None
+
+        # detection of a hanging device (GUI thread)
+        self.hang_timer = QTimer(self)
+        self.hang_timer.setInterval(1000)
+        self.hang_timer.timeout.connect(self.checkHanging)
+        if self.connection is not None and DefaultParams.device_hang_time > 0:
+            self.hang_timer.start()
 
     def isDummy(self) -> bool:
         """Returns if it is a dummy <ThreadedConnection>"""
 
         return self.connection is None
+
+    def deviceName(self) -> str:
+        """Short name of the device for the log (class name without "Connection")"""
+        return type(self.connection).__name__.replace('Connection', '') if self.connection is not None else 'Dummy'
+
+    def hangTime(self, name: str, args: tuple, kwargs: dict) -> float:
+        """
+        Seconds after which a call counts as hanging: DefaultParams.device_hang_time, longer if the connection expects a
+        longer call (hangTime of the connection class)
+        """
+
+        limit = DefaultParams.device_hang_time
+        expected = getattr(self.connection, '_hangTime', None)
+        if callable(expected):
+            try:
+                duration = expected(name, args, kwargs)
+            except Exception as error:
+                GlobalConf.logger.debug(f'{self.deviceName()}: expected duration of {name} unknown: {error}')
+                duration = None
+            if duration is not None:
+                limit = max(limit, float(duration))
+        return limit
+
+    def busySeconds(self) -> float | None:
+        """Seconds that the current call is running (None if the worker is idle)"""
+
+        since = self.worker.busy_since
+        return monotonic() - since if since is not None else None
+
+    def checkHanging(self):
+        """Called by the timer: a call that runs longer than its <hangTime> means a hanging device"""
+
+        if self.closed or self.hanging or self.connection_aborted:
+            self.hang_timer.stop()
+            return
+        busy = self.busySeconds()
+        call = self.worker.busy_call
+        if busy is None or call is None:
+            return
+        name, args, kwargs = call
+        limit = self.hangTime(name, args, kwargs)
+        if busy < limit or self.worker.busy_since == self.hang_reported:
+            return
+
+        arguments = ', '.join([repr(arg) for arg in args] + [f'{key}={value!r}' for key, value in kwargs.items()])
+        message = f'No answer to {name}({arguments}) for {busy:.0f} s (limit {limit:g} s): the device hangs'
+        if self.connection_aborted_function is None:
+            # nobody can reconnect it: only reported (once per call), the worker keeps waiting
+            self.hang_reported = self.worker.busy_since
+            GlobalConf.logger.error(f'{self.deviceName()}: {message}')
+            EventLog.log(self.deviceName(), 'device_hanging', message, busy)
+            return
+
+        self.hanging = True
+        self.hang_timer.stop()
+        message += ', the connection is closed and reconnected'
+        GlobalConf.logger.error(f'{self.deviceName()}: {message}')
+        EventLog.log(self.deviceName(), 'device_hanging', message, busy)
+        self.abandonWorker()
+        self.connection_aborted = True
+        self.connection_aborted_function()
+
+    def abandonWorker(self):
+        """
+        Gives up the worker of a hanging call: it ends when the call returns (its result is ignored), the connection is
+        closed in a background thread (closing the port usually ends the blocked read, closing may block as well)
+        """
+
+        self.closed = True
+        self.worker.running = False
+        self.worker.work = []
+        self.worker.work_event.set()
+        self.callbacks.clear()
+        # the abandoned worker keeps its thread until the call returns
+        self.threadpool.setMaxThreadCount(self.threadpool.maxThreadCount() + 1)
+
+        connection = self.connection
+        device = self.deviceName()
+
+        def closeConnection():
+            try:
+                connection.close()
+            except Exception as error:
+                GlobalConf.logger.debug(f'{device}: closing the hanging connection failed: {error}')
+
+        Thread(target=closeConnection, name=f'{device}HangClose', daemon=True).start()
 
     def secondsSinceLastResult(self) -> float | None:
         """Returns the seconds since the last successful answer of the device (None if there was none yet)"""
@@ -231,8 +362,12 @@ class ThreadedConnection(QObject):
         :param error: exception that occurred
         """
 
-        device_name = type(self.connection).__name__.replace('Connection', '') if self.connection is not None else 'Dummy'
-        GlobalConf.logger.error(f'{device_name}: {type(error).__name__}: {error}')
+        # errors of an abandoned worker (e.g. the port was closed under the hanging call) are expected
+        if self.hanging:
+            GlobalConf.logger.debug(f'{self.deviceName()} (hanging, closed): {type(error).__name__}: {error}')
+            return
+
+        GlobalConf.logger.error(f'{self.deviceName()}: {type(error).__name__}: {error}')
 
         # lost connection (e.g. unplugged USB device raises SerialException, closed socket raises ConnectionResetError)
         if isinstance(error, (ConnectionAbortedError, ConnectionResetError, BrokenPipeError, SerialException)):
@@ -293,6 +428,10 @@ class ThreadedConnection(QObject):
         if self.connection is None:
             raise NotImplementedError('There should not be a callback happening')
 
+        # result of an abandoned worker (the call returned after all): ignored
+        if self.hanging:
+            return
+
         self.last_result_time = monotonic()
 
         function = self.callbacks.get(callback_id)
@@ -302,24 +441,38 @@ class ThreadedConnection(QObject):
         del self.callbacks[callback_id]
 
     def close(self):
-        """Closes the worker"""
+        """
+        Closes the worker (the connection is closed by the worker). Waits at most <close_timeout> seconds: a worker that
+        hangs in a call is abandoned (see <abandonWorker>), so closing never freezes the GUI.
+        """
 
         self.closed = True
+        self.hang_timer.stop()
 
         # a worker that did not start yet ends immediately when it starts, otherwise it would run forever
         if not self.worker.started:
             self.worker.running = False
             return
 
-        if not self.worker.running:
+        if not self.worker.running or self.hanging:
             return
 
         self.worker.execute(self.callback_id(), 'close')
 
-        while True:
-            if not self.worker.running:
-                break
-            sleep(0.1)
+        deadline = monotonic() + self.close_timeout
+        while self.worker.running:
+            if monotonic() > deadline:
+                busy = self.busySeconds()
+                call = self.worker.busy_call
+                GlobalConf.logger.error(
+                    f'{self.deviceName()}: the worker did not close within {self.close_timeout:g} s'
+                    + (f' (call {call[0]} runs for {busy:.0f} s)' if call is not None and busy is not None else '')
+                    + ', it is abandoned'
+                )
+                self.hanging = True
+                self.abandonWorker()
+                return
+            sleep(0.02)
 
     def __getattr__(self, name):
         """

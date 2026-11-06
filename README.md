@@ -290,7 +290,8 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Add EBIS to the CommandServer (device name `EBIS`, the pressure interlock still limits the heating current)
 - [ ] EBIS via CommandServer: map logical channels (Cathode, DT1, ...) to the physical MICC channels, like the GUI does
 - [x] Automatic reconnect on lost connection and remember/auto-connect last used ports on startup (all devices, also the power meter)
-- [ ] Detect hanging devices (no answer for a long time, but no exception) and reconnect them as well
+- [x] Detect hanging devices (no answer for a long time, but no exception) and reconnect them: a call that runs longer than 60 s (preferences "General", 0 = off; connections can expect longer calls with `_hangTime`, e.g. electrometer readAverage, camera images) abandons the worker, closes the port in the background, logs the event `device_hanging` and reconnects like a lost connection; `ThreadedConnection.close()` waits at most 5 s (it waited forever for a hanging call and froze the GUI); late results of abandoned workers are ignored
+- [ ] Hanging devices: the event source is the connection class (`ISEG` for PSU and EBIS), pass the panel name to the threaded connection
 - [x] Monaco: cleaner return types for faults/IP/help (lists of codes/texts, `parseIP`, `MonacoCommand`, `MonacoSettings`, `MonacoReprate`)
 - [x] Monaco: answers are read until the `Monaco> ` prompt (long answers like `?HELP`, `?TIMEZONES`, `?NEW`, `?DATA` came in several packets and failed)
 - [x] Monaco: parse `?DATA` (datalogger) output (`dataGet('F', days=10)` -> list of `MonacoDatalogEntry(time, text, value)`, format of the manual)

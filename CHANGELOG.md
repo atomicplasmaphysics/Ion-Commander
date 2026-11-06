@@ -2,9 +2,46 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.128 (2026-11-06)
+
+**Hanging devices are detected and reconnected, closing a connection never freezes the GUI**
+
+A device that stops answering without an error (a read that blocks, a driver that never returns) was not noticed: the
+panel showed an old reading age, but the connection stayed "connected" and nothing reconnected it. Worse,
+ThreadedConnection.close() waited in a loop without a limit for the worker, so disconnecting such a device froze the
+GUI.
+
+Connection/Threaded.py:
+- ConnectionWorker: busy_since/busy_call of the running call; an abandoned worker that returns after all does not
+  emit its result (the ThreadedConnection and its signals may be deleted: this raised RuntimeError in the thread)
+- ThreadedConnection: a timer (1 s, GUI thread) checks the running call: longer than hangTime() =
+  DefaultParams.device_hang_time (60 s, preferences "General", 0 = off) or longer if the connection expects it
+  (method _hangTime(name, args, kwargs) of the connection class) -> error in the log, event `device_hanging` with the
+  call and its duration, the worker is abandoned (ends when the call returns, result ignored), the connection is
+  closed in a background thread (closing the port usually ends the blocked read), connection_aborted_function is
+  called = the panel reconnects like after a lost connection (all panels with auto reconnect)
+- without connection_aborted_function (Cobold): only reported once per call, the worker keeps waiting
+- close() waits at most close_timeout = 5 s, then the worker is abandoned and an error says which call is running
+- the global thread pool gets one more thread for every abandoned worker and when a new worker would find no free
+  thread (workers run as long as their connection, a full pool only queued them)
+- errors/results of an abandoned worker are ignored (debug log)
+
+Connection classes: KeithleyPAmeterConnection._hangTime (readAverage/readAll: reading timeout + 10 s, e.g. 2500
+readings at NPLC 10), CameraConnection._hangTime (grabImage/captureImage: 2 x image timeout + 10 s, scales with the
+exposure). With "_" they are not CommandServer functions.
+
+Config: DefaultParams.device_hang_time = 60 s (editable). README: TODOs.
+
+Tested with fake connections (no device): a call that blocks until the port is closed is detected after 1-2 s
+(limit 1 s), the connection is closed, the aborted function called, the event logged, the late result ignored and
+close() returns at once; a call that the connection expects to take 3 s is not a hang; close() of a worker in a 4 s
+call returns after the close timeout; without aborted function only reported once and the late result arrives; PSU
+panel with a fake ISEG whose measureVoltage hangs: event, connection lost, auto reconnect starts, GUI timer gaps
+< 0.07 s; background connect, camera stall, beam log, laser fault, power meter driver tests, GUI startup test: ALL OK.
+
 ## v0.1.127 (2026-11-06)
 
-**GUI watchdog: logs a blocked GUI thread with the place in the code; TLPMx/LucidControl release the GIL**
+**GUI watchdog: logs a blocked GUI thread with the place in the code; TLPMx/LucidControl release the GIL** (b1bbb5f)
 
 The camera library (genicam) kept the Python GIL while it waited for an image, which froze the GUI for hours. The other
 libraries of the threaded connections were checked, and blocks of the GUI thread are now logged.

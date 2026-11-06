@@ -478,6 +478,14 @@ class CameraConnection:
             component = buffer.payload.components[0]
             return np.array(component.data, copy=True).reshape(component.height, component.width)
 
+    def _hangTime(self, name: str, args: tuple, kwargs: dict) -> float | None:
+        """Expected maximum duration of a call in s for the detection of a hanging device (None: the default)"""
+
+        if name in ('grabImage', 'captureImage'):
+            # captureImage takes up to two images, each with the timeout (scales with the exposure)
+            return 2 * self.timeout / 1000 + 10
+        return None
+
     def grabImage(self) -> np.ndarray:
         """
         Returns the next image as 2D numpy array (starts the acquisition if needed), raises TimeoutError if there is none within
