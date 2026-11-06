@@ -2,9 +2,34 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.138 (2026-11-06)
+
+**Camera: options for the number of stream buffers and a frame rate limit; soak test does not crash anymore**
+
+First soak result: a stall after 87 s of live image. The camera still answers (temperature, uptime readable), but the
+stream stops: started/delivered frame counters frozen, all 3 announced buffers queued to the driver, none delivered,
+no lost or incomplete frames; a restart of the acquisition recovered it within 6 s. harvesters announces only 3
+buffers (the minimum) while the camera runs at 98 fps and 2/3 of the frames are dropped (NewestOnly), so both are
+tested next.
+
+Connection/Camera.py: CameraConnection.num_buffers (stream buffers, None = backend default: harvesters 3) and
+CameraConnection.frame_rate_limit (AcquisitionFrameRateEnable/AcquisitionFrameRate, None = no limit), setFrameRateLimit()
+for both backends. Defaults unchanged until the soak test shows what helps.
+
+Utility/CameraSoak.py:
+- --buffers N and --frame-rate F (0 = no limit) for the experiments, shown in the window title and the start event
+- the soak process crashed after 18 min (Windows Error Reporting: Qt6Core.dll c0000409 = PyQt aborts on an exception in
+  a slot): status.json could not be replaced while the watcher read it (PermissionError on Windows) -> ignored, written
+  again 2 s later; exceptions in slots and threads are logged as events instead of aborting; faulthandler writes the
+  stacks of all threads to crash.txt on crashes in C code
+
+README: TODO with the first results.
+
+Tested: fake camera stalls (restart/reconnect/retries), stuck detection: ALL OK; soak restarted 2026-11-06 09:54.
+
 ## v0.1.136 (2026-11-06)
 
-**Camera soak test outside of the GUI to find the cause of the stalls**
+**Camera soak test outside of the GUI to find the cause of the stalls** (8fd691d)
 
 The camera stopped sending images after many hours of live image (2026-10-28, 10-29 for 13 h, 11-05); the automatic
 restart/reconnect of v0.1.101 was never tested with a real stall. A small separate program runs the live image for

@@ -258,7 +258,10 @@ class Soak:
     def run(self):
         """Camera thread"""
 
-        self.event('soak_started', f'interval {self.interval} s, folder {self.folder}', pid=os.getpid())
+        self.event(
+            'soak_started', f'interval {self.interval} s, buffers {CameraConnection.num_buffers}, frame rate limit {CameraConnection.frame_rate_limit}, folder {self.folder}',
+            pid=os.getpid(), buffers=CameraConnection.num_buffers, frame_rate_limit=CameraConnection.frame_rate_limit
+        )
         while self.running and not self.connect():
             self.state = 'no camera, retrying'
             sleep(self.retry_interval)
@@ -421,7 +424,7 @@ class SoakWindow(QWidget):
     def __init__(self, soak: Soak):
         super().__init__()
         self.soak = soak
-        self.setWindowTitle('Camera soak test')
+        self.setWindowTitle(f'Camera soak test (buffers {CameraConnection.num_buffers}, frame rate limit {CameraConnection.frame_rate_limit})')
         self.resize(1100, 800)
 
         layout = QHBoxLayout(self)
@@ -527,7 +530,11 @@ class SoakWindow(QWidget):
         path = self.soak.folder / 'status.json'
         temporary = path.with_suffix('.tmp')
         temporary.write_text(json.dumps(self.soak.status(), default=str, indent=1), encoding='utf-8')
-        os.replace(temporary, path)
+        # another process may read the file just now (Windows refuses the replace then): next time
+        try:
+            os.replace(temporary, path)
+        except PermissionError:
+            pass
 
     def closeEvent(self, event):
         self.soak.running = False
@@ -541,10 +548,28 @@ def main():
     parser.add_argument('--interval', type=float, default=DefaultParams.camera_live_interval / 1000, help='time between two images in s')
     parser.add_argument('--folder', default='Log/camera_soak', help='output folder')
     parser.add_argument('--camera', default='', help='camera id (default: the first one)')
+    parser.add_argument('--buffers', type=int, default=None, help='number of stream buffers (default: CameraConnection.num_buffers)')
+    parser.add_argument('--frame-rate', type=float, default=None, help='frame rate limit of the camera in fps (default: CameraConnection.frame_rate_limit, 0 = no limit)')
     arguments = parser.parse_args()
+    if arguments.buffers is not None:
+        CameraConnection.num_buffers = arguments.buffers
+    if arguments.frame_rate is not None:
+        CameraConnection.frame_rate_limit = arguments.frame_rate or None
 
     app = QApplication(sys.argv)
     soak = Soak(Path(arguments.folder).resolve(), arguments.interval, arguments.camera)
+
+    # PyQt aborts the process on an exception in a slot (without a trace if there is no console): log it instead
+    def logException(exception_type, exception, trace):
+        soak.event('exception', f'{exception_type.__name__}: {exception}', trace=''.join(traceback.format_exception(exception_type, exception, trace)))
+
+    sys.excepthook = logException
+    threading.excepthook = lambda hook: logException(hook.exc_type, hook.exc_value, hook.exc_traceback)
+    # crashes in C code (access violation, abort): stacks of all threads
+    crash_file = open(soak.folder / 'crash.txt', 'a', encoding='utf-8')
+    crash_file.write(f'\n===== started {datetime.now().isoformat(timespec="seconds")} pid {os.getpid()} =====\n')
+    crash_file.flush()
+    faulthandler.enable(file=crash_file, all_threads=True)
     window = SoakWindow(soak)
     window.show()
     soak.thread.start()

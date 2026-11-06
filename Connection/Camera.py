@@ -203,6 +203,10 @@ class CameraConnection:
 
     # time between two checks for a new image in s (the GIL is released in between)
     poll_interval = 0.005
+    # number of image buffers of the stream (harvesters announces only 3 by default, None: default of the backend)
+    num_buffers: int | None = None
+    # maximum frame rate of the camera in fps (None: as fast as the exposure allows)
+    frame_rate_limit: float | None = None
 
     def __init__(self, camera_id: str, timeout: int = 2000):
         self.camera_id = str(camera_id)
@@ -294,6 +298,12 @@ class CameraConnection:
                     self._acquirer.data_streams[0].node_map.StreamBufferHandlingMode.value = 'NewestOnly'
                 except Exception as error:
                     GlobalConf.logger.info(f'Camera: could not set the stream buffer handling mode: {error}')
+                if self.num_buffers is not None:
+                    try:
+                        self._acquirer.num_buffers = self.num_buffers
+                    except Exception as error:
+                        GlobalConf.logger.info(f'Camera: could not set the number of buffers: {error}')
+                self.setFrameRateLimit(self.frame_rate_limit)
 
         except ConnectionError:
             self.close()
@@ -404,6 +414,26 @@ class CameraConnection:
             return float(self._camera.Gain.GetMin()), float(self._camera.Gain.GetMax())
         node = self._node('Gain')
         return float(node.min), float(node.max)
+
+    def setFrameRateLimit(self, frame_rate: float | None):
+        """
+        Limits the frame rate of the camera (fewer images that are dropped anyway, less load on the USB)
+
+        :param frame_rate: maximum frame rate in fps (None: no limit)
+        """
+
+        try:
+            if self.backend == 'pyspin':
+                self._camera.AcquisitionFrameRateEnable.SetValue(frame_rate is not None)
+                if frame_rate is not None:
+                    self._camera.AcquisitionFrameRate.SetValue(min(frame_rate, self._camera.AcquisitionFrameRate.GetMax()))
+            elif self.backend == 'harvesters':
+                node_map = self._acquirer.remote_device.node_map
+                node_map.AcquisitionFrameRateEnable.value = frame_rate is not None
+                if frame_rate is not None:
+                    node_map.AcquisitionFrameRate.value = min(frame_rate, node_map.AcquisitionFrameRate.max)
+        except Exception as error:
+            GlobalConf.logger.info(f'Camera: could not set the frame rate limit {frame_rate}: {error}')
 
     def getMaximumValue(self) -> int:
         """Returns the maximum pixel value (saturation) of the current pixel format"""
