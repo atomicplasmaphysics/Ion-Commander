@@ -2,9 +2,39 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.129 (2026-11-06)
+
+**Laser: state changes as events, fault/warning history and connections in the panel**
+
+Windows/Laser.py:
+- changes of the system state, shutter, pulsing and key switch are logged as events (History tab, log):
+  system_state ("System state: Standby -> Starting", value = state number), shutter_opened/shutter_closed,
+  pulsing_on/pulsing_off, key_on/key_off; all changes are seen (GUI, scripts, CommandServer or at the laser itself)
+  because the polled readings are compared; the first reading after connecting is only remembered (reset() clears
+  the known states)
+- Faults group: new row "History..." button + LED + text of the connections of the laser (?SESSIONS, read every 10
+  updates): e.g. "2 connections, control: USB"; the LED is red and the event foreign_control is logged once if
+  another connection than this program has the control (a stale USB session of the Coherent software can block
+  commands)
+
+New Windows/LaserHistory.py:
+- LaserHistoryDialog: tabs "Fault history" (?FH), "Warning history" (?WH) and "Connections" (?SESSIONS) with the
+  number of entries, read via the threaded connection (only queries, nothing is changed), Refresh button, errors
+  are shown below the tables
+- sessionsSummary(sessions): text and "another connection has the control"
+
+Scripts/example.lsd: LASER:fhGet();LASER:sessionsGet() (read only).
+README: TODOs.
+
+Tested with a fake Monaco (no telnet, no laser, only queries; FACK of the connect is the only command): first
+reading without events, shutter/pulsing/system state/key changes give the events in the right order, system state
+texts, foreign control LED/event once, history dialog shows 2 faults, 0 warnings, 2 connections, "Read at"; after
+reconnecting no change events; screenshots of dialog and panel; laser fault test, example script, GUI startup
+test: ALL OK.
+
 ## v0.1.128 (2026-11-06)
 
-**Hanging devices are detected and reconnected, closing a connection never freezes the GUI**
+**Hanging devices are detected and reconnected, closing a connection never freezes the GUI** (ffc76fc)
 
 A device that stops answering without an error (a read that blocks, a driver that never returns) was not noticed: the
 panel showed an old reading age, but the connection stayed "connected" and nothing reconnected it. Worse,

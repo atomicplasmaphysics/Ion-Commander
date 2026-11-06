@@ -297,7 +297,7 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Monaco: parse `?DATA` (datalogger) output (`dataGet('F', days=10)` -> list of `MonacoDatalogEntry(time, text, value)`, format of the manual)
 - [x] Monaco: verify the parsing of `?NEW`, `?SESSIONS`, `?TIMEZONES` and `?DAF` with the real laser (read-only test); fault/warning history (`?FH`, `?WH`) and the fault table (`?FAULTS`) were always empty before, `?LOCKOUT` is a text
 - [x] Monaco: `python -m Connection.Monaco` reads the status of the laser (only queries, no laser/shutter/pulsing changes)
-- [ ] Monaco: show the fault/warning history and the sessions in the Laser panel (stale USB sessions with control are listed by `?SESSIONS`)
+- [x] Monaco: fault/warning history and connections in the Laser panel: button "History..." (Faults group) opens a dialog with the fault history (`?FH`), warning history (`?WH`) and connections (`?SESSIONS`), only queries; the panel shows the connections every 10 updates with a red LED and the event `foreign_control` if another connection (e.g. a stale USB session) has the control
 - [ ] Monaco: show the datalogger (e.g. chiller temperature, faults of the last days) in the Laser panel or the History tab
 - [ ] ISEG: implement MICC user calibration commands (`# TODO` in `Connection/ISEG.py`)
 - [x] Include the device name in error messages of `ThreadedConnection.handleError`
@@ -320,7 +320,7 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Laser: catch more socket errors on connect (`TELNET_ERRORS`)
 - [x] Laser: log faults and warnings as events (`fault`/`warning` with code and description, `fault_cleared`/`warning_cleared`, `faults_acknowledged`; faults present at connect are logged before the automatic FACK), faults are red lines in the History
 - [x] Monaco: `rrSet` docstring says Hz (the divisor is MRR [kHz] * 1000 / rate, `?RR` is in Hz as well)
-- [ ] Laser: log changes of the system state (Standby/Starting/On/Error), shutter and pulsing as events
+- [x] Laser: changes of the system state (`system_state`, e.g. "Standby -> Starting"), shutter (`shutter_opened`/`shutter_closed`), pulsing (`pulsing_on`/`pulsing_off`) and key switch (`key_on`/`key_off`) are logged as events, by the user, scripts or at the laser itself (the first reading after connecting is only remembered)
 - [x] Power meter: handle values outside of the valid range (shown as "Out of range", logged as NULL)
 - [x] Pressure: show 5 significant digits
 - [x] Pressure: small buttons to move the gauges up and down in the panel, the order is stored and can mix ADC and RS485 gauges

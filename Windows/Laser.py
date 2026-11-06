@@ -19,6 +19,8 @@ from Connection.Telnet import TELNET_ERRORS
 from Connection.Monaco import MonacoConnection
 from Connection.Threaded import ThreadedMonacoConnection, ThreadedDummyConnection, ThreadedConnection
 
+from Windows.LaserHistory import LaserHistoryDialog, sessionsSummary
+
 
 class LaserVBoxLayout(QVBoxLayout):
     def __init__(self, *args, **kwargs):
@@ -43,6 +45,12 @@ class LaserVBoxLayout(QVBoxLayout):
         # active fault/warning codes of the last reading {code: (type, description)}, to log new and cleared ones as events
         self.active_faults: dict[int, tuple[str, str]] = {}
         self.active_warnings: dict[int, tuple[str, str]] = {}
+        # last known key switch, shutter, pulsing and system state, to log their changes as events (empty after connecting)
+        self.laser_states: dict[str, object] = {}
+        # the connections of the laser (?SESSIONS) are read every <sessions_every> updates
+        self.sessions_every = 10
+        self.sessions_counter = 0
+        self.history_dialog: LaserHistoryDialog | None = None
 
         self.device_wrapper = DeviceMonacoWrapper()
         self.connection: None | MonacoConnection = None
@@ -257,6 +265,24 @@ class LaserVBoxLayout(QVBoxLayout):
             self.status_system_faults
         )
 
+        # fault/warning history and connections of the laser (only read)
+        self.button_history = QPushButton('History...')
+        self.button_history.setToolTip('Fault history, warning history and active connections of the laser (?FH, ?WH, ?SESSIONS), only read')
+        self.button_history.pressed.connect(self.showHistory)
+        self.indicator_sessions = IndicatorLed(on_color=Colors.color_red, off_color=Colors.color_green)
+        self.indicator_sessions.setToolTip('Red if another connection than this program has the control of the laser')
+        self.status_sessions = QLabel('')
+        self.status_sessions.setToolTip(
+            f'Active connections of the laser (?SESSIONS, read every {self.sessions_every} updates).\n'
+            'Only one connection has the control: a stale session (e.g. USB of the Coherent software) with the control\n'
+            'can block commands of this program.'
+        )
+        self.faults_grid.addWidgets(
+            self.button_history,
+            self.indicator_sessions,
+            self.status_sessions
+        )
+
         # System faults table
         self.table_system_faults = ErrorTable()
         self.faults_vbox.addWidget(self.table_system_faults)
@@ -376,6 +402,7 @@ class LaserVBoxLayout(QVBoxLayout):
             state = bool(state)
             self.indicator_key_switch.setValue(state)
             self.status_key_switch.setText('Key on' if state else 'Key off')
+            self.logStateChange('key', state, ('key_on', 'Key switch on'), ('key_off', 'Key switch off'))
 
         self.device_wrapper.threaded_connection.callback(
             keyOn,
@@ -390,6 +417,7 @@ class LaserVBoxLayout(QVBoxLayout):
             state = bool(state)
             self.indicator_shutter.setValue(state)
             self.status_shutter.setText('Open' if state else 'Closed')
+            self.logStateChange('shutter', state, ('shutter_opened', 'Shutter opened'), ('shutter_closed', 'Shutter closed'))
 
         self.device_wrapper.threaded_connection.callback(
             shutterOn,
@@ -404,6 +432,7 @@ class LaserVBoxLayout(QVBoxLayout):
             state = bool(state)
             self.indicator_pulsing.setValue(state)
             self.status_pulsing.setText('On' if state else 'Off')
+            self.logStateChange('pulsing', state, ('pulsing_on', 'Pulsing on'), ('pulsing_off', 'Pulsing off'))
 
         self.device_wrapper.threaded_connection.callback(
             pulsingOn,
@@ -419,6 +448,7 @@ class LaserVBoxLayout(QVBoxLayout):
             self.status_system_status.setText(l_info[0])
             self.status_baseplate_temperature.setTargetValue(self.baseplate_temperature_on if l_info[1] else self.baseplate_temperature_off)
             self.state_system_status = l_info[2]
+            self.logSystemState(str(l_info[0]), l_info[2])
 
         self.device_wrapper.threaded_connection.callback(
             systemStatus,
@@ -540,6 +570,11 @@ class LaserVBoxLayout(QVBoxLayout):
             faultsTable,
             self.device_wrapper.threaded_connection.fwGetInfo()
         )
+
+        # connections of the laser (not at every update)
+        if self.sessions_counter % self.sessions_every == 0:
+            self.device_wrapper.threaded_connection.callback(self.showSessions, self.device_wrapper.threaded_connection.sessionsGet())
+        self.sessions_counter += 1
 
         def settings(params: tuple[float, int, int, int]):
             # params:
@@ -804,6 +839,64 @@ class LaserVBoxLayout(QVBoxLayout):
             return
 
         self.device_wrapper.threaded_connection.chservicedSet()
+
+    def logStateChange(self, name: str, state: bool, on: tuple[str, str], off: tuple[str, str]):
+        """
+        Logs a change of the key switch, shutter or pulsing as event (by the user, a script or at the laser itself);
+        the first reading after connecting is only remembered
+
+        :param name: name of the state
+        :param state: new state
+        :param on: (event type, message) for True
+        :param off: (event type, message) for False
+        """
+
+        previous = self.laser_states.get(name)
+        self.laser_states[name] = state
+        if previous is None or previous == state:
+            return
+        event_type, message = on if state else off
+        GlobalConf.logger.info(f'Laser: {message}')
+        EventLog.log('Laser', event_type, message, float(state))
+
+    def logSystemState(self, text: str, state: int):
+        """
+        Logs a change of the system state (e.g. Standby -> Starting -> On, Error) as event "system_state" (value = state
+        number of the laser); the first reading after connecting is only remembered
+        """
+
+        previous = self.laser_states.get('system')
+        self.laser_states['system'] = text
+        if previous is None or previous == text:
+            return
+        message = f'System state: {previous} -> {text}'
+        GlobalConf.logger.info(f'Laser: {message}')
+        EventLog.log('Laser', 'system_state', message, float(state) if isinstance(state, (int, float)) else 0.)
+
+    def showSessions(self, sessions):
+        """Shows the connections of the laser (?SESSIONS) in the faults group"""
+
+        if not isinstance(sessions, list):
+            self.status_sessions.setText('Connections unknown')
+            return
+        text, foreign = sessionsSummary(sessions)
+        self.status_sessions.setText(text)
+        self.indicator_sessions.setValue(foreign)
+        if foreign != self.laser_states.get('foreign_control', False):
+            self.laser_states['foreign_control'] = foreign
+            if foreign:
+                GlobalConf.logger.warning(f'Laser: another connection has the control: {text}')
+                EventLog.log('Laser', 'foreign_control', f'Another connection has the control of the laser: {text}')
+
+    def showHistory(self):
+        """Opens the fault/warning history and the connections of the laser (only read)"""
+
+        if not self.checkConnection():
+            return
+        if self.history_dialog is not None:
+            self.history_dialog.close()
+        self.history_dialog = LaserHistoryDialog(self.device_wrapper.threaded_connection, self.parentWidget())
+        self.history_dialog.show()
 
     def clearFaults(self):
         """Clears all faults"""
@@ -1161,6 +1254,12 @@ class LaserVBoxLayout(QVBoxLayout):
         self.status_system_faults.setText('No faults')
         self.table_system_faults.resetTable()
 
+        # the states after the next connect are not changes
+        self.laser_states.clear()
+        self.sessions_counter = 0
+        self.indicator_sessions.setValue(False)
+        self.status_sessions.setText('')
+
         self.fillComboboxAmplifier(4)
         self.spinbox_repetition_rate.reset()
         self.combobox_repetition_rate_unit.reset()
@@ -1181,6 +1280,8 @@ class LaserVBoxLayout(QVBoxLayout):
     def closeEvent(self):
         """Must be called when application is closed"""
 
+        if self.history_dialog is not None:
+            self.history_dialog.close()
         self.device_wrapper.threaded_connection.close()
         # remember the address if connected or if the connection was lost (not if the user disconnected)
         last_connection = [-1, -1, -1, -1, -1]

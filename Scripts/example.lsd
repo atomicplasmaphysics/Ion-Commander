@@ -50,6 +50,8 @@ CAMERA:getBeamLog()
 CAMERA:stopBeamLog()
 # ";" = several commands in ONE step
 LASER:rlGet();LASER:rrGet();LASER:chtGet()
+# only read: fault history (newest first) and the active connections of the laser (also in the panel: Faults > History...)
+LASER:fhGet();LASER:sessionsGet()
 
 
 # --- 4. Values: "%" is replaced by every value, one step per value ----------------------------------------------------
