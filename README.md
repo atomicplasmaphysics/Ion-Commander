@@ -405,6 +405,13 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Mark the events in the History plots (toggle "Events")
 - [x] History: the labels of the event lines ran upwards out of the plot (only 2-3 letters visible), now they run downwards from the top
 - [ ] History: overlapping event labels (many events close together) are hard to read: group them or show only the lines with a tooltip
+- [x] History: switches look like the Laser panel (ring, highlighted under the mouse, hand cursor; the label is clickable too, all `IndicatorLedButton`s)
+- [x] History: the y-axis always shows at least two labeled ticks (log-y zoomed into less than a 2..9 x decade step showed no label at all)
+- [x] History: auto update shows the current value of every curve at its right end, time span of the auto update selectable ("last ... min", remembered)
+- [x] History: selection of the curves can be hidden ("Curves", shown at start) for a bigger plot; "Select all"/"Deselect all" commented out; less space around the switch rows
+- [x] History: presets for start/end time (now, an hour/day/week/month/year ago)
+- [ ] History: remember whether the curve selection is hidden and the selected curves between sessions
+- [ ] History: value labels of the auto update also in the legend (name + value) as an option, when many curves overlap
 - [x] Log more events: manual connect/disconnect/failed connect of every panel, script start/finish/abort/failed start
 - [x] Make the splitter of the History tab work as intended (stretch factors, sizes are remembered)
 - [x] History: exponential fit of the pressure to predict the final pressure (also power law for outgassing, `Utility/PressureFit.py`)

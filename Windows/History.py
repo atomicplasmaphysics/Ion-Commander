@@ -8,7 +8,7 @@ import pyqtgraph as pg
 
 from PyQt6.QtWidgets import (
     QSplitter, QWidget, QBoxLayout, QHBoxLayout, QVBoxLayout, QPushButton, QGroupBox, QListWidget, QListWidgetItem, QApplication,
-    QLabel, QMessageBox, QGraphicsPathItem
+    QLabel, QMessageBox, QGraphicsPathItem, QToolButton, QSpinBox
 )
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QPainterPath
@@ -39,6 +39,8 @@ class HistoryWindow(TabWidget):
         self.database = database
 
         self.main_layout = QBoxLayout(QBoxLayout.Direction.TopToBottom)
+        margins = self.main_layout.contentsMargins()
+        self.main_layout.setContentsMargins(margins.left(), margins.top(), margins.right(), 4)
         self.setLayout(self.main_layout)
 
         # SPLITTER
@@ -67,6 +69,8 @@ class HistoryWindow(TabWidget):
         self.envelope_data: list[tuple] = []
         self.current_series: list[tuple[str, np.ndarray, np.ndarray]] = []
         self.fit_items: list = []
+        # current values at the right end of the curves (only with auto update)
+        self.value_labels: list[tuple[pg.TextItem, float, float]] = []
 
         self.refine_timer = QTimer()
         self.refine_timer.setSingleShot(True)
@@ -82,15 +86,16 @@ class HistoryWindow(TabWidget):
             selection_groupbox_vbox = QVBoxLayout()
             selection_groupbox.setLayout(selection_groupbox_vbox)
 
-            selection_button_widget_hbox = QHBoxLayout()
-            selection_groupbox_vbox.addLayout(selection_button_widget_hbox)
-
-            button_select_all = QPushButton('Select all')
-            button_select_all.clicked.connect(lambda _, idx=i: self.selectAll(idx, Qt.CheckState.Checked))
-            selection_button_widget_hbox.addWidget(button_select_all)
-            button_deselect_all = QPushButton('Deselect all')
-            button_deselect_all.clicked.connect(lambda _, idx=i: self.selectAll(idx, Qt.CheckState.Unchecked))
-            selection_button_widget_hbox.addWidget(button_deselect_all)
+            # select/deselect all buttons: hardly used and they need much space
+            # selection_button_widget_hbox = QHBoxLayout()
+            # selection_groupbox_vbox.addLayout(selection_button_widget_hbox)
+            #
+            # button_select_all = QPushButton('Select all')
+            # button_select_all.clicked.connect(lambda _, idx=i: self.selectAll(idx, Qt.CheckState.Checked))
+            # selection_button_widget_hbox.addWidget(button_select_all)
+            # button_deselect_all = QPushButton('Deselect all')
+            # button_deselect_all.clicked.connect(lambda _, idx=i: self.selectAll(idx, Qt.CheckState.Unchecked))
+            # selection_button_widget_hbox.addWidget(button_deselect_all)
 
             selection_listwidget = QListWidget()
             self.selection_listwidgets.append(selection_listwidget)
@@ -110,11 +115,26 @@ class HistoryWindow(TabWidget):
         # PREVIEW AND EXPORT
         self.preview_export_widget = QWidget()
         self.preview_export_vbox = QVBoxLayout()
+        self.preview_export_vbox.setContentsMargins(0, 4, 0, 0)
+        self.preview_export_vbox.setSpacing(2)
         self.preview_export_widget.setLayout(self.preview_export_vbox)
 
         self.export_title_hbox = QHBoxLayout()
         self.export_title_hbox.setAlignment(Qt.AlignmentFlag.AlignLeft)
+        self.export_title_hbox.setSpacing(8)
         self.preview_export_vbox.addLayout(self.export_title_hbox)
+
+        # Show/hide the selection of the curves (hidden: more space for the plot)
+        self.button_selection = QToolButton()
+        self.button_selection.setCheckable(True)
+        self.button_selection.setChecked(True)
+        self.button_selection.setText('Curves')
+        self.button_selection.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.button_selection.setArrowType(Qt.ArrowType.DownArrow)
+        self.button_selection.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.button_selection.setToolTip('Show/hide the selection of the curves (hidden: bigger plot)')
+        self.button_selection.toggled.connect(self.showSelection)
+        self.export_title_hbox.addWidget(self.button_selection, alignment=Qt.AlignmentFlag.AlignLeft)
 
         # Update preview button
         self.button_update_preview = QPushButton('Update Preview')
@@ -127,7 +147,8 @@ class HistoryWindow(TabWidget):
         self.export_title_hbox.addWidget(self.start_datetime_label, alignment=Qt.AlignmentFlag.AlignLeft)
         self.start_datetime_widget = DateTimeEdit(
             popup_title='Select date-time for start',
-            timestamp=datetime.now() - timedelta(days=30)
+            timestamp=datetime.now() - timedelta(days=30),
+            presets=True
         )
         self.start_datetime_widget.setToolTip('Start of the time range')
         self.export_title_hbox.addWidget(self.start_datetime_widget, alignment=Qt.AlignmentFlag.AlignLeft)
@@ -138,16 +159,26 @@ class HistoryWindow(TabWidget):
         self.end_datetime_widget = DateTimeEdit(
             popup_title='Select date-time for end',
             timestamp=datetime.now(),
-            now_button=True
+            presets=True
         )
         self.end_datetime_widget.setToolTip('End of the time range')
         self.export_title_hbox.addWidget(self.end_datetime_widget, alignment=Qt.AlignmentFlag.AlignLeft)
 
         # Auto update button
         self.auto_update_button = IndicatorLedButton('Auto update')
-        self.auto_update_button.setToolTip('Shows the last 10 minutes and updates every second')
+        self.auto_update_button.setToolTip('Shows the last minutes (see the field to the right) and updates every second, the current values are shown at the right end of the curves')
         self.auto_update_button.clicked.connect(self.autoUpdate)
         self.export_title_hbox.addWidget(self.auto_update_button, alignment=Qt.AlignmentFlag.AlignLeft)
+
+        # time span of the auto update
+        self.spinbox_auto_minutes = QSpinBox()
+        self.spinbox_auto_minutes.setRange(1, 60 * 24 * 7)
+        self.spinbox_auto_minutes.setPrefix('last ')
+        self.spinbox_auto_minutes.setSuffix(' min')
+        self.spinbox_auto_minutes.setValue(GlobalConf.settings.value(self.auto_minutes_name, defaultValue=10, type=int))
+        self.spinbox_auto_minutes.setToolTip('Time span of the auto update: the last ... minutes are shown')
+        self.spinbox_auto_minutes.valueChanged.connect(self.autoMinutesChanged)
+        self.export_title_hbox.addWidget(self.spinbox_auto_minutes, alignment=Qt.AlignmentFlag.AlignLeft)
 
         self.export_title_hbox.addStretch()
 
@@ -177,6 +208,13 @@ class HistoryWindow(TabWidget):
         self.button_log_y_preview.clicked.connect(self.logYAxis)
         self.export_title_hbox.addWidget(self.button_log_y_preview, alignment=Qt.AlignmentFlag.AlignRight)
 
+        # less space around the switches and the time fields (the rows are not higher than needed)
+        for widget in (
+            self.auto_update_button, self.button_events_preview, self.button_envelope_preview, self.button_log_y_preview,
+            self.start_datetime_widget, self.end_datetime_widget
+        ):
+            widget.layout().setContentsMargins(0, 0, 0, 0)
+
         # Prediction fit (e.g. final pressure after pumping down)
         self.fit_hbox = QHBoxLayout()
         self.fit_hbox.setAlignment(Qt.AlignmentFlag.AlignLeft)
@@ -194,6 +232,7 @@ class HistoryWindow(TabWidget):
             'Exponential, power law and linear are extrapolated into the future.'
         )
         self.button_fit_enable.clicked.connect(self.toggleFit)
+        self.button_fit_enable.layout().setContentsMargins(0, 0, 0, 0)
         self.fit_hbox.addWidget(self.button_fit_enable)
         self.combobox_fit_model = ComboBox(entries=list(FIT_MODELS.keys()))
         self.combobox_fit_model.setToolTip(self.button_fit_enable.toolTip())
@@ -215,7 +254,10 @@ class HistoryWindow(TabWidget):
         self.time_canvas = TimeCanvas([], grid=True)
         self.time_canvas.getViewBox().sigXRangeChanged.connect(self.viewRangeChanged)
         self.time_canvas.plotItem.ctrl.logYCheck.toggled.connect(self.drawEnvelopes)
-        self.preview_export_vbox.addWidget(self.time_canvas)
+        self.time_canvas.plotItem.ctrl.logYCheck.toggled.connect(self.updateValueLabels)
+        self.time_canvas.getViewBox().sigRangeChanged.connect(self.arrangeValueLabels)
+        self.time_canvas.getViewBox().sigResized.connect(self.arrangeValueLabels)
+        self.preview_export_vbox.addWidget(self.time_canvas, stretch=1)
 
         self.export_hbox = QHBoxLayout()
         self.export_hbox.setAlignment(Qt.AlignmentFlag.AlignLeft)
@@ -255,13 +297,29 @@ class HistoryWindow(TabWidget):
             self.splitter.restoreState(splitter_state)
 
     splitter_state_name = 'history_splitter_state'
+    auto_minutes_name = 'history_auto_update_minutes'
 
     def closeEvent(self, event):
-        """Stores the splitter sizes"""
+        """Stores the splitter sizes (only if the selection is shown, otherwise the sizes before it was hidden stay)"""
 
-        GlobalConf.settings.setValue(self.splitter_state_name, self.splitter.saveState())
+        if self.selection_widget.isVisible() or self.button_selection.isChecked():
+            GlobalConf.settings.setValue(self.splitter_state_name, self.splitter.saveState())
+        GlobalConf.settings.setValue(self.auto_minutes_name, self.spinbox_auto_minutes.value())
         GlobalConf.settings.sync()
         super().closeEvent(event)
+
+    def showSelection(self, shown: bool):
+        """Shows/hides the selection of the curves, hidden the plot gets its space"""
+
+        self.selection_widget.setVisible(shown)
+        self.button_selection.setArrowType(Qt.ArrowType.DownArrow if shown else Qt.ArrowType.RightArrow)
+
+    def autoMinutesChanged(self, minutes: int):
+        """Time span of the auto update changed: stored, shown immediately if the auto update runs"""
+
+        GlobalConf.settings.setValue(self.auto_minutes_name, minutes)
+        if self.auto_update_button.value():
+            self.updatePreview()
 
     def updateLabels(self):
         """Shows the current labels of the database columns in the selection (e.g. after a pressure gauge was renamed), the selection stays"""
@@ -590,11 +648,80 @@ class HistoryWindow(TabWidget):
             self.loaded_range = (start_time, end_time)
             self.loaded_bucket = bucket_seconds
             self.label_resolution.setText(f'Resolution: {bucket_seconds} s' if bucket_seconds > 1 else 'Resolution: all data')
+            self.updateValueLabels()
         finally:
             self.plotting = False
             QApplication.restoreOverrideCursor()
 
         return bool(series)
+
+    def clearValueLabels(self):
+        """Removes the current values at the right end of the curves"""
+
+        for label, _, _ in self.value_labels:
+            self.time_canvas.plotItem.removeItem(label)
+        self.value_labels = []
+
+    def updateValueLabels(self, *args):
+        """With auto update: the last value of every curve at its right end (in the color of the curve, with unit)"""
+
+        self.clearValueLabels()
+        if not self.auto_update_button.value():
+            return
+
+        log_y = self.time_canvas.plotItem.ctrl.logYCheck.isChecked()
+        for (label, x, y), curve in zip(self.current_series, self.time_canvas.graph_curves):
+            valid = np.flatnonzero(np.isfinite(y) & np.isfinite(x))
+            if not valid.size:
+                continue
+            last = valid[-1]
+            value = float(y[last])
+            if log_y and value <= 0:
+                continue
+            unit = re.search(r'\[(.*)]\s*$', label)
+            text = f'{value:.4g} {unit.group(1)}' if unit else f'{value:.4g}'
+            color = curve.opts['pen'].color()
+            item = pg.TextItem(text, color=color, anchor=(1, 0.5), fill=pg.mkBrush(0, 0, 0, 170))
+            item.setToolTip(f'{label}: {value:.6g} at {datetime.fromtimestamp(float(x[last])):%H:%M:%S}')
+            item.setZValue(10)
+            self.time_canvas.plotItem.addItem(item, ignoreBounds=True)
+            self.value_labels.append((item, float(x[last]), float(np.log10(value)) if log_y else value))
+        self.arrangeValueLabels()
+
+    def arrangeValueLabels(self, *args):
+        """Places the value labels at the right end of their curves (inside the plot), labels too close are moved apart"""
+
+        if not self.value_labels:
+            return
+        view_box = self.time_canvas.getViewBox()
+        (x_min, x_max), (y_min, y_max) = view_box.viewRange()
+        rect = view_box.sceneBoundingRect()
+        if rect.height() <= 0 or y_max <= y_min:
+            return
+
+        def toScene(y: float) -> float:
+            return rect.bottom() - (y - y_min) / (y_max - y_min) * rect.height()
+
+        def toView(scene_y: float) -> float:
+            return y_min + (rect.bottom() - scene_y) / rect.height() * (y_max - y_min)
+
+        height = max(label.boundingRect().height() for label, _, _ in self.value_labels)
+        order = sorted(range(len(self.value_labels)), key=lambda index: toScene(self.value_labels[index][2]))
+        positions = {}
+        previous = None
+        for index in order:
+            scene_y = min(max(toScene(self.value_labels[index][2]), rect.top() + height / 2), rect.bottom() - height / 2)
+            if previous is not None and scene_y < previous + height:
+                scene_y = previous + height
+            positions[index] = scene_y
+            previous = scene_y
+        # labels pushed out at the bottom: shift all up
+        overflow = previous + height / 2 - rect.bottom()
+        if overflow > 0:
+            positions = {index: scene_y - overflow for index, scene_y in positions.items()}
+
+        for index, (label, x, _) in enumerate(self.value_labels):
+            label.setPos(min(x, x_max), toView(positions[index]))
 
     def drawEnvelopes(self):
         """Draws the shaded bands of the curves again (e.g. after the y-axis was changed between linear and logarithmic)"""
@@ -739,7 +866,7 @@ class HistoryWindow(TabWidget):
         """Updates the preview with given data"""
 
         if self.auto_update_button.value():
-            self.start_datetime_widget.setTime(datetime.now() - timedelta(minutes=10))
+            self.start_datetime_widget.setTime(datetime.now() - timedelta(minutes=self.spinbox_auto_minutes.value()))
             self.end_datetime_widget.setTime(datetime.now())
 
         time_range = self.getTimeRange()
@@ -862,8 +989,10 @@ class HistoryWindow(TabWidget):
 
         if auto_update_status:
             self.update_timer.start()
+            self.updatePreview()
         else:
             self.update_timer.stop()
+            self.clearValueLabels()
 
     def logYAxis(self):
         """Updates the y-axis to be logarithmic or normal"""

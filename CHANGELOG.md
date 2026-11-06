@@ -2,9 +2,44 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.134 (2026-11-06)
+
+**History: Laser-style switches, at least two y labels, values at the right with auto update, collapsible selection, time presets**
+
+Utility/Layouts.py:
+- IndicatorLedButton (all on/off switches with a label, e.g. History, Camera, Electrometer, Analyse, Oscilloscope)
+  now uses the LedButton of the Laser panel: ring that is highlighted when the mouse is over the led or the label,
+  pointing hand cursor. Clicks are handled by the widget, so a click on the label toggles too (exactly once; the led
+  itself ignores the click).
+- LedButton.setHighlighted() for the ring highlight from the parent.
+- ValueAxisItem (left axis of every TimeCanvas): pyqtgraph only shows decades and 2..9 x decade ticks on a log axis,
+  so zoomed into less than such a step there was no label at all. If fewer than two ticks are visible, round values
+  (1/2/5 x 10^n apart, niceTicks()) are added and labeled with as many digits as needed (e.g. 2.4·10⁻⁸); decades keep
+  the pyqtgraph notation. Same for the (rare) linear case.
+- DateTimeEdit(presets=True): small menu button with Now, An hour ago, A day ago, A week ago, A month ago, A year ago
+  (calendar month/year).
+
+Windows/History.py:
+- Auto update: "last ... min" field (1 min .. 1 week, remembered in the settings, applied immediately while running);
+  the current value of every curve (with unit, color of the curve) is shown at its right end inside the plot, labels
+  that would overlap are moved apart; removed when the auto update is switched off.
+- "Curves" button hides/shows the selection (shown at start), hidden the plot gets the space; the splitter sizes are
+  only stored while the selection is shown.
+- "Select all"/"Deselect all" commented out (space, hardly used).
+- Less space: switch rows and time fields without inner margins, small layout spacing/margins (between the update and
+  fit rows and below the file path).
+- Start/end time with presets; the "now" button of the end time is replaced by the presets (Now).
+
+README: TODOs.
+
+Tested (offscreen, scratch database, no device): niceTicks, log axis 2.1e-8..2.9e-8 gives 4 labels 2.2·10⁻⁸..2.8·10⁻⁸,
+decade labels unchanged, wide ranges unchanged; led switch toggles once on led and on label click, hand cursor;
+presets (week, year); screenshots of the History tab (log-y zoomed, auto update with value label and hidden
+selection); GUI startup test: ALL OK.
+
 ## v0.1.132 (2026-11-06)
 
-**PSU/EBIS: channels can be renamed in the panels, the script editor lists them for channel arguments**
+**PSU/EBIS: channels can be renamed in the panels, the script editor lists them for channel arguments** (1bd2834)
 
 The channel names of the PSU (MCP Front/Back, Anode, Cathode LSD, Focus LSD) were hardcoded, the EBIS names came from
 DefaultParams; scripts only use numbers, and for the EBIS the numbers of scripts are the physical MICC channels

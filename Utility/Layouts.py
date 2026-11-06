@@ -14,7 +14,7 @@ import logging
 
 import numpy as np
 
-from PyQt6.QtCore import Qt, pyqtSignal, QByteArray, QSize, QRect, QRectF, QPoint, QPointF, QObject, QEvent, QTimer
+from PyQt6.QtCore import Qt, pyqtSignal, QByteArray, QSize, QRect, QRectF, QPoint, QPointF, QObject, QEvent, QTimer, QDateTime
 from PyQt6.QtGui import (
     QIcon, QPainter, QPixmap, QColor, QBrush, QLinearGradient, QPainterPath, QAction, QFont, QFontMetrics, QTextCursor,
     QPen, QTextFormat, QPalette
@@ -24,7 +24,7 @@ from PyQt6.QtWidgets import (
     QListWidget, QListWidgetItem, QApplication, QStyleOption, QTableWidget, QTableWidgetItem, QAbstractItemView,
     QGridLayout, QLCDNumber, QFrame, QTextEdit, QMenuBar, QMessageBox, QInputDialog, QMenu, QColorDialog, QDialog,
     QGroupBox, QDateTimeEdit, QCalendarWidget, QDial, QHeaderView, QPlainTextEdit, QScrollArea, QSizePolicy, QStyle,
-    QStyleOptionButton, QStylePainter
+    QStyleOptionButton, QStylePainter, QToolButton
 )
 from PyQt6.QtSvgWidgets import QSvgWidget
 from PyQt6.QtSvg import QSvgRenderer
@@ -1568,7 +1568,18 @@ class DateTimeEdit(QWidget):
     :clock_size: size of ClockDial Widget
     :timestamp: time to be displayed
     :now_button: show now button
+    :presets: show a menu button with presets (now, an hour ago, a day ago, ...)
     """
+
+    # text of the preset -> function(now: QDateTime) -> QDateTime
+    preset_times = {
+        'Now': lambda now: now,
+        'An hour ago': lambda now: now.addSecs(-3600),
+        'A day ago': lambda now: now.addDays(-1),
+        'A week ago': lambda now: now.addDays(-7),
+        'A month ago': lambda now: now.addMonths(-1),
+        'A year ago': lambda now: now.addYears(-1),
+    }
 
     def __init__(
         self,
@@ -1579,6 +1590,7 @@ class DateTimeEdit(QWidget):
         clock_size: int | None = None,
         timestamp: datetime | None = None,
         now_button: bool = False,
+        presets: bool = False,
         **kwargs
     ):
         super().__init__(*args, **kwargs)
@@ -1613,6 +1625,30 @@ class DateTimeEdit(QWidget):
             self.now_button.setToolTip('Select Date and Time as now')
             self.now_button.clicked.connect(lambda: self.setTime(None))
             self.main_layout.addWidget(self.now_button, stretch=0)
+
+        self.presets_button: QToolButton | None = None
+        if presets:
+            self.presets_button = QToolButton()
+            self.presets_button.setArrowType(Qt.ArrowType.DownArrow)
+            self.presets_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+            self.presets_button.setStyleSheet('QToolButton::menu-indicator { image: none; }')
+            self.presets_button.setToolTip('Presets: now, an hour ago, a day ago, a week ago, a month ago, a year ago')
+            self.presets_button.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.presets_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+            menu = QMenu(self.presets_button)
+            for text in self.preset_times:
+                menu.addAction(text, lambda text=text: self.setPreset(text))
+            self.presets_button.setMenu(menu)
+            self.main_layout.addWidget(self.presets_button, stretch=0)
+
+    def setPreset(self, text: str):
+        """
+        Sets a time relative to now
+
+        :param text: key of <preset_times>, e.g. "A day ago"
+        """
+
+        self.date_time_edit.setDateTime(self.preset_times[text](QDateTime.currentDateTime()))
 
     def _selectionPopup(self):
         """Open an easier selection popup"""
@@ -1824,6 +1860,14 @@ class LedButton(IndicatorLed):
         self.setFixedSize(22, 22)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        # the ring is also highlighted if the mouse is over a widget that belongs to the led (e.g. its label)
+        self.highlighted = False
+
+    def setHighlighted(self, highlighted: bool):
+        """Highlights the ring (mouse over its label)"""
+
+        self.highlighted = highlighted
+        self.update()
 
     def paintEvent(self, event):
         """Paints the led and its ring"""
@@ -1833,7 +1877,7 @@ class LedButton(IndicatorLed):
         size = min(self.width(), self.height()) - 2
         ring = QRectF((self.width() - size) / 2, (self.height() - size) / 2, size, size)
         color = self.palette().color(self.foregroundRole())
-        color.setAlphaF(1 if self.underMouse() else 0.4)
+        color.setAlphaF(1 if self.underMouse() or self.highlighted else 0.4)
 
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -1850,7 +1894,9 @@ class LedButton(IndicatorLed):
 
 class IndicatorLedButton(QWidget):
     """
-    Extends the IndicatorLed with some Label in the same line to the right
+    On/off switch: led with a label in the same line to the right. Looks like the <LedButton> (ring that is highlighted
+    when the mouse is over the led or the label, pointing hand cursor); a click on the led or the label toggles the
+    state and emits <clicked>.
 
     :param label: label for the indicator
     :param initial_state: initial state (default: False)
@@ -1865,16 +1911,53 @@ class IndicatorLedButton(QWidget):
         self.hbox_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
         self.setLayout(self.hbox_layout)
 
-        self.indicator_led = IndicatorLed(**kwargs, clickable=True, state=initial_state)
-        self.indicator_led.clicked.connect(lambda: self.clicked.emit())
+        # the clicks are handled here (the led ignores them), so the label is clickable too
+        self.indicator_led = LedButton(**kwargs, state=initial_state)
         self.hbox_layout.addWidget(self.indicator_led)
 
         self.label = QLabel(label)
         self.hbox_layout.addWidget(self.label)
 
+        self.pressed = False
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+
     def value(self) -> bool:
         """Returns its state"""
         return self.indicator_led.value()
+
+    def enterEvent(self, event):
+        """Mouse over the widget: ring highlighted"""
+
+        self.indicator_led.setHighlighted(True)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        """Mouse left the widget: ring normal"""
+
+        self.indicator_led.setHighlighted(False)
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event):
+        """Press with the left button on the led or the label"""
+
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.pressed = True
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        """A click with the left button that ends on the widget toggles the state"""
+
+        if event.button() == Qt.MouseButton.LeftButton and self.pressed:
+            self.pressed = False
+            if self.rect().contains(event.position().toPoint()):
+                self.indicator_led.toggleValue()
+                self.clicked.emit()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
 
 class PressureWidget(QWidget):
@@ -4115,8 +4198,91 @@ class TimeCanvas(Canvas):
     ):
         self.time_fmt = time_fmt
         self.time_axis = TimeAxisItem(fmt=self.time_fmt, orientation='bottom')
+        self.value_axis = ValueAxisItem(orientation='left')
 
-        super().__init__(data=data, *args, axisItems={'bottom': self.time_axis}, **kwargs)
+        super().__init__(data=data, *args, axisItems={'bottom': self.time_axis, 'left': self.value_axis}, **kwargs)
+
+
+def niceTicks(low: float, high: float, minimum: int = 2) -> tuple[float, list[float]]:
+    """
+    Returns ticks at round values (1, 2, 5 x 10^n apart) with at least <minimum> ticks between low and high
+
+    :param low: lower end
+    :param high: upper end
+    :param minimum: minimal number of ticks
+    :returns: (spacing, values)
+    """
+
+    span = high - low
+    if not (isfinite(low) and isfinite(high)) or span <= 0:
+        return 0., []
+    maximum_step = span / minimum
+    exponent = np.floor(np.log10(maximum_step))
+    step = 10. ** exponent
+    for factor in (5, 2, 1):
+        if factor * 10. ** exponent <= maximum_step:
+            step = factor * 10. ** exponent
+            break
+    first = np.ceil(low / step) * step
+    values = [value for value in np.arange(first, high + step * 1e-9, step) if low <= value <= high]
+    return step, values
+
+
+class ValueAxisItem(pg.AxisItem):
+    """
+    Value axis that always shows at least <minimum_ticks> labeled ticks: pyqtgraph shows only decades and 2..9 x decade on a
+    logarithmic axis, so if the visible range is less than such a step, there is no label at all. Then (and in the rare
+    linear case) round values in between are added and labeled with as many digits as needed.
+    """
+
+    minimum_ticks = 2
+
+    def tickValues(self, minVal: float, maxVal: float, size: float):
+        """Ticks of pyqtgraph, plus round values in between if fewer than <minimum_ticks> are visible"""
+
+        ticks = super().tickValues(minVal, maxVal, size)
+        low, high = sorted((minVal, maxVal))
+        if not (isfinite(low) and isfinite(high)) or high <= low:
+            return ticks
+        existing = [value for _, values in ticks for value in values if low <= value <= high]
+        if len(existing) >= self.minimum_ticks:
+            return ticks
+
+        if self.logMode:
+            if high > 300 or low < -300:
+                return ticks
+            _, real_values = niceTicks(10. ** low, 10. ** high, self.minimum_ticks)
+            values = [float(np.log10(value)) for value in real_values if value > 0]
+            spacing = None
+        else:
+            spacing, values = niceTicks(low, high, self.minimum_ticks)
+        tolerance = (high - low) * 1e-6
+        values = [value for value in values if not any(abs(value - other) <= tolerance for other in existing)]
+        if values:
+            ticks = list(ticks) + [(spacing, values)]
+        return ticks
+
+    def logTickStrings(self, values: list[float], scale: float, spacing: float):
+        """Like pyqtgraph (e.g. 2·10⁻⁸), but with as many digits as needed for the added ticks (e.g. 2.35·10⁻⁸)"""
+
+        real_values = 10 ** np.array(values).astype(float) * np.array(scale)
+        digits = 1
+        for digits in range(1, 8):
+            strings = [f'{value:.{digits}g}' for value in real_values]
+            if all(abs(float(text) - value) <= abs(value) * 1e-6 for text, value in zip(strings, real_values)):
+                break
+
+        superscripts = str.maketrans('0123456789-', '⁰¹²³⁴⁵⁶⁷⁸⁹⁻')
+        labels = []
+        for value in real_values:
+            # same notation as pyqtgraph (%g), only with more digits
+            text = f'{value:.{digits}g}'
+            if 'e' in text:
+                mantissa, exponent = text.split('e')
+                exponent = str(int(exponent)).translate(superscripts)
+                text = f'10{exponent}' if mantissa == '1' else f'{mantissa}·10{exponent}'
+            labels.append(text)
+        return labels
 
 
 class TimeAxisItem(pg.AxisItem):
