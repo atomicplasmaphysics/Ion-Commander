@@ -2,9 +2,42 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.131 (2026-11-06)
+
+**Script editor: Tab/Shift+Tab for selected lines, Ctrl+/ comments, find/replace; file changed outside is noticed**
+
+Utility/ScriptEditor.py (ScriptEditor):
+- Tab with a selection over several lines indents all of them by one tab, Shift+Tab removes one level (a tab or up
+  to two spaces) of the selected lines or of the current line; empty lines stay empty, one undo step, the lines stay
+  selected; a selection that ends at the start of a line does not include that line; Tab inside one line still
+  inserts a tab
+- Ctrl+/ (also Ctrl+Shift+7 and Ctrl+# for keyboard layouts where "/" is Shift+7) comments the selected lines out
+  ("#" after the indentation, like the commented scans of the example) or removes the "#" if all non-empty selected
+  lines are comments
+- Ctrl+F / Ctrl+H emit find_requested(selected text, replace)
+- new FindReplaceBar: find field (Enter next, Shift+Enter previous, the first match is selected while typing), match
+  case, replace field, Replace (current match, then the next), All (one undo step, number replaced), number of
+  matches (field red without match), wraps around, Escape/x closes it and gives the focus back to the editor
+
+Windows/Scripts.py:
+- the find bar below the editor
+- the open script file is checked every second (modification time, then content): changed outside of the program
+  and the editor has no unsaved changes -> reloaded (cursor line and scroll position kept, status bar, log); with
+  unsaved changes a dialog asks: Reload (changes in the editor are lost) or Keep (default; the next save, e.g. Run,
+  overwrites the file; not asked again for this change); a file that was only touched (same content) or deleted is
+  ignored; the program's own saves are not changes outside
+
+README: editor paragraph in the Scripts section, TODOs.
+
+Tested: indent/unindent with tabs and spaces, selection ending at a line start, undo, Tab without selection, comment
+in/out/mixed, Ctrl+Shift+7; find from the selection, match counts with/without case, replace all + undo, replace,
+no match; file changed outside with unchanged editor (reloaded), touched only, Keep (kept, not asked again, save
+overwrites), Reload, own save, deleted file; screenshot; script tests of v0.1.106/116 (step count of the example 72),
+example script: ALL OK.
+
 ## v0.1.130 (2026-11-06)
 
-**ISEG: MICC user calibration commands (connection only, no GUI)**
+**ISEG: MICC user calibration commands (connection only, no GUI)** (b64552e)
 
 Connection/ISEG.py, the "# TODO: implement MICC user calibration commands" is done after the iseg SCPI Programmers
 Guide (2023-10-12, table 20 "SCPI commands for MICC user calibration", MICC firmware 4.xx):

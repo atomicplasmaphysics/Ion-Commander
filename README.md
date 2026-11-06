@@ -118,6 +118,10 @@ While typing, statements and devices are completed at the beginning of a line, a
 function is shown next to the list, its signature while typing the arguments, and when hovering over a function. Unknown devices or
 functions (typos), calls whose arguments do not fit the function (e.g. `PSU:voltageSet(5)` misses the voltage, `PSU:measureVoltage`
 misses the brackets) and the faulty line of the syntax check are underlined in red; hovering shows the reason.
+`Tab`/`Shift+Tab` indent/unindent all selected lines, `Ctrl+/` (also `Ctrl+Shift+7`) comments them out or in, `Ctrl+F`
+opens the find bar below the editor (`Ctrl+H`: replace; Enter = next, Shift+Enter = previous, "All" replaces all, Escape closes it).
+If the open script file is changed outside of the program (other editor, git), an unchanged editor reloads it; with unsaved
+changes in the editor you choose "Reload" or "Keep" (the next save overwrites the file).
 
 **Dry run** (button next to Run): lists every step with its number, planned start time and the commands exactly as they would be
 sent, without sending anything. Commands with an unknown function or wrong arguments are marked with `^` (the first 10000 steps).
@@ -330,9 +334,9 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Pressure: move up/down buttons in the line of the pressure (the graph below gets the free width; minimum box width +21 px, height unchanged)
 - [x] Scripts: the Scripts tab overwrote `Scripts/example.lsd` with its old copy when the GUI was closed (saved also unchanged scripts): only edited scripts are saved now
 - [x] Preferences: IP addresses (laser) with 4 fields like the IP dialog of the laser instead of a text field
-- [ ] Scripts: warn if a script file was changed outside of the GUI while it is open in the editor (reload/keep)
+- [x] Scripts: a script file changed outside of the GUI while it is open (checked every second): an unchanged editor reloads it (status bar), with unsaved changes the user chooses Reload/Keep (asked once per change, only touched files are ignored)
 - [x] Script editor: a tab (indentation) is as wide as two spaces (was the Qt default of 80 px)
-- [ ] Script editor: Tab/Shift+Tab indent/unindent all selected lines
+- [x] Script editor: Tab/Shift+Tab indent/unindent all selected lines (one undo step, empty lines stay empty), Ctrl+/ comments/uncomments them, find/replace bar (Ctrl+F/Ctrl+H, wraps around, number of matches, match case, replace all)
 - [x] Pressure: click on the small graph opens the History tab with only this gauge, the last hour and log-y; line orange while the pressure rises (trend of the shown minute > 10 %/min, both in the preferences, group "Pressure"), trend in the tooltip
 
 ### Scripts / CommandServer
@@ -364,7 +368,7 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Script check: unknown devices/functions are underlined and listed in the info label (found `LASER:rfSet` in `example.lsd`/README, correct is `LASER:rlSet`)
 - [x] Script check: compare the number of arguments with the signature of the function (e.g. `PSU:voltageSet(5)` misses the voltage, also unknown keywords and missing brackets)
 - [ ] Script check: also check the types/ranges of constant arguments (e.g. channel numbers of the PSU, voltage limits of the panels)
-- [ ] Script editor: show the channel names of PSU/EBIS while typing the channel argument, search/replace (Ctrl+F) and comment/uncomment lines (Ctrl+/)
+- [ ] Script editor: show the channel names of PSU/EBIS while typing the channel argument (search/replace and comment are done) -> channels of PSU/EBIS renameable in the GUI
 - [x] Dry-run of a script that lists all steps without sending them (button "Dry run", with planned start times and the check of every command)
 - [x] Progress bar with the time until the next step and the remaining time
 - [ ] Script steps that take longer than the interval: warn and show the real remaining time (the plan assumes commands take no time)

@@ -6,9 +6,12 @@ from html import escape
 from typing import NamedTuple
 
 
-from PyQt6.QtCore import Qt, QEvent, QModelIndex, QPoint, QTimer
-from PyQt6.QtGui import QSyntaxHighlighter, QTextCharFormat, QColor, QFont, QPalette, QStandardItemModel, QStandardItem, QTextCursor, QKeySequence
-from PyQt6.QtWidgets import QCompleter, QToolTip
+from PyQt6.QtCore import Qt, QEvent, QModelIndex, QPoint, QTimer, pyqtSignal
+from PyQt6.QtGui import (
+    QSyntaxHighlighter, QTextCharFormat, QColor, QFont, QPalette, QStandardItemModel, QStandardItem, QTextCursor, QKeySequence,
+    QTextDocument
+)
+from PyQt6.QtWidgets import QCompleter, QToolTip, QWidget, QHBoxLayout, QLineEdit, QPushButton, QCheckBox, QLabel, QToolButton
 
 
 from Utility.Layouts import FileEditor
@@ -400,11 +403,16 @@ class ScriptHighlighter(QSyntaxHighlighter):
 class ScriptEditor(FileEditor):
     """
     Editor for scripts: syntax highlighting, autocomplete of statements, devices and their functions (Ctrl+Space,
-    automatically while typing), the documentation of a function as tooltip and the faulty line underlined
+    automatically while typing), the documentation of a function as tooltip and the faulty line underlined.
+    Tab/Shift+Tab indent/unindent all selected lines, Ctrl+/ comments/uncomments them, Ctrl+F (Ctrl+H) asks for the
+    find/replace bar (<find_requested>, see <FindReplaceBar>).
 
     :param parent: parent widget
     :param catalog: known devices and functions (see <setCatalog>)
     """
+
+    # Ctrl+F/Ctrl+H: the find/replace bar should be shown (argument: selected text, True for replace)
+    find_requested = pyqtSignal(str, bool)
 
     completion_role = Qt.ItemDataRole.UserRole + 1
     insert_role = Qt.ItemDataRole.UserRole + 2
@@ -625,8 +633,96 @@ class ScriptEditor(FileEditor):
         position = self.viewport().mapToGlobal(self.cursorRect().bottomLeft())
         QToolTip.showText(position, self.documentation(f'{context[0]}:{context[1]}'), self)
 
+    # editing of whole lines
+
+    def selectedBlocks(self) -> tuple[int, int]:
+        """First and last block number of the selection (a selection that ends at the start of a line excludes it)"""
+
+        cursor = self.textCursor()
+        document = self.document()
+        first = document.findBlock(cursor.selectionStart()).blockNumber()
+        end_block = document.findBlock(cursor.selectionEnd())
+        last = end_block.blockNumber()
+        if cursor.hasSelection() and last > first and cursor.selectionEnd() == end_block.position():
+            last -= 1
+        return first, last
+
+    def editLines(self, change) -> bool:
+        """
+        Changes every selected line with change(text) -> new text (one undo step), the changed lines stay selected
+
+        :returns: True if a line was changed
+        """
+
+        first, last = self.selectedBlocks()
+        document = self.document()
+        changed = False
+        cursor = QTextCursor(document)
+        cursor.beginEditBlock()
+        for number in range(first, last + 1):
+            block = document.findBlockByNumber(number)
+            text = block.text()
+            new = change(text)
+            if new == text:
+                continue
+            changed = True
+            line = QTextCursor(block)
+            line.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
+            line.insertText(new)
+        cursor.endEditBlock()
+        if changed:
+            start = document.findBlockByNumber(first)
+            end = document.findBlockByNumber(last)
+            selection = QTextCursor(document)
+            selection.setPosition(start.position())
+            selection.setPosition(end.position() + end.length() - 1, QTextCursor.MoveMode.KeepAnchor)
+            self.setTextCursor(selection)
+        return changed
+
+    def indentLines(self):
+        """Indents the selected lines by one tab"""
+        self.editLines(lambda text: '\t' + text if text.strip() else text)
+
+    def unindentLines(self):
+        """Removes one level of indentation (a tab or up to <tab_width> spaces) of the selected lines"""
+
+        def unindent(text: str) -> str:
+            if text.startswith('\t'):
+                return text[1:]
+            spaces = len(text) - len(text.lstrip(' '))
+            return text[min(spaces, self.tab_width):]
+
+        self.editLines(unindent)
+
+    def toggleComment(self):
+        """
+        Comments the selected lines out ("#" in front of the text, after the indentation) or, if all non-empty selected
+        lines are comments, removes the "#"
+        """
+
+        first, last = self.selectedBlocks()
+        texts = [self.document().findBlockByNumber(number).text() for number in range(first, last + 1)]
+        bodies = [text.lstrip(' \t') for text in texts if text.strip()]
+        if not bodies:
+            return
+        uncomment = all(body.startswith('#') for body in bodies)
+
+        def change(text: str) -> str:
+            body = text.lstrip(' \t')
+            indent = text[:len(text) - len(body)]
+            if not body:
+                return text
+            if uncomment:
+                return indent + body[1:]
+            return indent + '#' + body
+
+        self.editLines(change)
+
     def keyPressEvent(self, event):
-        """Keys of the completion popup, Ctrl+Space shows the completion"""
+        """
+        Keys of the completion popup, Ctrl+Space shows the completion, Tab/Shift+Tab (un)indent the selected lines,
+        Ctrl+/ comments them, Ctrl+F/Ctrl+H request the find/replace bar
+        """
 
         popup = self.completer.popup()
         if popup.isVisible() and event.key() in (Qt.Key.Key_Enter, Qt.Key.Key_Return, Qt.Key.Key_Escape, Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
@@ -637,6 +733,29 @@ class ScriptEditor(FileEditor):
         if event.key() == Qt.Key.Key_Space and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
             self.updateCompletion(force=True)
             return
+
+        control = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        if control and event.key() in (Qt.Key.Key_F, Qt.Key.Key_H):
+            cursor = self.textCursor()
+            selected = cursor.selectedText() if cursor.hasSelection() and '\u2029' not in cursor.selectedText() else ''
+            self.find_requested.emit(selected, event.key() == Qt.Key.Key_H)
+            return
+
+        if not self.isReadOnly():
+            # Ctrl+/ (on some keyboard layouts "/" is Shift+7: also Ctrl+Shift+7 and Ctrl+#)
+            if control and (event.key() in (Qt.Key.Key_Slash, Qt.Key.Key_NumberSign) or (event.key() == Qt.Key.Key_7 and event.modifiers() & Qt.KeyboardModifier.ShiftModifier)):
+                self.toggleComment()
+                return
+            if event.key() == Qt.Key.Key_Backtab:
+                self.unindentLines()
+                return
+            if event.key() == Qt.Key.Key_Tab and not control and self.textCursor().hasSelection():
+                first, last = self.selectedBlocks()
+                selected = self.textCursor().selectedText()
+                # a selection inside one line is replaced by a tab as usual, several lines are indented
+                if last > first or '\u2029' in selected:
+                    self.indentLines()
+                    return
 
         super().keyPressEvent(event)
 
@@ -701,3 +820,190 @@ class ScriptEditor(FileEditor):
                         if not message.startswith('unknown'):
                             parts.append(self.documentation(f'{part.device}:{part.function}' if part.function else part.device))
         return '<br>'.join(part for part in parts if part)
+
+
+class FindReplaceBar(QWidget):
+    """
+    Bar to find and replace text in an editor (Ctrl+F: find, Ctrl+H: replace, Enter: next, Shift+Enter: previous,
+    Escape: close). The search wraps around at the end of the text.
+
+    :param editor: editor to search in (QPlainTextEdit)
+    :param parent: parent widget
+    """
+
+    def __init__(self, editor, parent=None):
+        super().__init__(parent)
+        self.editor = editor
+
+        layout = QHBoxLayout()
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.setLayout(layout)
+
+        self.line_find = QLineEdit()
+        self.line_find.setPlaceholderText('Find')
+        self.line_find.setToolTip('Text to find (Enter: next, Shift+Enter: previous, Escape: close)')
+        self.line_find.returnPressed.connect(lambda: self.findNext(backward=bool(QApplicationKeyboardModifiers() & Qt.KeyboardModifier.ShiftModifier)))
+        self.line_find.textChanged.connect(self.searchFromStart)
+        layout.addWidget(self.line_find, 2)
+        self.button_previous = QPushButton('Previous')
+        self.button_previous.setToolTip('Previous match (Shift+Enter)')
+        self.button_previous.clicked.connect(lambda: self.findNext(backward=True))
+        layout.addWidget(self.button_previous)
+        self.button_next = QPushButton('Next')
+        self.button_next.setToolTip('Next match (Enter)')
+        self.button_next.clicked.connect(lambda: self.findNext())
+        layout.addWidget(self.button_next)
+        self.checkbox_case = QCheckBox('Aa')
+        self.checkbox_case.setToolTip('Match case')
+        layout.addWidget(self.checkbox_case)
+
+        self.line_replace = QLineEdit()
+        self.line_replace.setPlaceholderText('Replace with')
+        self.line_replace.setToolTip('Replacement (Enter: replace the current match and find the next one)')
+        self.line_replace.returnPressed.connect(self.replace)
+        layout.addWidget(self.line_replace, 2)
+        self.button_replace = QPushButton('Replace')
+        self.button_replace.setToolTip('Replace the selected match and find the next one')
+        self.button_replace.clicked.connect(self.replace)
+        layout.addWidget(self.button_replace)
+        self.button_replace_all = QPushButton('All')
+        self.button_replace_all.setToolTip('Replace all matches (one undo step)')
+        self.button_replace_all.clicked.connect(self.replaceAll)
+        layout.addWidget(self.button_replace_all)
+
+        self.status = QLabel('')
+        self.status.setToolTip('Number of matches')
+        layout.addWidget(self.status)
+        self.button_close = QToolButton()
+        self.button_close.setText('\u2715')
+        self.button_close.setToolTip('Close (Escape)')
+        self.button_close.clicked.connect(self.closeBar)
+        layout.addWidget(self.button_close)
+
+        self.hide()
+
+    def flags(self, backward: bool = False) -> QTextDocument.FindFlag:
+        """Find flags of the options"""
+
+        flags = QTextDocument.FindFlag(0)
+        if self.checkbox_case.isChecked():
+            flags |= QTextDocument.FindFlag.FindCaseSensitively
+        if backward:
+            flags |= QTextDocument.FindFlag.FindBackward
+        return flags
+
+    def showBar(self, text: str = '', replace: bool = False):
+        """Shows the bar with the text to find (e.g. the selection of the editor)"""
+
+        self.show()
+        if text:
+            self.line_find.blockSignals(True)
+            self.line_find.setText(text)
+            self.line_find.blockSignals(False)
+        self.updateCount()
+        target = self.line_replace if replace and self.line_find.text() else self.line_find
+        target.setFocus()
+        target.selectAll()
+
+    def closeBar(self):
+        """Hides the bar, the editor gets the focus"""
+        self.hide()
+        self.editor.setFocus()
+
+    def keyPressEvent(self, event):
+        """Escape closes the bar"""
+        if event.key() == Qt.Key.Key_Escape:
+            self.closeBar()
+            return
+        super().keyPressEvent(event)
+
+    def count(self) -> int:
+        """Number of matches in the text"""
+
+        text = self.line_find.text()
+        if not text:
+            return 0
+        content = self.editor.toPlainText()
+        if self.checkbox_case.isChecked():
+            return content.count(text)
+        return content.lower().count(text.lower())
+
+    def updateCount(self):
+        """Shows the number of matches"""
+
+        text = self.line_find.text()
+        number = self.count()
+        self.status.setText('' if not text else f'{number} match{"" if number == 1 else "es"}')
+        self.line_find.setStyleSheet('' if not text or number else 'background-color: rgba(255, 0, 0, 60);')
+
+    def searchFromStart(self):
+        """The text to find changed: first match from the start of the selection"""
+
+        self.updateCount()
+        if not self.line_find.text():
+            return
+        cursor = self.editor.textCursor()
+        cursor.setPosition(cursor.selectionStart())
+        self.editor.setTextCursor(cursor)
+        self.findNext()
+
+    def findNext(self, backward: bool = False) -> bool:
+        """Selects the next (previous) match, wraps around; False if there is none"""
+
+        text = self.line_find.text()
+        if not text:
+            return False
+        if self.editor.find(text, self.flags(backward)):
+            return True
+        # wrap around
+        cursor = self.editor.textCursor()
+        cursor.movePosition(QTextCursor.MoveOperation.End if backward else QTextCursor.MoveOperation.Start)
+        self.editor.setTextCursor(cursor)
+        found = self.editor.find(text, self.flags(backward))
+        self.updateCount()
+        return found
+
+    def selectionMatches(self) -> bool:
+        """The selection of the editor is a match"""
+
+        selected = self.editor.textCursor().selectedText()
+        text = self.line_find.text()
+        if not selected or not text:
+            return False
+        return selected == text if self.checkbox_case.isChecked() else selected.lower() == text.lower()
+
+    def replace(self):
+        """Replaces the selected match and selects the next one"""
+
+        if self.editor.isReadOnly() or not self.line_find.text():
+            return
+        if self.selectionMatches():
+            self.editor.textCursor().insertText(self.line_replace.text())
+        self.findNext()
+        self.updateCount()
+
+    def replaceAll(self) -> int:
+        """Replaces all matches (one undo step), returns their number"""
+
+        text = self.line_find.text()
+        if self.editor.isReadOnly() or not text:
+            return 0
+        document = self.editor.document()
+        edit = QTextCursor(document)
+        edit.beginEditBlock()
+        number = 0
+        cursor = document.find(text, 0, self.flags())
+        while not cursor.isNull():
+            cursor.insertText(self.line_replace.text())
+            number += 1
+            cursor = document.find(text, cursor.position(), self.flags())
+        edit.endEditBlock()
+        self.updateCount()
+        self.status.setText(f'{number} replaced')
+        return number
+
+
+def QApplicationKeyboardModifiers():
+    """Keyboard modifiers at the moment (Shift+Enter in the find field searches backwards)"""
+    from PyQt6.QtWidgets import QApplication
+    return QApplication.keyboardModifiers()

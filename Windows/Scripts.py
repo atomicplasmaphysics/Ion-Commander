@@ -22,7 +22,7 @@ from Utility.AutoReconnect import EventLog
 from Utility.Layouts import IconButton, TabWidget, VBoxTitleLayout, FilesList, FileEditor, FilePath
 from Utility.FileDialogs import selectFolderDialog
 from Utility.Icons import getIcon
-from Utility.ScriptEditor import ScriptEditor, ScriptCatalog
+from Utility.ScriptEditor import ScriptEditor, ScriptCatalog, FindReplaceBar
 
 from Socket.ScriptServer import ScriptServer, CommandQueue, formatDuration, dryRun, stepCommands, isWaitUntil
 
@@ -114,6 +114,21 @@ class ScriptsWindow(TabWidget):
         self.script_editor.setDisabled(True)
         self.script_editor.setToolTip('Select script first to edit')
         self.script_editor_top_vbox.addWidget(self.script_editor)
+
+        # find/replace below the editor (Ctrl+F / Ctrl+H in the editor)
+        self.find_bar = FindReplaceBar(self.script_editor)
+        self.script_editor.find_requested.connect(self.find_bar.showBar)
+        self.script_editor_top_vbox.addWidget(self.find_bar)
+
+        # changes of the open file outside of the GUI (other editor, git): text and modification time of the file as
+        # loaded/saved, checked every second
+        self.script_file_text: str | None = None
+        self.script_file_mtime: float | None = None
+        self.script_file_asking = False
+        self.script_file_timer = QTimer(self)
+        self.script_file_timer.setInterval(1000)
+        self.script_file_timer.timeout.connect(self.checkScriptFile)
+        self.script_file_timer.start()
 
         # syntax check and duration estimate while editing (debounced)
         self.script_check_timer = QTimer(self)
@@ -285,9 +300,11 @@ class ScriptsWindow(TabWidget):
             return
 
         try:
+            text = self.script_editor.toPlainText()
             with open(self.script_editor_path, 'w', encoding='utf-8') as file:
-                file.write(self.script_editor.toPlainText())
+                file.write(text)
             self.script_editor.document().setModified(False)
+            self.rememberScriptFile(self.script_editor_path, text)
         except (FileNotFoundError, FileExistsError, OSError) as error:
             GlobalConf.logger.warning(f'Script "{self.script_editor_path}" could not be saved because of: {error}')
             self.writeStatusBar(f'File "{self.script_editor_path}" could not be saved')
@@ -297,13 +314,103 @@ class ScriptsWindow(TabWidget):
 
         try:
             with open(script_path, 'r', encoding='utf-8') as file:
-                self.script_editor.setPlainText(file.read())
+                text = file.read()
+            self.script_editor.setPlainText(text)
             self.script_editor.document().setModified(False)
+            self.rememberScriptFile(script_path, text)
             return True
         except (FileNotFoundError, FileExistsError, OSError) as error:
             GlobalConf.logger.warning(f'Script "{script_path}" could not be loaded because of: {error}')
             self.writeStatusBar(f'Error while loading script "{script_path}"')
             return False
+
+    @staticmethod
+    def fileTime(path: str) -> float | None:
+        """Modification time of a file (None if it does not exist)"""
+        try:
+            return Path(path).stat().st_mtime
+        except OSError:
+            return None
+
+    def rememberScriptFile(self, path: str, text: str):
+        """Text and modification time of the open file after loading/saving (changes outside are compared with them)"""
+
+        self.script_file_text = text
+        self.script_file_mtime = self.fileTime(path)
+
+    def checkScriptFile(self):
+        """
+        Called every second: if the open file was changed outside of the GUI, an unchanged editor reloads it; if the
+        editor has unsaved changes, the user decides: reload (the changes in the editor are lost) or keep (the next
+        save overwrites the file)
+        """
+
+        if not self.script_editor_path or self.script_file_asking or self.script_file_text is None:
+            return
+        mtime = self.fileTime(self.script_editor_path)
+        if mtime is None or mtime == self.script_file_mtime:
+            return
+        path = self.script_editor_path
+        try:
+            with open(path, 'r', encoding='utf-8') as file:
+                text = file.read()
+        except (OSError, UnicodeDecodeError) as error:
+            GlobalConf.logger.debug(f'Script "{path}" could not be read for the change check: {error}')
+            return
+        if text == self.script_file_text:
+            # only touched (same content)
+            self.script_file_mtime = mtime
+            return
+
+        name = Path(path).name
+        if not self.script_editor.document().isModified():
+            self.reloadScriptFile(text)
+            self.writeStatusBar(f'Script "{name}" was changed outside of the program and reloaded')
+            GlobalConf.logger.info(f'Script "{path}" was changed outside of the program and reloaded')
+            return
+
+        self.script_file_asking = True
+        try:
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Warning)
+            box.setWindowTitle('Script changed outside')
+            box.setText(f'The script <b>{name}</b> was changed outside of the program, but the editor has unsaved changes.')
+            box.setInformativeText(
+                'Reload: show the file, the changes in the editor are lost.<br>'
+                'Keep: keep the text of the editor, the next save (e.g. Run) overwrites the file.'
+            )
+            button_reload = box.addButton('Reload', QMessageBox.ButtonRole.DestructiveRole)
+            button_keep = box.addButton('Keep', QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(button_keep)
+            box.setEscapeButton(button_keep)
+            box.exec()
+            # another script may have been selected meanwhile
+            if path != self.script_editor_path:
+                return
+            if box.clickedButton() is button_reload:
+                self.reloadScriptFile(text)
+                GlobalConf.logger.info(f'Script "{path}" was changed outside of the program and reloaded, the changes in the editor were discarded')
+            else:
+                # the file stays as it is until the editor is saved, not asked again for this change
+                self.script_file_text = text
+                self.script_file_mtime = mtime
+                GlobalConf.logger.info(f'Script "{path}" was changed outside of the program, the text of the editor was kept')
+        finally:
+            self.script_file_asking = False
+
+    def reloadScriptFile(self, text: str):
+        """Shows the new text of the open file (the cursor stays in its line if possible)"""
+
+        line = self.script_editor.textCursor().blockNumber()
+        scroll = self.script_editor.verticalScrollBar().value()
+        self.script_editor.setPlainText(text)
+        self.script_editor.document().setModified(False)
+        self.rememberScriptFile(self.script_editor_path, text)
+        block = self.script_editor.document().findBlockByNumber(min(line, self.script_editor.document().blockCount() - 1))
+        cursor = self.script_editor.textCursor()
+        cursor.setPosition(block.position())
+        self.script_editor.setTextCursor(cursor)
+        self.script_editor.verticalScrollBar().setValue(scroll)
 
     def editScript(self, list_idx: int):
         """
