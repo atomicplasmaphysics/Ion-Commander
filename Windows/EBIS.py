@@ -22,14 +22,13 @@ from Utility.Dialogs import showMessageBox
 from Utility.ChannelRows import nominalMaxima, VoltageChannelRow, CurrentLimitRow
 from Utility.Interlock import PressureInterlock, InterlockLimits, InterlockResult
 from Utility.Icons import getIcon
-from Utility.PotentialDifferences import checkDifferences, askDifferenceViolation, DifferenceAnswer
+from Utility.PotentialDifferences import checkDifferences, askDifferenceViolation, DifferenceAnswer, PotentialDifferenceTable, PotentialDifferenceDialog
 
 from Connection.USBPorts import getComports
 from Connection.ISEG import ISEGConnection
 from Connection.Threaded import ThreadedISEGConnection, ThreadedDummyConnection
 
 from Windows.Pressure import PressureVBoxLayout
-from Windows.Settings import SettingsDialog
 
 
 class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
@@ -343,7 +342,11 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.label_hard_pmax = QLabel('Hard limit [mbar]')
         self.spinbox_hard_pmax = ScientificDoubleSpinBox(default=limits.hard_pressure, input_range=(1E-11, 1E3))
         self.spinbox_hard_pmax.setMaximumWidth(85)
-        self.spinbox_hard_pmax.setToolTip('If the pressure is above this value, the heating current is lowered immediately (e.g. 1E-7)')
+        self.spinbox_hard_pmax.setToolTip(
+            'Hard limit: the first single pressure reading above this value lowers the heating current immediately\n'
+            'to the hard current on the right (e.g. 1E-7 mbar). Use the soft limit below for a lower pressure that may be\n'
+            'exceeded for a short time.'
+        )
         self.spinbox_hard_pmax.editingFinished.connect(self.saveInterlockSettings)
         self.label_hard_current = QLabel('Current [A]')
         self.spinbox_hard_current = DoubleSpinBox(default=limits.hard_current, step_size=0.1, input_range=(0, DefaultParams.ebis_interlock_current_maximum), decimals=2, buttons=False)
@@ -361,11 +364,23 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.label_soft_pmax = QLabel('Soft limit [mbar]')
         self.spinbox_soft_pmax = ScientificDoubleSpinBox(default=limits.soft_pressure, input_range=(1E-11, 1E3))
         self.spinbox_soft_pmax.setMaximumWidth(85)
-        self.spinbox_soft_pmax.setToolTip('If the median pressure over the soft limit duration is above this value, the heating current is lowered')
+        interval = DefaultParams.update_timer_time / 1000
+        self.spinbox_soft_pmax.setToolTip(
+            'Soft limit: lowers the heating current only if the pressure stays above this value for a while,\n'
+            'short pressure spikes (a valve, a short outgassing burst) are ignored.\n'
+            '\n'
+            f'At every check (every {interval:g} s) the median of the readings of the last "Soft duration" seconds is\n'
+            'compared with this value: it trips if more than half of these readings are above it.\n'
+            'Then the heating current is lowered to the soft current on the right and stays there until "Re-arm".\n'
+            '\n'
+            'Example: soft limit 5E-8 mbar, duration 10 s: a spike to 1E-7 mbar for 3 s does not trip,\n'
+            'a pressure above 5E-8 mbar for more than 5 of the last 10 s does.\n'
+            'Usually lower than the hard limit (which trips at the first reading above it) and with a higher current.'
+        )
         self.spinbox_soft_pmax.editingFinished.connect(self.saveInterlockSettings)
         self.label_soft_current = QLabel('Current [A]')
         self.spinbox_soft_current = DoubleSpinBox(default=limits.soft_current, step_size=0.1, input_range=(0, DefaultParams.ebis_interlock_current_maximum), decimals=2, buttons=False)
-        self.spinbox_soft_current.setToolTip('Heating current after a soft trip')
+        self.spinbox_soft_current.setToolTip('Heating current after a soft trip (usually higher than the hard current: the cathode stays warm)')
         self.spinbox_soft_current.editingFinished.connect(self.saveInterlockSettings)
         self.pressure_grid.addWidgets(
             self.label_soft_pmax,
@@ -378,7 +393,11 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         # Soft pressure limit time
         self.label_soft_pmax_time = QLabel('Soft duration [s]')
         self.spinbox_soft_time = DoubleSpinBox(default=limits.soft_time, step_size=1, input_range=(0, 1000), decimals=1, buttons=False)
-        self.spinbox_soft_time.setToolTip('Duration over which the median pressure is compared with the soft limit')
+        self.spinbox_soft_time.setToolTip(
+            'Window of the soft limit in s: the median of the pressure readings of this duration is compared with the soft limit,\n'
+            'i.e. the pressure must be above the soft limit for more than half of this time to trip.\n'
+            'The check starts after a full window of readings (also after a reconnect or "Re-arm").'
+        )
         self.spinbox_soft_time.editingFinished.connect(self.saveInterlockSettings)
         self.pressure_grid.addWidgets(
             self.label_soft_pmax_time,
@@ -399,6 +418,24 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
             None,
             self.spinbox_watchdog_time
         )
+
+        # Allowed potential differences between the channels (was in the preferences, applied immediately)
+        self.differences_group_box = QGroupBox('Potential Differences')
+        self.differences_group_box.setToolTip(
+            'A voltage set in this panel that would exceed an allowed difference to another channel asks first\n'
+            '(set anyway, abort or edit the limits). Changes are stored and used immediately.'
+        )
+        self.addWidget(self.differences_group_box)
+        self.differences_vbox = QVBoxLayout()
+        self.differences_group_box.setLayout(self.differences_vbox)
+        differences_enabled, difference_limits = GlobalConf.getEBISDifferences()
+        self.table_differences = PotentialDifferenceTable(self.channel_names, differences_enabled, difference_limits, applied='Stored and used immediately.')
+        self.table_differences.edited.connect(self.saveDifferences)
+        self.differences_vbox.addWidget(self.table_differences)
+        self.status_differences = QLabel('')
+        self.status_differences.setWordWrap(True)
+        self.status_differences.setToolTip('Result of the last change of the table')
+        self.differences_vbox.addWidget(self.status_differences)
 
         self.all_channels_selector = [channel for _, channel in self.channel_dict.items()]
 
@@ -616,7 +653,10 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
             try:
                 answer = askDifferenceViolation(self.parentWidget(), self.channel_names, violations)
                 if answer == DifferenceAnswer.edit_limits:
-                    SettingsDialog(self.parentWidget(), section=SettingsDialog.section_ebis_differences).exec()
+                    dialog = PotentialDifferenceDialog(self.parentWidget(), self.channel_names, enabled, limits)
+                    if dialog.exec() and dialog.result_values is not None:
+                        self.storeDifferences(*dialog.result_values)
+                        self.table_differences.setValues(*dialog.result_values)
             finally:
                 self.difference_warning_active = False
 
@@ -628,6 +668,24 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
                 return True
             if answer == DifferenceAnswer.abort:
                 return False
+
+    def saveDifferences(self):
+        """The table of the allowed potential differences was edited: valid values are stored immediately"""
+
+        limits, errors = self.table_differences.limits()
+        if errors:
+            # nothing is stored, otherwise the pair of an invalid cell would have no limit at all
+            self.status_differences.setText('<span style="color: red;">Not saved (the stored limits stay in use): ' + '; '.join(errors) + '</span>')
+            return
+        self.storeDifferences(self.table_differences.enabled(), limits)
+        self.status_differences.setText('')
+
+    @staticmethod
+    def storeDifferences(enabled: bool, limits: dict[tuple[int, int], float]):
+        """Stores the allowed potential differences (used immediately) and logs them"""
+
+        GlobalConf.updateEBISDifferences(enabled, limits)
+        GlobalConf.logger.info(f'EBIS potential differences saved: check {"on" if enabled else "off"}, limits {limits}')
 
     def setCurrent(self, channel: int, current: float):
         """

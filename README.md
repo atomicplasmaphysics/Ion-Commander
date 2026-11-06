@@ -242,11 +242,8 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Persist interlock limits in `QSettings` and keep them in one unit (mbar, `ScientificDoubleSpinBox`)
 - [x] Latch trips until "Re-arm" is pressed, refuse higher heating currents while tripped and also catch current changes from scripts (measured current is checked)
 - [x] Show the age of the last reading for Laser and Power Meter as well (PSU, EBIS, Pressure, Electrometer and Camera done)
-- [ ] Optionally also check the other gauges (not only the selected one)
-- [x] EBIS: allowed potential differences between Cathode, DT1-3 and Repeller (table in the preferences, can be switched off); a voltage that exceeds a difference asks to set anyway, abort or edit the limits
-- [ ] EBIS potential differences: also check voltages set by scripts/CommandServer (currently only the GUI fields are checked; a script cannot answer a dialog, so it should refuse the command and report an error)
-- [ ] EBIS potential differences: optionally compare the measured voltages (ramping channels) and check when an output is switched on
-- [ ] Interlock self-test button (simulate a trip without hardware) and a "reset/re-arm" confirmation
+- [x] EBIS: allowed potential differences between Cathode, DT1-3 and Repeller (table at the bottom of the EBIS panel, was in the preferences; stored immediately, invalid cells are not stored; can be switched off); a voltage that exceeds a difference asks to set anyway, abort or edit the limits (small dialog with the same table)
+- [x] EBIS: tooltips of the interlock limits explain the soft limit (median over the soft duration = above the limit for more than half of the time, spikes are ignored, example) and the difference to the hard limit
 - [x] Ramp the heating current up slowly instead of jumping (cathode lifetime) - "Ramp [A/min]"; lowering/switching off and the interlock are immediate
 
 ### Hardware / Devices
@@ -280,8 +277,6 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [ ] Camera: show the producer version in the tooltip of the connection row (the backend is there since v0.1.114)
 - [x] Camera: GUI lagged for hours when the camera stopped sending images (genicam keeps the GIL while it waits for an image, 2 s timeouts in a row): waiting in 1 ms steps with sleeps, timeout scales with the exposure, automatic restart/reconnect
 - [x] Camera: live state visible at a glance: live button with green play / red stop icon (badge on the image and red frame removed again: too much), single image button disabled while live, icons for single image and save
-- [ ] Scripts: keep `Scripts/example.lsd` up to date with every new device/function (safe test calls), checked by a test that runs it against fake devices
-- [ ] Camera: keyboard shortcut (e.g. space) for start/stop live and a frame counter/timestamp of the shown image
 - [ ] Camera: find the cause of the stalls (seen 2026-10-28 12:00, 10-29 19:49 for 13 h, 11-05 07:51): check USB selective suspend / power saving of the USB controller and the Windows power plan, the camera temperature and the Spinnaker driver version
 - [ ] Threaded connections: other libraries that keep the GIL in blocking calls (check TLPMx, LucidControl) and a watchdog that logs if the GUI thread was blocked for more than 0.5 s
 - [x] EBIS: use a `DeviceWrapper` like the PSU so it can be controlled via CommandServer/Scripts
@@ -308,11 +303,8 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Monitor tab: connection rows like the Control tab (one line: Connection, LED, device, connect, refresh, reading age; status text only for "Connecting..."/"No driver", camera backend as tooltip unless none is installed)
 - [ ] Laser and Oscilloscope rows: same `ConnectionStatusLabel` (show the IDN as tooltip instead of text) if a uniform look is wanted there as well
 - [x] Power Meter: missing Thorlabs driver (`TLPMX_64.dll`) explained once in the log (what it means: no search/connect in this panel, all other devices work, how to install), panel shows "No driver" with the explanation as tooltip, no error per search/connect attempt, refresh tries again
-- [ ] Power Meter: show the driver/firmware version of the connected power meter in the panel tooltip
 - [x] Connect PSU, EBIS and Electrometer in the background (was only done for the power meter): `Utility/BackgroundConnect.py` (mixin), button disabled while connecting, results/events/reconnects like the power meter, closing the program waits for a connection that is being opened and closes it
 - [ ] Connect the pressure gauges (LucidControl, RS485), the delay stage, the camera and the laser in the background as well (same mixin)
-- [ ] EBIS heating current: enable button directly at the current row (currently blocked by the warning message box on `editingFinished`, `# TODO` in `Windows/EBIS.py`)
-- [ ] PSU: decide if all other channels must be switched on again after a polarity switch (`# TODO` in `PSU.py`)
 - [x] Laser: unit of the chiller pressure: the Monaco operator's manual (1297688) gives no unit for `?CHP`; 20 with limits 3/35 rules out bar (Termotek/SMC coolant pumps give a few bar), psi fits (1.4 bar) -> shown in psi with bar in the tooltip; no set point exists: green in the middle, red at the limits of the laser (`?CHPL`/`?CHPH`)
 - [ ] Laser: confirm the chiller pressure unit with Coherent support or the display of the chiller (psi assumed)
 - [ ] Laser: verify the RF level / output frequency calculation
@@ -320,7 +312,6 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Laser: catch more socket errors on connect (`TELNET_ERRORS`)
 - [x] Laser: log faults and warnings as events (`fault`/`warning` with code and description, `fault_cleared`/`warning_cleared`, `faults_acknowledged`; faults present at connect are logged before the automatic FACK), faults are red lines in the History
 - [x] Monaco: `rrSet` docstring says Hz (the divisor is MRR [kHz] * 1000 / rate, `?RR` is in Hz as well)
-- [ ] Laser: faults/warnings that come and go between two readings (1 s) are missed: compare with the fault/warning history (`?FH`, `?WH`) after a reconnect and log missing entries with their own time
 - [ ] Laser: log changes of the system state (Standby/Starting/On/Error), shutter and pulsing as events
 - [x] Power meter: handle values outside of the valid range (shown as "Out of range", logged as NULL)
 - [x] Pressure: show 5 significant digits
@@ -334,8 +325,6 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Script editor: a tab (indentation) is as wide as two spaces (was the Qt default of 80 px)
 - [ ] Script editor: Tab/Shift+Tab indent/unindent all selected lines
 - [x] Pressure: click on the small graph opens the History tab with only this gauge, the last hour and log-y; line orange while the pressure rises (trend of the shown minute > 10 %/min, both in the preferences, group "Pressure"), trend in the tooltip
-- [ ] Pressure: right click on the small graph with "last 10 min / day / week" in the History tab
-- [ ] History: a back button that restores the selection and time range from before a jump (e.g. from a pressure graph)
 
 ### Scripts / CommandServer
 - [x] Documentation of the CommandServer for other programs (`COMMANDSERVER.md`: protocol, states, examples, generated reference of all functions) and a client `Socket/CommandClient.py`
@@ -348,8 +337,6 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [ ] CommandServer: a `list` command that returns the devices and their functions (so clients can discover them without the documentation)
 - [x] Example script with all features (`Scripts/example.lsd`), only reads values
 - [x] Scripts tab: button to open the output folder
-- [ ] Scripts tab: button to open the `.csv` or `.log` of the last run directly
-- [ ] Scripts: warn before a run if the script changes something on a device (the catalog could mark functions as read-only), and a read-only test mode
 - [ ] Add message framing to the socket protocol (e.g. newline-terminated), so multiple commands sent quickly are not merged into one `recv`
 - [ ] Add a timeout for answers in the ScriptServer, so a non-answering device does not block the script forever
 - [x] Ranges for scans in scripts (`start:stop:step`) and results of every command saved as CSV
@@ -370,14 +357,11 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [ ] Script check: also check the types/ranges of constant arguments (e.g. channel numbers of the PSU, voltage limits of the panels)
 - [ ] Script editor: show the channel names of PSU/EBIS while typing the channel argument, search/replace (Ctrl+F) and comment/uncomment lines (Ctrl+/)
 - [x] Dry-run of a script that lists all steps without sending them (button "Dry run", with planned start times and the check of every command)
-- [ ] Dry run: save the list as file and simulate the answers (e.g. with the virtual devices) to test the CSV of a script
 - [x] Progress bar with the time until the next step and the remaining time
 - [ ] Script steps that take longer than the interval: warn and show the real remaining time (the plan assumes commands take no time)
 - [x] Allow multiple commands at each timestep (`A;B`)
 - [x] Write a short documentation of the script language (README section "Scripts")
 - [ ] Documentation of the CommandServer protocol with a small python client example
-- [ ] Wien filter: live plot of the electrometer current vs. voltage while a script runs (from the results CSV)
-- [ ] Wien filter: linked positive/negative PSU channels in the GUI (step both with one control, e.g. 0.5 V) - requirements to be clarified
 - [ ] Optional access control for the CommandServer (it currently accepts every local client and can switch high voltages)
 - [ ] Restart button for the CommandServer if it could not be started (e.g. port in use)
 
@@ -406,8 +390,6 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] History: the labels of the event lines ran upwards out of the plot (only 2-3 letters visible), now they run downwards from the top
 - [ ] History: overlapping event labels (many events close together) are hard to read: group them or show only the lines with a tooltip
 - [x] Log more events: manual connect/disconnect/failed connect of every panel, script start/finish/abort/failed start
-- [ ] Log more events: changes of the EBIS/PSU output state and of the laser state (emission, shutter) by the user or scripts
-- [ ] Database maintenance: archive or thin out old data (e.g. keep 1 s data for 30 days, 1 min averages afterwards)
 - [x] Make the splitter of the History tab work as intended (stretch factors, sizes are remembered)
 - [x] History: exponential fit of the pressure to predict the final pressure (also power law for outgassing, `Utility/PressureFit.py`)
 - [x] History: fit on/off button ("Fit"), the fit stays on with auto update/zoom; models exponential, power law, linear, Gaussian, log-normal
@@ -441,18 +423,12 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] `IconButton`: checked in the dark theme
 - [x] Port lists of all panels show "None" if nothing is available (also Delay Stage, Power Meter, Electrometer, Camera)
 - [x] Panel widths of the Control tab: never wider than their content (except PSU, which gets the free space), Pressure has a fixed width, fitted on startup and resize until a divider is dragged
-- [ ] Control tab on a 1707 px wide window (2560 px at 150 %): PSU, EBIS and Laser each still scroll sideways by about 37 px, make the rows narrower
-- [ ] Pressure panel in low windows: it switches to more columns (about 1000 px at 800 px window height) and squeezes the other panels, limit the columns and scroll vertically instead
-- [ ] Port comboboxes of the connection rows cut off the last letter of "None"
-- [ ] Flame and folder icons look 1-2 device pixels too high in their buttons (the drawings are not symmetric)
 - [x] Colored value fields (`DisplayLabel`): margins kept the old color (only the text area was repainted)
 - [x] Script editor: line highlight is a light tint of the background (readable in dark mode)
 - [x] History: auto update button after the end time ("Now")
 - [x] Electrometer: fixed baud rate 9600 (no setting), live plot of the last minute
-- [ ] Theme switch (light/dark) in the preferences, colors of the plots and icons adapted
 - [x] Icons from Lucide (SVG, sharp at every size)
 - [x] Icons for a dark theme (detected at startup from the palette, the black icons get the text color, `Utility/Icons.py`)
-- [ ] Update the icons when the system theme changes while the GUI runs (`QEvent.Type.ApplicationPaletteChange`)
 - [ ] Plots (pyqtgraph/matplotlib) in the colors of the dark theme
 - [x] Show CommandServer status (running, connected clients) in the status bar
 - [x] Start CoboldPC from the GUI
@@ -462,15 +438,12 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Single source for the version number (`GlobalConf.version`)
 - [x] Add `__pycache__/`, `.vs/` and `.mcp.json` to `.gitignore`
 - [x] Threaded workers wake up immediately on new work (no 0.1 s polling, faster camera, scripts and GUI updates)
-- [ ] Unit tests for things without hardware (`parseFunctionCall`, `CommandQueue.parseScript`, `convertInChannelString`, `getPrefix`, LMF reader, pressure conversions) using the virtual devices
 - [x] Replace `print` statements with the logger (remaining `print`s are only in the demo/test functions of the drivers)
-- [ ] `tests/` is in `.gitignore`: decide which tests go into the repository
 - [ ] Shared widget for the connection rows (label, led, port combobox, connect, refresh are built separately in every device panel)
-- [ ] Thorlabs power meter driver missing: startup prints `path to dll "TLPMX_64.dll" could not be found`, say once what it means for the panel
 - [ ] Command-line arguments (log level, virtual devices, no CommandServer)
 - [x] Broken package update (matplotlib half-installed because the GUI was running), DuckDB pinned to < 2 (nanobind leak warnings on exit), `DB.close()` closes the connection
 - [ ] DuckDB 2.0: check again if a later release does not print the nanobind leak warnings on exit (known issue of DuckDB 2.0, harmless, the database file stays readable with 1.x, tested)
-- [ ] Warn on startup if a package is missing or broken (instead of a traceback), e.g. a check in `main.py`
+- [x] Warn on startup if a package is missing or broken (instead of a traceback), e.g. a check in `main.py`
 - [ ] Write a short manual (sorry big boy 🐶)
 - [x] Automatic changelog from the commit messages (`python -m Utility.Changelog` writes `CHANGELOG.md`)
 

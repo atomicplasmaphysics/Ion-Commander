@@ -1,9 +1,12 @@
 from typing import NamedTuple
 
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QPalette
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QCheckBox, QTableWidget, QTableWidgetItem, QLabel, QHeaderView, QMessageBox, QAbstractItemView
+from PyQt6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QCheckBox, QTableWidget, QTableWidgetItem, QLabel, QHeaderView, QMessageBox,
+    QAbstractItemView, QDialog, QPushButton
+)
 
 
 class DifferenceViolation(NamedTuple):
@@ -88,7 +91,7 @@ def askDifferenceViolation(parent, names: list[str], violations: list[Difference
     button_set = msg_box.addButton('Set anyway', QMessageBox.ButtonRole.AcceptRole)
     button_set.setToolTip('Send the voltage to the device although the difference is too large')
     button_edit = msg_box.addButton('Edit limits...', QMessageBox.ButtonRole.ActionRole)
-    button_edit.setToolTip('Open the table of the allowed potential differences in the preferences (checked again afterwards)')
+    button_edit.setToolTip('Open the table of the allowed potential differences (also at the bottom of the EBIS panel), checked again afterwards')
     button_abort = msg_box.addButton('Abort', QMessageBox.ButtonRole.RejectRole)
     button_abort.setToolTip('Do not set the voltage, the previous value is restored')
     msg_box.setDefaultButton(button_abort)
@@ -112,11 +115,17 @@ class PotentialDifferenceTable(QWidget):
     :param enabled: check enabled
     :param limits: {(channel a, channel b): maximum absolute difference in V}
     :param parent: parent widget
+    :param applied: text at the end of the explanation, when the values are used
     """
 
-    def __init__(self, names: list[str], enabled: bool, limits: dict[tuple[int, int], float], parent=None):
+    # the check was switched on/off or a cell was edited by the user (not emitted by <setValues>)
+    edited = pyqtSignal()
+
+    def __init__(self, names: list[str], enabled: bool, limits: dict[tuple[int, int], float], parent=None, applied: str = 'Applied immediately after saving.'):
         super().__init__(parent)
-        self.names = names
+        self.names = list(names)
+        # cells are filled by the program (no <edited>)
+        self.loading = False
 
         self.main_layout = QVBoxLayout()
         self.main_layout.setContentsMargins(0, 0, 0, 0)
@@ -129,15 +138,16 @@ class PotentialDifferenceTable(QWidget):
         )
         self.checkbox_enabled.setChecked(enabled)
         self.checkbox_enabled.toggled.connect(self.updateEnabled)
+        self.checkbox_enabled.toggled.connect(lambda _: self.edited.emit())
         self.main_layout.addWidget(self.checkbox_enabled)
 
-        info = QLabel(
+        self.label_info = QLabel(
             'Maximum absolute voltage difference between two channels in V (empty: no limit). '
             'The set values are compared, a channel of a negative module (e.g. the cathode) counts as negative potential. '
-            'Applied immediately after saving.'
+            + applied
         )
-        info.setWordWrap(True)
-        self.main_layout.addWidget(info)
+        self.label_info.setWordWrap(True)
+        self.main_layout.addWidget(self.label_info)
 
         count = len(names)
         self.table = QTableWidget(count - 1, count - 1)
@@ -152,22 +162,21 @@ class PotentialDifferenceTable(QWidget):
         # tint of the text color on the background: visible in the light and the dark theme
         base, text = self.palette().color(QPalette.ColorRole.Base), self.palette().color(QPalette.ColorRole.Text)
         disabled_brush = QBrush(QColor(*(round(0.8 * b + 0.2 * t) for b, t in zip(base.getRgb()[:3], text.getRgb()[:3]))))
+        self.loading = True
         for row in range(count - 1):
             for column in range(count - 1):
                 channel_a, channel_b = row, column + 1
                 item = QTableWidgetItem()
+                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 if channel_b <= channel_a:
                     # lower triangle: the pair is already in the upper triangle
                     item.setFlags(Qt.ItemFlag.NoItemFlags)
                     item.setBackground(disabled_brush)
                     item.setText('–')
-                    item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                else:
-                    limit = limits.get((channel_a, channel_b))
-                    item.setText('' if limit is None else f'{limit:g}')
-                    item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                    item.setToolTip(f'Maximum |U({names[channel_a]}) - U({names[channel_b]})| in V (empty: no limit)')
                 self.table.setItem(row, column, item)
+        self.loading = False
+        self.setValues(enabled, limits)
+        self.table.itemChanged.connect(self.itemEdited)
 
         # show all rows without scrolling
         height = self.table.horizontalHeader().height() + 2 * self.table.frameWidth()
@@ -177,6 +186,58 @@ class PotentialDifferenceTable(QWidget):
         self.main_layout.addWidget(self.table)
 
         self.updateEnabled(enabled)
+
+    def setValues(self, enabled: bool, limits: dict[tuple[int, int], float]):
+        """
+        Shows the check state and the limits (e.g. after they were changed in another table), <edited> is not emitted
+
+        :param enabled: check enabled
+        :param limits: {(channel a, channel b): maximum absolute difference in V}
+        """
+
+        self.loading = True
+        try:
+            self.checkbox_enabled.blockSignals(True)
+            self.checkbox_enabled.setChecked(enabled)
+            self.checkbox_enabled.blockSignals(False)
+            self.updateEnabled(enabled)
+            count = len(self.names)
+            for row in range(count - 1):
+                for column in range(row, count - 1):
+                    item = self.table.item(row, column)
+                    limit = limits.get((row, column + 1))
+                    item.setText('' if limit is None else f'{limit:g}')
+                    item.setBackground(QBrush())
+            self.setNames(self.names)
+        finally:
+            self.loading = False
+
+    def setNames(self, names: list[str]):
+        """
+        Changes the names of the channels (headers and tooltips), e.g. after a channel was renamed
+
+        :param names: names of the channels (same number as before)
+        """
+
+        if len(names) != len(self.names):
+            return
+        self.names = list(names)
+        loading = self.loading
+        self.loading = True
+        self.table.setVerticalHeaderLabels(self.names[:-1])
+        self.table.setHorizontalHeaderLabels(self.names[1:])
+        count = len(self.names)
+        for row in range(count - 1):
+            for column in range(row, count - 1):
+                self.table.item(row, column).setToolTip(
+                    f'Maximum |U({self.names[row]}) - U({self.names[column + 1]})| in V (empty: no limit)'
+                )
+        self.loading = loading
+
+    def itemEdited(self, _item: QTableWidgetItem):
+        """A cell was edited by the user"""
+        if not self.loading:
+            self.edited.emit()
 
     def updateEnabled(self, enabled: bool):
         """The table is greyed out if the check is off"""
@@ -196,21 +257,76 @@ class PotentialDifferenceTable(QWidget):
         limits = {}
         errors = []
         count = len(self.names)
-        for row in range(count - 1):
-            for column in range(row, count - 1):
-                channel_a, channel_b = row, column + 1
-                item = self.table.item(row, column)
-                text = item.text().strip().replace(',', '.')
-                item.setBackground(QBrush())
-                if not text:
-                    continue
-                try:
-                    limit = float(text)
-                    if limit < 0:
-                        raise ValueError
-                except ValueError:
-                    errors.append(f'{self.names[channel_a]} - {self.names[channel_b]}: "{item.text()}" is not a voltage >= 0')
-                    item.setBackground(QBrush(Qt.GlobalColor.red))
-                    continue
-                limits[(channel_a, channel_b)] = limit
+        # coloring the cells emits itemChanged
+        loading = self.loading
+        self.loading = True
+        try:
+            for row in range(count - 1):
+                for column in range(row, count - 1):
+                    channel_a, channel_b = row, column + 1
+                    item = self.table.item(row, column)
+                    text = item.text().strip().replace(',', '.')
+                    item.setBackground(QBrush())
+                    if not text:
+                        continue
+                    try:
+                        limit = float(text)
+                        if not limit >= 0 or limit == float('inf'):
+                            raise ValueError
+                    except ValueError:
+                        errors.append(f'{self.names[channel_a]} - {self.names[channel_b]}: "{item.text()}" is not a voltage >= 0')
+                        item.setBackground(QBrush(Qt.GlobalColor.red))
+                        continue
+                    limits[(channel_a, channel_b)] = limit
+        finally:
+            self.loading = loading
         return limits, errors
+
+
+class PotentialDifferenceDialog(QDialog):
+    """
+    Dialog with the table of the allowed potential differences (opened by "Edit limits..." of the warning), the values
+    are stored with "Save"
+
+    :param parent: parent widget
+    :param names: names of the channels
+    :param enabled: check enabled
+    :param limits: {(channel a, channel b): maximum absolute difference in V}
+    """
+
+    def __init__(self, parent, names: list[str], enabled: bool, limits: dict[tuple[int, int], float]):
+        super().__init__(parent)
+        self.setWindowTitle('Allowed potential differences')
+        self.setMinimumWidth(550)
+
+        self.main_layout = QVBoxLayout()
+        self.setLayout(self.main_layout)
+
+        self.table = PotentialDifferenceTable(names, enabled, limits, applied='Used immediately after "Save" (the same table is at the bottom of the EBIS panel).')
+        self.main_layout.addWidget(self.table)
+
+        buttons_layout = QHBoxLayout()
+        buttons_layout.addStretch(1)
+        self.main_layout.addLayout(buttons_layout)
+        self.button_cancel = QPushButton('Cancel')
+        self.button_cancel.setToolTip('Close without saving')
+        self.button_cancel.clicked.connect(self.reject)
+        buttons_layout.addWidget(self.button_cancel)
+        self.button_save = QPushButton('Save')
+        self.button_save.setToolTip('Store the limits, they are used immediately')
+        self.button_save.clicked.connect(self.save)
+        buttons_layout.addWidget(self.button_save)
+
+        # result after "Save": (enabled, limits)
+        self.result_values: tuple[bool, dict[tuple[int, int], float]] | None = None
+        self.table.table.setFocus()
+
+    def save(self):
+        """Checks the values, closes the dialog if they are valid (stored by the caller from <result_values>)"""
+
+        limits, errors = self.table.limits()
+        if errors:
+            QMessageBox.warning(self, 'Invalid values!', 'Some values are invalid, nothing was saved:\n' + '\n'.join(errors))
+            return
+        self.result_values = (self.table.enabled(), limits)
+        self.accept()

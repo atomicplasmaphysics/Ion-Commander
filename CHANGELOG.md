@@ -2,9 +2,47 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.124 (2026-11-06)
+
+**EBIS: potential differences table in the EBIS panel, soft limit explained, README TODOs cleaned up**
+
+The table of the allowed potential differences between Cathode, Drift Tube 1-3 and Repeller was only reachable in
+Settings > Preferences. It is now the last group box of the EBIS panel ("Potential Differences", below the pressure
+interlock; the panel scrolls).
+
+Utility/PotentialDifferences.py:
+- PotentialDifferenceTable: signal `edited` (checkbox switched or a cell edited by the user, not when the program
+  fills the cells), setValues(enabled, limits) to show other values, setNames(names) for the headers/tooltips (for
+  renamed channels later), the explanation text ends with a configurable sentence (when the values are used);
+  limits() does not emit edited while it colors invalid cells, inf/nan are invalid
+- new PotentialDifferenceDialog: the same table with Cancel/Save, opened by "Edit limits..." of the warning when a
+  voltage exceeds a limit (the voltage is checked again afterwards, as before)
+
+Windows/EBIS.py:
+- group "Potential Differences": every change is stored immediately (GlobalConf.updateEBISDifferences, logged); if a
+  cell is invalid nothing is stored (otherwise that pair would have no limit at all) and a red text below the table
+  says so, the stored limits stay in use
+- "Edit limits..." opens PotentialDifferenceDialog instead of the preferences, its result is stored and shown in the
+  panel table
+- tooltips of the pressure interlock: the soft limit is explained (median of the readings of the last "Soft duration"
+  seconds, checked every update interval = trips if the pressure is above the limit for more than half of that time,
+  spikes are ignored, latched until Re-arm, example with numbers, usually lower than the hard limit with a higher
+  current), the hard limit (first single reading above it), soft current and soft duration (the check starts after a
+  full window, also after a reconnect or Re-arm)
+
+Windows/Settings.py: the EBIS table, the `section` argument and the texts about it removed; the info text says where
+the table is now.
+
+README: TODOs cleaned up by the user (removed items), the EBIS item updated, soft limit tooltip added.
+
+Tested (no device): table in the panel shows the stored limits, an edited cell is stored at once, an invalid cell
+stores nothing and shows the red text, emptying it clears the text, switching the check off is stored and greys out
+the table, setValues stores nothing, renaming the headers; warning -> Edit limits -> dialog -> stored, shown in the
+panel and checked again; preferences dialog without the table; screenshot of the panel; GUI startup test: ALL OK.
+
 ## v0.1.122 (2026-11-05)
 
-**README: descriptions of the features of v0.1.111 - v0.1.120**
+**README: descriptions of the features of v0.1.111 - v0.1.120** (518f7e9)
 
 (v0.1.121 is the merge on the branch "oscilloscope".)
 
