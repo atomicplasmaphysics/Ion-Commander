@@ -36,3 +36,6 @@ __pycache__/
 
 # camera images
 /Images/
+
+# camera soak test output (Utility/CameraSoak.py)
+Log/camera_soak/

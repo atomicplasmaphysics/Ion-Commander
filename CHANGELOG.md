@@ -2,9 +2,36 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.136 (2026-11-06)
+
+**Camera soak test outside of the GUI to find the cause of the stalls**
+
+The camera stopped sending images after many hours of live image (2026-10-28, 10-29 for 13 h, 11-05); the automatic
+restart/reconnect of v0.1.101 was never tested with a real stall. A small separate program runs the live image for
+days and records everything around a stall.
+
+Utility/CameraSoak.py (python -m Utility.CameraSoak [--interval 0.03] [--folder Log/camera_soak] [--camera id]):
+- the same CameraConnection as the GUI, one image every 30 ms (DefaultParams.camera_live_interval) in a thread
+- window: image, running time, LIVE/NO IMAGE, frames, fps, age of the last image, stalls, which recovery worked,
+  last stall, camera state, running camera call, events
+- stall = 3 failed images in a row: logged with the error, traceback, camera state at the first failure and now
+  (temperature, supply voltage/current, link speed/throughput, device uptime, stream counters delivered/dropped/lost/
+  incomplete/buffers) and the process state (memory, threads); recovery steps restart acquisition (3), reconnect (6),
+  reconnect after 5 s pause (10), then reconnect every 30 s; "recovered" says after how long and by which step
+- files: soak.log, events.jsonl, stats.csv (state every minute), status.json (every 2 s, heartbeat for a watcher),
+  stall_<n>.flag, stuck_<t>.flag + tracebacks.txt (a camera call longer than 30 s: stacks of all threads; the window
+  blocked for 20 s: faulthandler dump)
+
+.gitignore: Log/camera_soak/.
+README: TODOs (findings on the lab PC: USB selective suspend on, hub power saving on, 4.60-4.66 V supply at the camera,
+driver/firmware versions; Mono8/Mono16 difference between the backends).
+
+Tested: fake camera with stalls cured by reconnect, by restart and only by the retries, stall flags, status.json,
+stuck call detection with tracebacks: ALL OK. Real camera: running since 2026-11-06 09:34 (33.7 fps).
+
 ## v0.1.134 (2026-11-06)
 
-**History: Laser-style switches, at least two y labels, values at the right with auto update, collapsible selection, time presets**
+**History: Laser-style switches, at least two y labels, values at the right with auto update, collapsible selection, time presets** (178f740)
 
 Utility/Layouts.py:
 - IndicatorLedButton (all on/off switches with a label, e.g. History, Camera, Electrometer, Analyse, Oscilloscope)
