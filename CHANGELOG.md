@@ -2,9 +2,41 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.126 (2026-11-06)
+
+**Camera: beam file of every n-th image and optional raw images**
+
+The beam file wrote one row per image (about 30 rows/s with the live image). For long measurements a lower rate is
+wanted, and sometimes the images themselves.
+
+Connection/Camera.py:
+- startBeamLog(name='beam', folder='', every=1, save_images=False): every = only every n-th image is logged (images
+  are counted from the start, also the skipped ones; every < 1 is refused); save_images = the raw values of every
+  logged image are saved as NPY into the folder <name>_<date>_<time> next to the CSV (file <frame>.npy, 7 digits)
+- new CSV columns: frame (number of the image since the start) and image (file name of the raw image, empty if not
+  saved): time, datetime, frame, x_px, y_px, fwhm_x_px, fwhm_y_px, maximum, saturation_percent, image
+- getBeamLog() also returns seen, every and image_folder
+
+Windows/Camera.py:
+- new row below the switches: "Beam file: every" spin box (1 ... 10000, with the expected rows/s in the tooltip),
+  ". image" and switch "Raw images" (disk space warning in the tooltip: 2.6 MB per 1.3 MP image); both are remembered
+  (settings camera_beam_every / camera_beam_images) and used when the beam file is switched on in the panel, scripts
+  pass their own
+- the tooltip of "Beam file" shows the running log: file, logged/seen images, every n, folder of the raw images;
+  the event beam_log_started says every n and the raw image folder
+
+Scripts/example.lsd: CAMERA:startBeamLog('example',every=2) with the explanation of every/save_images.
+README: camera paragraph, TODOs. COMMANDSERVER.md: reference regenerated.
+
+Tested with the simulated camera (real CameraConnection, only the hardware access replaced): every=3 with raw
+images logs frames 0, 3, 6, 9 of 10, NPY files have the shape/dtype/values of the images, every=0 is refused;
+panel: options stored, switch with every 2 + raw images starts the log with these options and shows them in the
+tooltip; the tests of v0.1.120 (script starts/stops the live image, closing stops the log), example script, GUI
+startup test: ALL OK.
+
 ## v0.1.125 (2026-11-06)
 
-**Scripts: data elements and units of the answers in the results CSV (Keithley mean, std, n as columns)**
+**Scripts: data elements and units of the answers in the results CSV (Keithley mean, std, n as columns)** (45ccc20)
 
 The results CSV of a script had one number per answer (`value` = first number). For ELECTROMETER:readAverage the
 standard deviation and the number of readings were only in the answer text "(mean, std, n)".

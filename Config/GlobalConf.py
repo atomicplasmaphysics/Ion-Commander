@@ -311,7 +311,7 @@ class GlobalConf:
     title = 'Ion Commander'
 
     # version (single source of truth - update only here)
-    version = '0.1.125'
+    version = '0.1.126'
 
     # logger
     logger = logging.getLogger(title)
@@ -338,6 +338,9 @@ class GlobalConf:
     connection_laser_port_name = 'connection_laser_port'
     connection_power_meter_port_name = 'connection_power_meter_port'
     connection_camera_name = 'connection_camera'
+    # options of the beam file of the camera panel (every n-th image, raw images)
+    camera_beam_every_name = 'camera_beam_every'
+    camera_beam_images_name = 'camera_beam_images'
     connection_electrometer_name = 'connection_electrometer'
     connection_delay_stage_name = 'connection_delay_stage'
     cobold_measurement_folder_name = 'cobold_measurement_folder'

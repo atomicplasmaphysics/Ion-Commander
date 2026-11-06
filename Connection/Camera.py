@@ -219,6 +219,11 @@ class CameraConnection:
         self._beam_writer = None
         self.beam_log_path: Path | None = None
         self.beam_log_images = 0
+        # only every n-th image is logged; images seen since the start (also the skipped ones)
+        self.beam_log_every = 1
+        self.beam_log_seen = 0
+        # folder of the raw images of the log (None: images are not saved)
+        self.beam_log_image_folder: Path | None = None
 
         # PySpin
         self._system = None
@@ -531,33 +536,51 @@ class CameraConnection:
 
 
     # ------------------------------------------------------------------ beam log (every image into a file)
-    beam_log_header = ['time', 'datetime', 'x_px', 'y_px', 'fwhm_x_px', 'fwhm_y_px', 'maximum', 'saturation_percent']
+    beam_log_header = ['time', 'datetime', 'frame', 'x_px', 'y_px', 'fwhm_x_px', 'fwhm_y_px', 'maximum', 'saturation_percent', 'image']
 
-    def startBeamLog(self, name: str = 'beam', folder: str = '') -> str:
+    def startBeamLog(self, name: str = 'beam', folder: str = '', every: int = 1, save_images: bool = False) -> str:
         """
-        Writes the beam of EVERY image (live image, single images, captureImage) into a CSV file until <stopBeamLog>,
-        e.g. during a script or a measurement (the database only gets one value per logging interval with "Log beam").
-        The camera panel starts its live image if it is not running (and stops it again with stopBeamLog).
-        A running beam log is stopped first.
+        Writes the beam of every image (or every n-th image) of the live image, single images and captureImage into a
+        CSV file until <stopBeamLog>, e.g. during a script or a measurement (the database only gets one value per
+        logging interval with "Log beam"). The camera panel starts its live image if it is not running (and stops it
+        again with stopBeamLog). A running beam log is stopped first.
 
         :param name: start of the file name, the date and time are added: <name>_<YYYYmmdd_HHMMSS>.csv
         :param folder: folder of the file, empty: "beam" in the image folder of the camera panel (Images/beam)
-        :returns: path of the file. Columns: time (unix), datetime, x_px, y_px (centroid), fwhm_x_px, fwhm_y_px
-            (empty without beam), maximum, saturation_percent
+        :param every: log only every n-th image (1: every image), e.g. 10 with the live image (about 30 images/s) gives
+            about 3 rows per second
+        :param save_images: also save the raw values of every logged image as NPY into the folder <name>_<date>_<time>
+            next to the CSV (file <frame>.npy, the name is in the column "image"); needs a lot of disk space
+            (a 1.3 MP 16 bit image is 2.6 MB)
+        :returns: path of the file. Columns: time (unix), datetime, frame (number of the image since the start, also
+            counts skipped images), x_px, y_px (centroid), fwhm_x_px, fwhm_y_px (empty without beam), maximum,
+            saturation_percent, image (file of the raw image, empty if not saved)
         """
 
         self.stopBeamLog()
+        every = int(every)
+        if every < 1:
+            raise ValueError(f'every must be at least 1, got {every}')
         name = re.sub(r'[^\w.+-]+', '_', str(name)).strip('_') or 'beam'
         base = Path(folder) if folder else IMAGE_FOLDER / 'beam'
         base.mkdir(parents=True, exist_ok=True)
         path = base / f'{name}_{datetime.now():%Y%m%d_%H%M%S}.csv'
+        image_folder = None
+        if save_images:
+            image_folder = path.parent / path.stem
+            image_folder.mkdir(parents=True, exist_ok=True)
         self._beam_file = open(path, 'w', newline='', encoding='utf-8')
         self._beam_writer = csv.writer(self._beam_file)
         self._beam_writer.writerow(self.beam_log_header)
         self._beam_file.flush()
         self.beam_log_path = path
         self.beam_log_images = 0
-        GlobalConf.logger.info(f'Camera: beam log started: {path}')
+        self.beam_log_seen = 0
+        self.beam_log_every = every
+        self.beam_log_image_folder = image_folder
+        GlobalConf.logger.info(
+            f'Camera: beam log started: {path} (every {every}. image' + (f', raw images into {image_folder})' if image_folder else ')')
+        )
         return str(path)
 
     def stopBeamLog(self) -> dict:
@@ -582,17 +605,31 @@ class CameraConnection:
         """
         State of the beam log
 
-        :returns: {'active': bool, 'file': path of the current/last file ('' if none), 'images': number of logged images}
+        :returns: {'active': bool, 'file': path of the current/last file ('' if none), 'images': number of logged images,
+            'seen': images since the start (also the skipped ones), 'every': n of "every n-th image",
+            'image_folder': folder of the raw images ('' if they are not saved)}
         """
 
-        return {'active': self._beam_writer is not None, 'file': str(self.beam_log_path) if self.beam_log_path is not None else '', 'images': self.beam_log_images}
+        return {
+            'active': self._beam_writer is not None,
+            'file': str(self.beam_log_path) if self.beam_log_path is not None else '',
+            'images': self.beam_log_images,
+            'seen': self.beam_log_seen,
+            'every': self.beam_log_every,
+            'image_folder': str(self.beam_log_image_folder) if self.beam_log_image_folder is not None else '',
+        }
 
     def isBeamLogging(self) -> bool:
         """True while the beam of every image is written into a file"""
         return self._beam_writer is not None
 
     def _logBeam(self, image: np.ndarray):
-        """Writes the beam of one image into the beam log (errors stop the log)"""
+        """Writes the beam of one image into the beam log, only every n-th image (errors stop the log)"""
+
+        frame = self.beam_log_seen
+        self.beam_log_seen += 1
+        if frame % self.beam_log_every:
+            return
 
         now = time()
         statistics = beamStatistics(image, self.getMaximumValue())
@@ -602,11 +639,15 @@ class CameraConnection:
             return f'{value:.{digits}f}' if beam else ''
 
         try:
+            image_name = ''
+            if self.beam_log_image_folder is not None:
+                image_name = f'{frame:07d}.npy'
+                np.save(self.beam_log_image_folder / image_name, image)
             self._beam_writer.writerow([
-                f'{now:.3f}', f'{datetime.fromtimestamp(now):%Y-%m-%d %H:%M:%S.%f}'[:-3],
+                f'{now:.3f}', f'{datetime.fromtimestamp(now):%Y-%m-%d %H:%M:%S.%f}'[:-3], frame,
                 number(statistics['x']), number(statistics['y']),
                 number(2.355 * statistics['sigma_x']), number(2.355 * statistics['sigma_y']),
-                f'{statistics["maximum"]:.0f}', f'{statistics["saturation"] * 100:.4f}',
+                f'{statistics["maximum"]:.0f}', f'{statistics["saturation"] * 100:.4f}', image_name,
             ])
             self._beam_file.flush()
             self.beam_log_images += 1

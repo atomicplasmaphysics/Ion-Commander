@@ -19,7 +19,7 @@ from DB.db import DB
 
 from Socket.CommandServer import DeviceCameraWrapper
 
-from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, ComboBox, ReadingAgeLabel, IndicatorLedButton, ConnectionStatusLabel
+from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, SpinBox, ComboBox, ReadingAgeLabel, IndicatorLedButton, ConnectionStatusLabel
 from Utility.AutoReconnect import AutoReconnect, EventLog
 from Utility.Dialogs import showMessageBox
 from Utility.Icons import getIcon
@@ -177,13 +177,34 @@ class CameraVBoxLayout(QVBoxLayout):
         )
         self.button_log.clicked.connect(self.logToggled)
         self.button_beam_file = IndicatorLedButton('Beam file', initial_state=False)
-        self.button_beam_file.setToolTip(
-            'Write the beam of EVERY image (centroid, FWHM, maximum, saturation) into a CSV file in "Images/beam",\n'
-            'e.g. during a measurement (scripts: CAMERA:startBeamLog(name) / CAMERA:stopBeamLog()).\n'
-            'The live image is started for it and stopped again afterwards (if it was not running before).'
-        )
+        self.button_beam_file.setToolTip(self.beamFileToolTip())
         self.button_beam_file.clicked.connect(self.beamFileToggled)
         self.settings_grid.addWidgets(self.button_auto_levels, self.button_crosshair, self.button_log, self.button_beam_file)
+
+        # options of the beam file (used when it is started in the panel, scripts pass their own)
+        self.label_beam_every = QLabel('Beam file: every')
+        self.spinbox_beam_every = SpinBox(
+            default=GlobalConf.settings.value(GlobalConf.camera_beam_every_name, defaultValue=1, type=int),
+            step_size=1, input_range=(1, 10000), buttons=True
+        )
+        self.spinbox_beam_every.setToolTip(
+            'Only every n-th image is written into the beam file (1: every image).\n'
+            f'The live image runs with about {1000 / max(DefaultParams.camera_live_interval, 1):.0f} images/s (or slower with a long exposure),\n'
+            'e.g. 10 gives about 3 rows per second. Scripts: CAMERA:startBeamLog(name, every=10)'
+        )
+        self.spinbox_beam_every.valueChanged.connect(self.saveBeamFileOptions)
+        self.label_beam_every_unit = QLabel('. image')
+        self.button_beam_images = IndicatorLedButton(
+            'Raw images', initial_state=GlobalConf.settings.value(GlobalConf.camera_beam_images_name, defaultValue=False, type=bool)
+        )
+        self.button_beam_images.setToolTip(
+            'Also save the raw values of every logged image as NPY into a folder next to the beam file\n'
+            '(Images/beam/<name>_<date>_<time>/<frame>.npy, the file name is in the column "image").\n'
+            'Needs a lot of disk space: a 1.3 MP image is 2.6 MB, 30 images/s are 4.7 GB per minute; use "every" to reduce it.\n'
+            'Scripts: CAMERA:startBeamLog(name, every=10, save_images=True)'
+        )
+        self.button_beam_images.clicked.connect(self.saveBeamFileOptions)
+        self.settings_grid.addWidgets(self.label_beam_every, self.spinbox_beam_every, self.label_beam_every_unit, self.button_beam_images)
 
         # Beam statistics
         self.statistics_group_box = QGroupBox('Beam')
@@ -568,6 +589,29 @@ class CameraVBoxLayout(QVBoxLayout):
 
         GlobalConf.updateConnections(camera=last_connection)
 
+    @staticmethod
+    def beamFileToolTip(path=None, images: int = 0, seen: int = 0, every: int = 1, image_folder=None) -> str:
+        """Tooltip of the beam file switch (state of a running log if a path is given)"""
+
+        text = (
+            'Write the beam of every image or of every n-th image (centroid, FWHM, maximum, saturation) into a CSV file in\n'
+            '"Images/beam", e.g. during a measurement (scripts: CAMERA:startBeamLog(name, every, save_images) / CAMERA:stopBeamLog()).\n'
+            'The live image is started for it and stopped again afterwards (if it was not running before).\n'
+            'The options below are used when it is switched on here.'
+        )
+        if path is not None:
+            text += f'\n\nRunning: "{path}"\n{images} images logged of {seen} (every {every}. image)'
+            if image_folder:
+                text += f'\nRaw images in "{image_folder}"'
+        return text
+
+    def saveBeamFileOptions(self):
+        """Stores the options of the beam file of the panel"""
+
+        GlobalConf.settings.setValue(GlobalConf.camera_beam_every_name, self.spinbox_beam_every.value())
+        GlobalConf.settings.setValue(GlobalConf.camera_beam_images_name, self.button_beam_images.value())
+        GlobalConf.settings.sync()
+
     def beamFileToggled(self):
         """Beam file switched on/off in the panel"""
 
@@ -578,7 +622,10 @@ class CameraVBoxLayout(QVBoxLayout):
         if self.beam_log_active:
             threaded.callback(lambda _: self.checkBeamLog(), threaded.stopBeamLog())
         else:
-            threaded.callback(lambda _: self.checkBeamLog(), threaded.startBeamLog('beam'))
+            threaded.callback(
+                lambda _: self.checkBeamLog(),
+                threaded.startBeamLog('beam', '', self.spinbox_beam_every.value(), self.button_beam_images.value())
+            )
 
     def checkBeamLog(self):
         """
@@ -589,15 +636,24 @@ class CameraVBoxLayout(QVBoxLayout):
         connection = self.connection
         active = connection is not None and connection.isBeamLogging()
         if active:
-            self.button_beam_file.setToolTip(f'Beam of every image into "{connection.beam_log_path}": {connection.beam_log_images} images')
+            self.button_beam_file.setToolTip(self.beamFileToolTip(
+                connection.beam_log_path, connection.beam_log_images, connection.beam_log_seen, connection.beam_log_every,
+                connection.beam_log_image_folder
+            ))
         if active == self.beam_log_active:
             self.button_beam_file.indicator_led.setValue(active)
             return
 
         self.beam_log_active = active
         self.button_beam_file.indicator_led.setValue(active)
+        if not active:
+            self.button_beam_file.setToolTip(self.beamFileToolTip())
         if active:
-            EventLog.log('Camera', 'beam_log_started', f'Beam of every image into "{connection.beam_log_path}"')
+            EventLog.log(
+                'Camera', 'beam_log_started',
+                f'Beam of every {connection.beam_log_every}. image into "{connection.beam_log_path}"'
+                + (f', raw images into "{connection.beam_log_image_folder}"' if connection.beam_log_image_folder is not None else '')
+            )
             if not self.live_timer.isActive():
                 self.live_for_beam_log = True
                 self.startLive()

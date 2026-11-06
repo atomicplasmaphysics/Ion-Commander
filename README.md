@@ -32,7 +32,7 @@ Optional (for the camera in the Monitor tab, the Spinnaker SDK/SpinView must be 
 
 Without them no camera is available.
 "Log beam" in the camera panel stores the centroid (crosshair), FWHM, maximum and saturation of the beam in the table `Camera` (History tab) at every logging interval, only while new images arrive (live image).
-"Beam file" writes the beam of EVERY image into `Images/beam/<name>_<date>_<time>.csv` (time, centroid, FWHM, maximum, saturation); scripts use `CAMERA:startBeamLog(name)` / `CAMERA:stopBeamLog()` / `CAMERA:getBeamLog()`. The live image runs while the log is active (started and stopped by the panel if it was off). `CAMERA:captureImage(name)` saves one image (PNG/NPY) and answers with the beam statistics.
+"Beam file" writes the beam of every image (or of every n-th image, "every" below the switch) into `Images/beam/<name>_<date>_<time>.csv` (time, frame, centroid, FWHM, maximum, saturation, image file); "Raw images" also saves the raw values of every logged image as NPY into the folder `Images/beam/<name>_<date>_<time>/` (a lot of disk space); scripts use `CAMERA:startBeamLog(name, every=1, save_images=False)` / `CAMERA:stopBeamLog()` / `CAMERA:getBeamLog()`. The live image runs while the log is active (started and stopped by the panel if it was off). `CAMERA:captureImage(name)` saves one image (PNG/NPY) and answers with the beam statistics.
 With `harvesters` the Blackfly S (BFS-U3-16S2M, 1440x1080) delivers ~200 fps; the live view shows ~30 fps (`DefaultParams.camera_live_interval`).
 A camera that stops sending images (seen after many hours of live image) is recovered automatically: after 3 failed images the acquisition is restarted, after 6 the camera is reconnected (live continues), after 2 reconnects without an image the live image stops. All steps are events (source "Camera").
 
@@ -273,7 +273,8 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Camera: log the beam (centroid/crosshair, FWHM, maximum, saturation) to the database table `Camera` with the switch "Log beam" (off at start, only new images, History tab)
 - [ ] Camera: ROI selection (smaller images = higher frame rate), exposure/gain limits from the camera
 - [x] Camera: beam of every image into a CSV file (`Images/beam`), switch "Beam file" in the panel and `CAMERA:startBeamLog(name, folder)` / `stopBeamLog()` / `getBeamLog()` for scripts; the panel runs the live image while the log is active (and stops it again if it started it); in `Scripts/example.lsd`
-- [ ] Camera: beam log with an image rate limit (e.g. every n-th image) and an option to also save the raw images of the log
+- [x] Camera: beam log of every n-th image (`every`, spin box "Beam file: every" in the panel, remembered) and option to also save the raw images (NPY per logged row in a folder next to the CSV, switch "Raw images"); new CSV columns `frame` (number of the image since the start) and `image`; getBeamLog also has seen/every/image_folder
+- [ ] Camera: beam log with a time interval instead of every n-th image (e.g. one row per second, independent of the frame rate) and a disk space check before raw images are saved
 - [x] Camera: `CAMERA:captureImage(name, fresh, folder)` for scripts: one image saved as PNG/NPY, answer with centroid, FWHM, maximum, saturation and file, shown in the panel; in `Scripts/example.lsd`
 - [ ] Camera: `CAMERA:captureImage` with averaging of several images and an optional ROI, files of a script run in its results folder by default
 - [ ] Camera: warning/event if the beam moves more than a set number of pixels away from a reference position (pointing drift)

@@ -1014,7 +1014,7 @@ Camera panel (Monitor tab), FLIR/Teledyne camera. Class `CameraConnection` in `C
 | `setExposure` | `(exposure: float)` | Sets the exposure time in µs (clipped to the allowed range) |
 | `setGain` | `(gain: float)` | Sets the gain in dB (clipped to the allowed range) |
 | `startAcquisition` | `()` | Starts the continuous acquisition |
-| `startBeamLog` | `(name: str = 'beam', folder: str = '')` | Writes the beam of EVERY image (live image, single images, captureImage) into a CSV file until <stopBeamLog>, e.g. during a script or a measurement (the database only gets one value per logging interval with "Log beam"). The camera panel starts its live image if it is not running (and stops it again with stopBeamLog). A running beam log is stopped first. |
+| `startBeamLog` | `(name: str = 'beam', folder: str = '', every: int = 1, save_images: bool = False)` | Writes the beam of every image (or every n-th image) of the live image, single images and captureImage into a CSV file until <stopBeamLog>, e.g. during a script or a measurement (the database only gets one value per logging interval with "Log beam"). The camera panel starts its live image if it is not running (and stops it again with stopBeamLog). A running beam log is stopped first. |
 | `stopAcquisition` | `()` | Stops the acquisition |
 | `stopBeamLog` | `()` | Stops the beam log of <startBeamLog> |
 
