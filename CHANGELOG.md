@@ -2,9 +2,41 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.127 (2026-11-06)
+
+**GUI watchdog: logs a blocked GUI thread with the place in the code; TLPMx/LucidControl release the GIL**
+
+The camera library (genicam) kept the Python GIL while it waited for an image, which froze the GUI for hours. The other
+libraries of the threaded connections were checked, and blocks of the GUI thread are now logged.
+
+Check of the libraries:
+- TLPMx (Thorlabs power meter): ctypes `cdll` functions release the GIL during the call (only `PyDLL` keeps it)
+- LucidControl (pressure ADC): pyserial on Windows waits with ReadFile/GetOverlappedResult/WaitForSingleObject via
+  ctypes `WinDLL`, which releases the GIL as well
+- tested: a blocking ctypes call (kernel32 Sleep 1.5 s) and a WaitForSingleObject on an event that is never set (what
+  serialwin32 does while it waits for data) in a worker thread: the 20 ms timer of the GUI kept running (max gap
+  32 ms); no device or serial port was opened
+
+New Utility/GuiWatchdog.py (GuiWatchdog):
+- a QTimer in the GUI thread sets a heartbeat every 100 ms, a background thread checks it; if the GUI thread did not
+  run its events for longer than the limit, the stack of the GUI thread is taken while it is blocked
+- when the block is over one warning is logged: duration and the last 8 frames of the GUI thread ("GUI thread was
+  at: ..."); if the watchdog thread could not run during the block (a library kept the GIL) the warning says so
+- stop() logs a summary (number of blocks, longest)
+- DefaultParams.gui_block_warning = 0.5 s (preferences, group "General", 0 = off)
+
+Windows/Main.py: the watchdog starts 5 s after the window (the startup is slow on purpose: database, connections)
+and is stopped at the start of closing (closing takes a while, not a block to report).
+
+README: TODOs.
+
+Tested: block of 0.8 s in the GUI thread logged once with the blocking function in the stack, 0.3 s not logged;
+the two blocking calls in worker threads above do not block the GUI; a C call that keeps the GIL (PyDLL Sleep 0.9 s
+in a worker) is logged without stack and with the hint; summary; limit 0 = off; GUI startup test: ALL OK.
+
 ## v0.1.126 (2026-11-06)
 
-**Camera: beam file of every n-th image and optional raw images**
+**Camera: beam file of every n-th image and optional raw images** (3b37be1)
 
 The beam file wrote one row per image (about 30 rows/s with the live image). For long measurements a lower rate is
 wanted, and sometimes the images themselves.

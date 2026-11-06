@@ -37,6 +37,8 @@ class DefaultParams:
     # reconnect parameters (time between attempts in ms after a lost connection)
     reconnect_interval_time = 5000
     reconnect_interval_time_laser = 15000
+    # the GUI watchdog logs if the GUI thread was blocked longer than this (s, 0: off), see Utility/GuiWatchdog.py
+    gui_block_warning = 0.5
 
     # PSU parameters (input ranges of the fields: voltages in V, current limits in mA, ramp speed in %/s of the nominal voltage)
     psu_voltage_deviation = 5
@@ -142,6 +144,7 @@ class DefaultParams:
         'ramp_timer_time': ('General', 'Update interval of the PSU voltage ramp', 'ms', 100, 600000),
         'reconnect_interval_time': ('General', 'Time between reconnect attempts after a lost connection', 'ms', 1000, 600000),
         'reconnect_interval_time_laser': ('General', 'Time between reconnect attempts of the laser', 'ms', 1000, 600000),
+        'gui_block_warning': ('General', 'Log if the GUI was blocked (frozen) longer than this (0: off)', 's', 0, 60),
         'psu_voltage_deviation': ('PSU', 'Allowed deviation of the measured voltage', 'V', 0, 1000),
         'psu_voltage_maximum': ('PSU', 'Maximum voltage of the input fields', 'V', 0, 100000),
         'psu_voltage_decimals': ('PSU', 'Decimals of the voltage input fields', '', 0, 3),
@@ -311,7 +314,7 @@ class GlobalConf:
     title = 'Ion Commander'
 
     # version (single source of truth - update only here)
-    version = '0.1.126'
+    version = '0.1.127'
 
     # logger
     logger = logging.getLogger(title)

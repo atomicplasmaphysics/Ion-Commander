@@ -16,6 +16,7 @@ from Socket.CommandServer import CommandServer
 from Utility.Layouts import TabWidget, VBoxTitleLayout
 from Utility.AutoReconnect import EventLog
 from Utility.Dialogs import showMessageBox
+from Utility.GuiWatchdog import GuiWatchdog
 
 from Windows.Control import ControlWindow
 from Windows.Monitor import MonitorWindow
@@ -209,6 +210,11 @@ class MainWindow(QMainWindow):
         # restore popped out panels after the main window is shown
         QTimer.singleShot(0, self.restorePopouts)
         QTimer.singleShot(0, self.showMigrationError)
+
+        # logs if the GUI thread is blocked (frozen GUI) with the place in the code; started after the startup, which
+        # takes a while on purpose (database, connections)
+        self.gui_watchdog = GuiWatchdog(DefaultParams.gui_block_warning, parent=self)
+        QTimer.singleShot(5000, self.gui_watchdog.start)
 
     def showMigrationError(self):
         """Shows if the old pressure data could not be moved to the new table"""
@@ -461,6 +467,9 @@ class MainWindow(QMainWindow):
         if self.legacy_pressure is not None and self.legacy_pressure.isBusy():
             # only reads or one transaction: stopping it changes nothing
             self.legacy_pressure.cancelAndWait()
+
+        # closing takes a while (connections, database): not a block to report
+        self.gui_watchdog.stop()
 
         # show splash screen while shutting down
         screen = QApplication.primaryScreen().availableVirtualGeometry()
