@@ -2,9 +2,41 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.132 (2026-11-06)
+
+**PSU/EBIS: channels can be renamed in the panels, the script editor lists them for channel arguments**
+
+The channel names of the PSU (MCP Front/Back, Anode, Cathode LSD, Focus LSD) were hardcoded, the EBIS names came from
+DefaultParams; scripts only use numbers, and for the EBIS the numbers of scripts are the physical MICC channels
+(Cathode 0, Repeller 1, DT1 2, DT2 3, DT3 4, heating 10), which is easy to get wrong.
+
+Config/GlobalConf.py: getChannelNames(device, defaults) / setChannelName(device, index, name) (settings group
+channel_names/<device>/<index>, empty = default again); GlobalConf.device_channels = {device: {script channel: name}},
+filled by the panels.
+
+Utility/ChannelRows.py: VoltageChannelRow(rename=callback): double-click on the name calls it (tooltip says so);
+setName() changes label and all tooltips (also of the current limit row, CurrentLimitRow.setName);
+askChannelName() dialog (shows the channel number of scripts and the default).
+
+Windows/PSU.py, Windows/EBIS.py: names from the settings, renameChannel() (double-click), stored, rows updated,
+device_channels updated (EBIS mapped to the MICC channels + "Cathode heating"); EBIS also renames the headers of the
+potential difference table and uses the names in its warnings. The database columns do not depend on the names.
+
+Utility/ScriptEditor.py: inside "DEVICE:function(" at a parameter whose name contains "channel" (e.g. voltageSet,
+measureVoltage) the list of the channels with names is shown (also right after choosing the function from the
+completion, after "," and while typing digits, filtered by the typed digits); other parameters and devices without
+names show nothing.
+
+README: Scripts section (channel list), TODOs.
+
+Tested (no device): rename PSU channel (label, tooltips, limit row, registry), cancel, double-click, empty = default,
+stored for a new panel; EBIS registry with MICC numbers, rename updates the difference table; editor lists 4 PSU
+channels after "PSU:voltageSet(", nothing for the voltage argument, EBIS list incl. 10, filter by "1", insertion;
+background connect, EBIS differences, editor, script, hang tests and GUI startup test: ALL OK.
+
 ## v0.1.131 (2026-11-06)
 
-**Script editor: Tab/Shift+Tab for selected lines, Ctrl+/ comments, find/replace; file changed outside is noticed**
+**Script editor: Tab/Shift+Tab for selected lines, Ctrl+/ comments, find/replace; file changed outside is noticed** (15a6de6)
 
 Utility/ScriptEditor.py (ScriptEditor):
 - Tab with a selection over several lines indents all of them by one tab, Shift+Tab removes one level (a tab or up

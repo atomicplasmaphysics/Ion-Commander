@@ -317,7 +317,7 @@ class GlobalConf:
     title = 'Ion Commander'
 
     # version (single source of truth - update only here)
-    version = '0.1.131'
+    version = '0.1.132'
 
     # logger
     logger = logging.getLogger(title)
@@ -363,6 +363,12 @@ class GlobalConf:
     ebis_interlock_group_name = 'ebis_interlock'
     ebis_heating_ramp_name = 'ebis_heating_ramp'
     ebis_interlock_gauge_name = 'ebis_interlock_gauge'
+
+    # names of the channels of PSU/EBIS given by the user (group/<device>/<index>), defaults in the panels
+    channel_names_group_name = 'channel_names'
+    # channel numbers of the CommandServer -> names in the panels, e.g. {'PSU': {0: 'MCP Front/Back', ...}}; filled by the
+    # PSU/EBIS panels, used by the script editor while typing a channel argument
+    device_channels: dict[str, dict[int, str]] = {}
 
     # EBIS allowed potential differences between the channels
     ebis_differences_group_name = 'ebis_potential_differences'
@@ -630,6 +636,38 @@ class GlobalConf:
 
         gauge = GlobalConf.settings.value(GlobalConf.ebis_interlock_gauge_name, defaultValue='', type=str)
         return limits, gauge
+
+    @staticmethod
+    def getChannelNames(device: str, defaults: list[str]) -> list[str]:
+        """
+        Names of the channels of a panel: the names given by the user, else the defaults
+
+        :param device: e.g. "PSU"
+        :param defaults: default names (index = channel of the panel)
+        """
+
+        names = []
+        for index, default in enumerate(defaults):
+            name = GlobalConf.settings.value(f'{GlobalConf.channel_names_group_name}/{device}/{index}', defaultValue='', type=str).strip()
+            names.append(name or default)
+        return names
+
+    @staticmethod
+    def setChannelName(device: str, index: int, name: str):
+        """
+        Stores the name of a channel given by the user ('' : the default name again)
+
+        :param device: e.g. "PSU"
+        :param index: channel of the panel
+        :param name: new name
+        """
+
+        key = f'{GlobalConf.channel_names_group_name}/{device}/{index}'
+        if name.strip():
+            GlobalConf.settings.setValue(key, name.strip())
+        else:
+            GlobalConf.settings.remove(key)
+        GlobalConf.settings.sync()
 
     @staticmethod
     def updateEBISDifferences(enabled: bool = None, limits: dict[tuple[int, int], float] = None):

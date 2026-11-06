@@ -14,6 +14,8 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import QCompleter, QToolTip, QWidget, QHBoxLayout, QLineEdit, QPushButton, QCheckBox, QLabel, QToolButton
 
 
+from Config.GlobalConf import GlobalConf
+
 from Utility.Layouts import FileEditor
 
 
@@ -461,11 +463,16 @@ class ScriptEditor(FileEditor):
 
     # completion
 
+    def channelNames(self, device: str) -> dict[int, str]:
+        """Channel numbers of a device -> names in its panel (PSU/EBIS, empty if unknown)"""
+        return GlobalConf.device_channels.get(device, {})
+
     def completionContext(self) -> tuple[str, str, str] | None:
         """
         What can be completed at the cursor
 
-        :returns: ('function', device, prefix), ('start', '', prefix) or None
+        :returns: ('function', device, prefix), ('channel', device, prefix) for a channel argument of a device with
+            channel names, ('start', '', prefix) or None
         """
 
         cursor = self.textCursor()
@@ -473,6 +480,20 @@ class ScriptEditor(FileEditor):
             return None
         line = cursor.block().text()[:cursor.positionInBlock()]
         if line.lstrip('\t').startswith('#'):
+            return None
+        # channel argument: "DEVICE:function(..." with the cursor in a parameter named "channel" (digits typed so far)
+        match = re.search(r'([A-Za-z_]\w*):([A-Za-z_]\w*)\(([^()]*)$', line)
+        if match:
+            device, name, arguments = match.groups()
+            parts = arguments.split(',')
+            prefix = parts[-1].strip()
+            function = self.catalog.function(device, name)
+            index = len(parts) - 1
+            if (
+                function is not None and index < len(function.parameters) and 'channel' in function.parameters[index].lower()
+                and self.channelNames(device) and re.fullmatch(r'\d*', prefix)
+            ):
+                return 'channel', device, prefix
             return None
         # function after "DEVICE:" (also after ";" for several commands)
         match = re.search(r'(?:^\t*|;\s*)([A-Za-z_]\w*):(\w*)$', line)
@@ -521,7 +542,20 @@ class ScriptEditor(FileEditor):
         kind, device, prefix = context
 
         self.completion_model.clear()
-        if kind == 'function':
+        if kind == 'channel':
+            for number, name in self.channelNames(device).items():
+                if not str(number).startswith(prefix):
+                    continue
+                item = QStandardItem(f'{number}  {name}')
+                item.setData(str(number), self.completion_role)
+                item.setData(str(number), self.insert_role)
+                item.setData('channel', self.kind_role)
+                item.setData('', Qt.ItemDataRole.ToolTipRole)
+                self.completion_model.appendRow(item)
+            if self.completion_model.rowCount() == 1 and self.completion_model.item(0).data(self.completion_role) == prefix:
+                self.hideCompletion()
+                return
+        elif kind == 'function':
             functions = self.catalog.functions(device)
             for name in self.matches(prefix, list(functions)):
                 function = functions[name]
@@ -584,6 +618,17 @@ class ScriptEditor(FileEditor):
             QTimer.singleShot(0, lambda: self.updateCompletion(force=True))
         elif kind == 'function':
             self.showCallTip()
+            # a function whose first argument is a channel: show the channels
+            QTimer.singleShot(0, self.completeChannel)
+        elif kind == 'channel':
+            self.showCallTip()
+
+    def completeChannel(self):
+        """Shows the channel names if the cursor is at a channel argument"""
+
+        context = self.completionContext()
+        if context is not None and context[0] == 'channel':
+            self.updateCompletion(force=True)
 
     def showCompletionDoc(self, index: QModelIndex):
         """Documentation of the highlighted entry next to the popup"""
@@ -768,6 +813,7 @@ class ScriptEditor(FileEditor):
             self.hideCompletion()
         if text in '(,' and text:
             self.showCallTip()
+            self.completeChannel()
         elif text == ')':
             QToolTip.hideText()
 

@@ -19,7 +19,7 @@ from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, Indi
 from Utility.AutoReconnect import AutoReconnect
 from Utility.BackgroundConnect import BackgroundConnect
 from Utility.Dialogs import showMessageBox
-from Utility.ChannelRows import nominalMaxima, VoltageChannelRow, CurrentLimitRow
+from Utility.ChannelRows import askChannelName, nominalMaxima, VoltageChannelRow, CurrentLimitRow
 from Utility.Icons import getIcon
 
 from Connection.USBPorts import getComports
@@ -136,8 +136,10 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
             (QLabel('Limit [mA]'), 2)
         )
 
-        # one row per channel
-        self.channel_names = ['MCP Front/Back', 'Anode', 'Cathode LSD', 'Focus LSD']
+        # one row per channel (the channel of the row is the channel of the device and of scripts), the names can be
+        # changed by double-clicking them
+        self.default_channel_names = ['MCP Front/Back', 'Anode', 'Cathode LSD', 'Focus LSD']
+        self.channel_names = GlobalConf.getChannelNames('PSU', self.default_channel_names)
         self.limit_rows = [
             CurrentLimitRow(name, channel, self.setCurrentLimit, input_range=(DefaultParams.psu_current_limit_minimum, DefaultParams.psu_current_limit_maximum))
             for channel, name in enumerate(self.channel_names)
@@ -155,10 +157,12 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
                 voltage_deviation=self.voltage_deviation,
                 current_maximum=self.current_maximum,
                 voltage_decimals=DefaultParams.psu_voltage_decimals,
-                voltage_step=10 ** -DefaultParams.psu_voltage_decimals
+                voltage_step=10 ** -DefaultParams.psu_voltage_decimals,
+                rename=self.renameChannel
             )
             for channel, name in enumerate(self.channel_names)
         ]
+        self.publishChannelNames()
 
         # Ramp Group Box
         self.ramp_group_box = QGroupBox('Ramp')
@@ -567,6 +571,22 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.connect()
         # connecting runs in the background: the result is logged by connectFinished/connectFailed
         self.auto_reconnect.logManual(was_connected, None if self.connecting else self.indicator_connection.value())
+
+    def publishChannelNames(self):
+        """Channel numbers of scripts -> names, for the script editor"""
+        GlobalConf.device_channels['PSU'] = dict(enumerate(self.channel_names))
+
+    def renameChannel(self, channel: int):
+        """Asks for a new name of a channel (double-click on its name), stored in the settings"""
+
+        name = askChannelName(self.parentWidget(), 'PSU', channel, self.channel_names[channel], self.default_channel_names[channel])
+        if name is None:
+            return
+        GlobalConf.setChannelName('PSU', channel, name)
+        self.channel_names[channel] = name or self.default_channel_names[channel]
+        self.channel_rows[channel].setName(self.channel_names[channel])
+        self.publishChannelNames()
+        GlobalConf.logger.info(f'PSU: channel {channel} renamed to "{self.channel_names[channel]}"')
 
     def connectionLost(self):
         """Called if the connection to the device was lost: disconnects and tries to reconnect periodically"""

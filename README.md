@@ -118,6 +118,8 @@ While typing, statements and devices are completed at the beginning of a line, a
 function is shown next to the list, its signature while typing the arguments, and when hovering over a function. Unknown devices or
 functions (typos), calls whose arguments do not fit the function (e.g. `PSU:voltageSet(5)` misses the voltage, `PSU:measureVoltage`
 misses the brackets) and the faulty line of the syntax check are underlined in red; hovering shows the reason.
+While typing a channel argument of PSU/EBIS (e.g. `PSU:voltageSet(`), the channels are listed with their names from the panels
+(double-click on a channel name in the PSU/EBIS panel renames it).
 `Tab`/`Shift+Tab` indent/unindent all selected lines, `Ctrl+/` (also `Ctrl+Shift+7`) comments them out or in, `Ctrl+F`
 opens the find bar below the editor (`Ctrl+H`: replace; Enter = next, Shift+Enter = previous, "All" replaces all, Escape closes it).
 If the open script file is changed outside of the program (other editor, git), an unchanged editor reloads it; with unsaved
@@ -368,7 +370,8 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Script check: unknown devices/functions are underlined and listed in the info label (found `LASER:rfSet` in `example.lsd`/README, correct is `LASER:rlSet`)
 - [x] Script check: compare the number of arguments with the signature of the function (e.g. `PSU:voltageSet(5)` misses the voltage, also unknown keywords and missing brackets)
 - [ ] Script check: also check the types/ranges of constant arguments (e.g. channel numbers of the PSU, voltage limits of the panels)
-- [ ] Script editor: show the channel names of PSU/EBIS while typing the channel argument (search/replace and comment are done) -> channels of PSU/EBIS renameable in the GUI
+- [x] Script editor: channel names of PSU/EBIS while typing a channel argument (list "0  MCP Front/Back", ...; EBIS with the MICC channel numbers of scripts incl. 10 = cathode heating); the channel names of PSU and EBIS can be changed in the panels (double-click on the name, empty = default, stored in the settings, also in the EBIS potential difference table)
+- [ ] Channel names: show them in the History tab (column names of the PSU/EBIS tables are fixed) and in the PSU ramp
 - [x] Dry-run of a script that lists all steps without sending them (button "Dry run", with planned start times and the check of every command)
 - [x] Progress bar with the time until the next step and the remaining time
 - [ ] Script steps that take longer than the interval: warn and show the real remaining time (the plan assumes commands take no time)

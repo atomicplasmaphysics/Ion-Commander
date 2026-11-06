@@ -19,7 +19,7 @@ from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, Indi
 from Utility.AutoReconnect import AutoReconnect
 from Utility.BackgroundConnect import BackgroundConnect
 from Utility.Dialogs import showMessageBox
-from Utility.ChannelRows import nominalMaxima, VoltageChannelRow, CurrentLimitRow
+from Utility.ChannelRows import askChannelName, nominalMaxima, VoltageChannelRow, CurrentLimitRow
 from Utility.Interlock import PressureInterlock, InterlockLimits, InterlockResult
 from Utility.Icons import getIcon
 from Utility.PotentialDifferences import checkDifferences, askDifferenceViolation, DifferenceAnswer, PotentialDifferenceTable, PotentialDifferenceDialog
@@ -161,8 +161,9 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
             (QLabel('Limit [mA]'), 2)
         )
 
-        # one row per channel (index = logical channel, see <channel_dict> for the physical channels)
-        self.channel_names = list(DefaultParams.ebis_channel_names)
+        # one row per channel (index = logical channel, see <channel_dict> for the physical channels), the names can be
+        # changed by double-clicking them
+        self.channel_names = GlobalConf.getChannelNames('EBIS', DefaultParams.ebis_channel_names)
         # the cathode allows a higher current limit than the drift tubes and the repeller
         self.limit_rows = [
             CurrentLimitRow(
@@ -188,7 +189,8 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
                 voltage_deviation=self.voltage_deviation,
                 current_maximum=self.current_maximum,
                 voltage_decimals=DefaultParams.ebis_voltage_decimals,
-                voltage_step=10 ** -DefaultParams.ebis_voltage_decimals
+                voltage_step=10 ** -DefaultParams.ebis_voltage_decimals,
+                rename=self.renameChannel
             )
             for channel, name in enumerate(self.channel_names)
         ]
@@ -438,6 +440,7 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.differences_vbox.addWidget(self.status_differences)
 
         self.all_channels_selector = [channel for _, channel in self.channel_dict.items()]
+        self.publishChannelNames()
 
         # grouped lists (the device callbacks work with these lists, index 5 is the cathode heating)
         self.spinbox_voltages = [row.spinbox_voltage for row in self.channel_rows]
@@ -668,6 +671,27 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
                 return True
             if answer == DifferenceAnswer.abort:
                 return False
+
+    def publishChannelNames(self):
+        """Channel numbers of scripts (physical MICC channels) -> names, for the script editor"""
+
+        names = {self.channel_dict[channel]: name for channel, name in enumerate(self.channel_names)}
+        names[self.channel_dict[5]] = 'Cathode heating'
+        GlobalConf.device_channels['EBIS'] = dict(sorted(names.items()))
+
+    def renameChannel(self, channel: int):
+        """Asks for a new name of a channel (double-click on its name), stored in the settings"""
+
+        default = DefaultParams.ebis_channel_names[channel]
+        name = askChannelName(self.parentWidget(), 'EBIS', self.channel_dict[channel], self.channel_names[channel], default)
+        if name is None:
+            return
+        GlobalConf.setChannelName('EBIS', channel, name)
+        self.channel_names[channel] = name or default
+        self.channel_rows[channel].setName(self.channel_names[channel])
+        self.table_differences.setNames(self.channel_names)
+        self.publishChannelNames()
+        GlobalConf.logger.info(f'EBIS: channel {channel} (MICC channel {self.channel_dict[channel]}) renamed to "{self.channel_names[channel]}"')
 
     def saveDifferences(self):
         """The table of the allowed potential differences was edited: valid values are stored immediately"""
