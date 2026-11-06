@@ -291,7 +291,7 @@ files (and shown as tooltip in the script editor). Set functions return `None` u
 
 ### PSU
 
-PSU panel (Control tab), ISEG crate power supply. Class `ISEGConnection` in `Connection/ISEG.py`, 139 functions.
+PSU panel (Control tab), ISEG crate power supply. Class `ISEGConnection` in `Connection/ISEG.py`, 156 functions.
 
 | Function | Arguments | Description |
 |---|---|---|
@@ -422,10 +422,27 @@ PSU panel (Control tab), ISEG crate power supply. Class `ISEGConnection` in `Con
 | `readVoltageNominal` | `(channel: int \| str \| list)` | Query the channel voltage nominal Vnom in Volt |
 | `readVoltageOn` | `(channel: int \| str \| list)` | Query the channel control bit Set On |
 | `resetDevice` | `()` | Reset the device to save values: • turn high voltage off with ramp for all channel • set voltage set Vset to zero for all channels • set current set Iset to the current nominal for all channels |
+| `systemUserCalibrationActiveGet` | `(channel: int \| str \| list)` | MICC user calibration: True if the user calibration of the channel is active |
+| `systemUserCalibrationActiveSet` | `(channel: int, state: bool \| int)` | MICC user calibration: activates/deactivates the user calibration of the channel (only in configuration mode) |
+| `systemUserCalibrationLoad` | `(channel: int)` | MICC user calibration: reads back the stored configuration of the channel, discards all changes since the last WRITE (only in configuration mode) |
+| `systemUserCalibrationWrite` | `(channel: int)` | MICC user calibration: performs the user calibration of the channel and stores all configured and calculated values PERMANENTLY in the flash memory of the device (only in configuration mode) |
 | `systemUserConfigurationGet` | `()` | Returns 1 in configuration mode, otherwise 0 |
 | `systemUserConfigurationReset` | `()` | Set the device back to normal mode |
 | `systemUserConfigurationSave` | `()` | SHR: Saves the changed output mode or polarity to icsConfig.xml |
 | `systemUserConfigurationSet` | `(serial_number: int)` | Set the device to configuration mode to change the CAN bitrate or address. Only possible if all channels are off. As parameter, the device serial number must be given. For MICC, this also switches the device in a mode where user calibration is possible. |
+| `systemUserCurrentLimitGet` | `(channel: int \| str \| list)` | MICC user calibration: software current limit of the channel in Ampere (appears as nominal current in normal operation) |
+| `systemUserCurrentLimitSet` | `(channel: int, limit: float)` | MICC user calibration: sets the software current limit of the channel in Ampere (0 ... Inom,hw; only in configuration mode, stored with <systemUserCalibrationWrite>) |
+| `systemUserCurrentNominalGet` | `(channel: int \| str \| list)` | MICC user calibration: hardware nominal current Inom,hw of the channel in Ampere |
+| `systemUserCurrentNominalSet` | `(channel: int, nominal: float)` | MICC user calibration: sets the hardware nominal current Inom,hw of the channel in Ampere (must match the hardware of the module; only in configuration mode, stored with <systemUserCalibrationWrite>) |
+| `systemUserEPUGet` | `(channel: int \| str \| list)` | MICC user calibration: True if the channel is configured as EPU (electronic polarity switch by the sign of Vset) |
+| `systemUserEPUSet` | `(channel: int, state: bool \| int)` | MICC user calibration: configures the channel as EPU or not (only in configuration mode, stored with <systemUserCalibrationWrite>) |
+| `systemUserIdentificationGet` | `(channel: int)` | MICC user calibration: chip ID of the module of the channel, e.g. 123456ABCDEF |
+| `systemUserSerialGet` | `(channel: int)` | MICC user calibration: serial number of the module of the channel (user information) |
+| `systemUserSerialSet` | `(channel: int, serial_number: int)` | MICC user calibration: sets the serial number of the module of the channel (user information, only in configuration mode) |
+| `systemUserVoltageLimitGet` | `(channel: int \| str \| list)` | MICC user calibration: software voltage limit of the channel in Volt (appears as nominal voltage in normal operation) |
+| `systemUserVoltageLimitSet` | `(channel: int, limit: float)` | MICC user calibration: sets the software voltage limit of the channel in Volt (0 ... Vnom,hw; only in configuration mode, stored with <systemUserCalibrationWrite>) |
+| `systemUserVoltageNominalGet` | `(channel: int \| str \| list)` | MICC user calibration: hardware nominal voltage Vnom,hw of the channel in Volt |
+| `systemUserVoltageNominalSet` | `(channel: int, nominal: float)` | MICC user calibration: sets the hardware nominal voltage Vnom,hw of the channel in Volt (must match the hardware of the module; only in configuration mode, stored with <systemUserCalibrationWrite>) |
 | `voltageBoundarySet` | `(channel: int, voltage: float)` | Set the channel voltage bounds Vbounds in Volt |
 | `voltageEmergencyClear` | `(channel: int \| str \| list)` | Clear the channel from state emergency off. The channel goes to state off. |
 | `voltageEmergencyOff` | `(channel: int \| str \| list)` | Shut down the channel High Voltage (without ramp). The channel stays in Emergency Off until the command EMCY˽CLR is given. |

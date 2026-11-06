@@ -30,6 +30,9 @@ WAIT 2
 PRESSURE:getPressure(0)
 PSU:measureVoltage(0)
 ELECTROMETER:getLastData()
+# EBIS (MICC) user calibration, only read (the Set/Write commands need the configuration mode and are refused otherwise;
+# iseg recommends its tool "iseg Micc Config" for the calibration). Remove the "#" to read the values of channel 0:
+#EBIS:systemUserVoltageNominalGet(0);EBIS:systemUserCalibrationActiveGet(0)
 # 5 readings: mean, standard deviation and number of valid readings, each in its own column of the results CSV
 # (value = mean, value_2 = std, value_3 = n, unit A)
 ELECTROMETER:readAverage(5)

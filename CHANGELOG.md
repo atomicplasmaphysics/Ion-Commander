@@ -2,9 +2,33 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.130 (2026-11-06)
+
+**ISEG: MICC user calibration commands (connection only, no GUI)**
+
+Connection/ISEG.py, the "# TODO: implement MICC user calibration commands" is done after the iseg SCPI Programmers
+Guide (2023-10-12, table 20 "SCPI commands for MICC user calibration", MICC firmware 4.xx):
+- Get (also for several channels like the other read functions): systemUserVoltageNominalGet, systemUserVoltageLimitGet,
+  systemUserCurrentNominalGet, systemUserCurrentLimitGet (units removed), systemUserEPUGet,
+  systemUserCalibrationActiveGet (bool), systemUserSerialGet, systemUserIdentificationGet (chip ID)
+- Set (one channel): systemUserVoltageNominalSet, systemUserVoltageLimitSet, systemUserCurrentNominalSet,
+  systemUserCurrentLimitSet, systemUserEPUSet, systemUserCalibrationActiveSet, systemUserSerialSet,
+  systemUserCalibrationWrite (stores PERMANENTLY in the flash), systemUserCalibrationLoad (discards changes)
+- the device only accepts Set/Write/Load in configuration mode (systemUserConfigurationSet(<serial number>)), so they
+  query :SYSTEM:USER:CONFIG? first and raise ValueError without sending anything if the mode is off
+- iseg recommends its tool "iseg Micc Config"; nothing of this is used by the GUI (as requested), the functions are
+  available via CommandServer/scripts (function reference regenerated)
+
+Scripts/example.lsd: commented read-only line EBIS:systemUserVoltageNominalGet(0);EBIS:systemUserCalibrationActiveGet(0).
+README: TODOs.
+
+Tested with a fake serial layer (no device): every command string as in the guide (values in the format of the
+other set commands), answers with units parsed, several channels, outside configuration mode only the query of the
+mode is sent and ValueError raised; example script test: ALL OK.
+
 ## v0.1.129 (2026-11-06)
 
-**Laser: state changes as events, fault/warning history and connections in the panel**
+**Laser: state changes as events, fault/warning history and connections in the panel** (cd4ee09)
 
 Windows/Laser.py:
 - changes of the system state, shutter, pulsing and key switch are logged as events (History tab, log):

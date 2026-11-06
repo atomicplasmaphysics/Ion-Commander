@@ -299,7 +299,8 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Monaco: `python -m Connection.Monaco` reads the status of the laser (only queries, no laser/shutter/pulsing changes)
 - [x] Monaco: fault/warning history and connections in the Laser panel: button "History..." (Faults group) opens a dialog with the fault history (`?FH`), warning history (`?WH`) and connections (`?SESSIONS`), only queries; the panel shows the connections every 10 updates with a red LED and the event `foreign_control` if another connection (e.g. a stale USB session) has the control
 - [ ] Monaco: show the datalogger (e.g. chiller temperature, faults of the last days) in the Laser panel or the History tab
-- [ ] ISEG: implement MICC user calibration commands (`# TODO` in `Connection/ISEG.py`)
+- [x] ISEG: MICC user calibration commands (programmers guide table 20) in `Connection/ISEG.py`: systemUserVoltage/CurrentNominal/Limit Get/Set, EPU, CalibrationActive, Serial, Identification, CalibrationWrite/Load; Set/Write/Load are refused before sending if the MICC is not in configuration mode; not used by the GUI (only CommandServer/scripts)
+- [ ] ISEG: read the MICC user calibration of the EBIS once with the real device (read-only commands) and compare with iseg Micc Config
 - [x] Include the device name in error messages of `ThreadedConnection.handleError`
 - [x] Startup check of the packages (`Utility/Requirements.py`, from `requirements.txt`): a missing or broken package stops with a message box and the pip command instead of a traceback, wrong versions and missing optional packages (harvesters) are logged as warnings (test: `python -m Utility.Requirements`)
 - [x] Add the optional camera packages (harvesters, PySpin) and the Thorlabs/Spinnaker drivers to the installation notes in the README

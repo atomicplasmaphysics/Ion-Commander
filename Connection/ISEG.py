@@ -823,7 +823,115 @@ class ISEGConnection(COMConnection):
         state_str = 'HV_OK' if state else 'HV_NOT_OK'
         self._queryAndReturn(f':CONF:HVMICC {state_str}')
 
-    # TODO: implement MICC user calibration commands
+    # ------------------------------------------------------------------ MICC user calibration (MICC firmware 4.xx)
+    # iseg SCPI Programmers Guide, table 20. iseg recommends its tool "iseg Micc Config" for the calibration, these
+    # commands are for reference/scripts. All Set/Write/Load commands are only accepted in configuration mode
+    # (<systemUserConfigurationSet> with the serial number of the device, all channels off); they are refused here
+    # before anything is sent if the device is not in configuration mode. Nothing of this is used by the GUI.
+
+    def _requireUserConfiguration(self, command: str):
+        """Raises ValueError if the MICC is not in configuration mode (the command would be ignored by the device)"""
+
+        if self.systemUserConfigurationGet() != 1:
+            raise ValueError(f'MICC user calibration: "{command}" needs the configuration mode (systemUserConfigurationSet(<serial number>) first)')
+
+    def _userCalibrationSet(self, command: str, value: str, channel: int):
+        """Sends a user calibration command for one channel (only in configuration mode)"""
+
+        command = f':SYS:USER:{command} {value},(@{int(channel)})'
+        self._requireUserConfiguration(command)
+        self._queryAndReturn(command)
+
+    def systemUserVoltageNominalGet(self, channel: int | str | list) -> float | list[float]:
+        """MICC user calibration: hardware nominal voltage Vnom,hw of the channel in Volt"""
+        channel, number_channels = convertInChannelString(channel)
+        return self._queryAndReturnFloatOrList(f':SYS:USER:VOLT:NOM? (@{channel})', number_channels, 'V')
+
+    def systemUserVoltageNominalSet(self, channel: int, nominal: float):
+        """
+        MICC user calibration: sets the hardware nominal voltage Vnom,hw of the channel in Volt (must match the hardware
+        of the module; only in configuration mode, stored with <systemUserCalibrationWrite>)
+        """
+        self._userCalibrationSet('VOLT:NOM', convertToString(nominal), channel)
+
+    def systemUserVoltageLimitGet(self, channel: int | str | list) -> float | list[float]:
+        """MICC user calibration: software voltage limit of the channel in Volt (appears as nominal voltage in normal operation)"""
+        channel, number_channels = convertInChannelString(channel)
+        return self._queryAndReturnFloatOrList(f':SYS:USER:VOLT:LIM? (@{channel})', number_channels, 'V')
+
+    def systemUserVoltageLimitSet(self, channel: int, limit: float):
+        """
+        MICC user calibration: sets the software voltage limit of the channel in Volt (0 ... Vnom,hw; only in configuration
+        mode, stored with <systemUserCalibrationWrite>)
+        """
+        self._userCalibrationSet('VOLT:LIM', convertToString(limit), channel)
+
+    def systemUserCurrentNominalGet(self, channel: int | str | list) -> float | list[float]:
+        """MICC user calibration: hardware nominal current Inom,hw of the channel in Ampere"""
+        channel, number_channels = convertInChannelString(channel)
+        return self._queryAndReturnFloatOrList(f':SYS:USER:CURR:NOM? (@{channel})', number_channels, 'A')
+
+    def systemUserCurrentNominalSet(self, channel: int, nominal: float):
+        """
+        MICC user calibration: sets the hardware nominal current Inom,hw of the channel in Ampere (must match the hardware
+        of the module; only in configuration mode, stored with <systemUserCalibrationWrite>)
+        """
+        self._userCalibrationSet('CURR:NOM', convertToString(nominal), channel)
+
+    def systemUserCurrentLimitGet(self, channel: int | str | list) -> float | list[float]:
+        """MICC user calibration: software current limit of the channel in Ampere (appears as nominal current in normal operation)"""
+        channel, number_channels = convertInChannelString(channel)
+        return self._queryAndReturnFloatOrList(f':SYS:USER:CURR:LIM? (@{channel})', number_channels, 'A')
+
+    def systemUserCurrentLimitSet(self, channel: int, limit: float):
+        """
+        MICC user calibration: sets the software current limit of the channel in Ampere (0 ... Inom,hw; only in
+        configuration mode, stored with <systemUserCalibrationWrite>)
+        """
+        self._userCalibrationSet('CURR:LIM', convertToString(limit), channel)
+
+    def systemUserEPUGet(self, channel: int | str | list) -> bool | list[bool]:
+        """MICC user calibration: True if the channel is configured as EPU (electronic polarity switch by the sign of Vset)"""
+        channel, number_channels = convertInChannelString(channel)
+        result = [int(value) == 1 for value in self._queryAndReturnList(f':SYS:USER:EPU? (@{channel})')]
+        return result[0] if number_channels == 1 else result
+
+    def systemUserEPUSet(self, channel: int, state: bool | int):
+        """MICC user calibration: configures the channel as EPU or not (only in configuration mode, stored with <systemUserCalibrationWrite>)"""
+        self._userCalibrationSet('EPU', '1' if state else '0', channel)
+
+    def systemUserCalibrationActiveGet(self, channel: int | str | list) -> bool | list[bool]:
+        """MICC user calibration: True if the user calibration of the channel is active"""
+        channel, number_channels = convertInChannelString(channel)
+        result = [int(value) == 1 for value in self._queryAndReturnList(f':SYS:USER:ACTIVE? (@{channel})')]
+        return result[0] if number_channels == 1 else result
+
+    def systemUserCalibrationActiveSet(self, channel: int, state: bool | int):
+        """MICC user calibration: activates/deactivates the user calibration of the channel (only in configuration mode)"""
+        self._userCalibrationSet('ACTIVE', '1' if state else '0', channel)
+
+    def systemUserSerialGet(self, channel: int) -> int:
+        """MICC user calibration: serial number of the module of the channel (user information)"""
+        return self._queryAndReturnInt(f':SYS:USER:SERIAL? (@{int(channel)})')
+
+    def systemUserSerialSet(self, channel: int, serial_number: int):
+        """MICC user calibration: sets the serial number of the module of the channel (user information, only in configuration mode)"""
+        self._userCalibrationSet('SERIAL', str(int(serial_number)), channel)
+
+    def systemUserIdentificationGet(self, channel: int) -> str:
+        """MICC user calibration: chip ID of the module of the channel, e.g. 123456ABCDEF"""
+        return self._queryAndReturn(f':SYS:USER:IDENT? (@{int(channel)})')
+
+    def systemUserCalibrationWrite(self, channel: int):
+        """
+        MICC user calibration: performs the user calibration of the channel and stores all configured and calculated
+        values PERMANENTLY in the flash memory of the device (only in configuration mode)
+        """
+        self._userCalibrationSet('CALIB', 'WRITE', channel)
+
+    def systemUserCalibrationLoad(self, channel: int):
+        """MICC user calibration: reads back the stored configuration of the channel, discards all changes since the last WRITE (only in configuration mode)"""
+        self._userCalibrationSet('CALIB', 'LOAD', channel)
 
 
 def assertionTest():
