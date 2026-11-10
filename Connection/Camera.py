@@ -203,10 +203,12 @@ class CameraConnection:
 
     # time between two checks for a new image in s (the GIL is released in between)
     poll_interval = 0.005
-    # number of image buffers of the stream (harvesters announces only 3 by default, None: default of the backend)
-    num_buffers: int | None = None
-    # maximum frame rate of the camera in fps (None: as fast as the exposure allows)
-    frame_rate_limit: float | None = None
+    # number of image buffers of the stream (harvesters announces only 3 by default, None: default of the backend);
+    # with 3 buffers the stream stalled about every 3.4 h (soak test 2026-11-06), with 10 buffers and 35 fps not once in 24 h
+    num_buffers: int | None = 10
+    # maximum frame rate of the camera in fps (None: as fast as the exposure allows); the live image takes one every
+    # 30 ms, so more images are only dropped and load the USB (98 fps: 153 MB/s, 35 fps: 54 MB/s)
+    frame_rate_limit: float | None = 35.
 
     def __init__(self, camera_id: str, timeout: int = 2000):
         self.camera_id = str(camera_id)
@@ -368,10 +370,18 @@ class CameraConnection:
 
         minimum, maximum = self.getExposureRange()
         exposure = float(np.clip(exposure, minimum, maximum))
-        if self.backend == 'pyspin':
-            self._camera.ExposureTime.SetValue(exposure)
-        elif self.backend == 'harvesters':
-            self._node('ExposureTime').value = exposure
+        # the frame rate limit also limits the exposure time (1/35 fps = 28 ms): lift it, set the exposure and limit
+        # the frame rate again (capped at what the exposure allows)
+        if self.frame_rate_limit is not None:
+            self.setFrameRateLimit(None)
+        try:
+            if self.backend == 'pyspin':
+                self._camera.ExposureTime.SetValue(exposure)
+            elif self.backend == 'harvesters':
+                self._node('ExposureTime').value = exposure
+        finally:
+            if self.frame_rate_limit is not None:
+                self.setFrameRateLimit(self.frame_rate_limit)
         # a long exposure is no timeout
         self.timeout = max(self.minimum_timeout, int(2 * exposure / 1000 + 1000))
 
@@ -385,10 +395,17 @@ class CameraConnection:
     def getExposureRange(self) -> tuple[float, float]:
         """Returns (minimum, maximum) of the exposure time in µs"""
 
-        if self.backend == 'pyspin':
-            return float(self._camera.ExposureTime.GetMin()), float(self._camera.ExposureTime.GetMax())
-        node = self._node('ExposureTime')
-        return float(node.min), float(node.max)
+        # without the frame rate limit, which would also limit the maximum exposure time
+        if self.frame_rate_limit is not None:
+            self.setFrameRateLimit(None)
+        try:
+            if self.backend == 'pyspin':
+                return float(self._camera.ExposureTime.GetMin()), float(self._camera.ExposureTime.GetMax())
+            node = self._node('ExposureTime')
+            return float(node.min), float(node.max)
+        finally:
+            if self.frame_rate_limit is not None:
+                self.setFrameRateLimit(self.frame_rate_limit)
 
     def setGain(self, gain: float):
         """Sets the gain in dB (clipped to the allowed range)"""

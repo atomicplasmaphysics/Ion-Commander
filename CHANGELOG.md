@@ -2,9 +2,28 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.140 (2026-11-10)
+
+**Camera: 10 stream buffers and a 35 fps frame rate limit by default (no stalls in the 24 h soak test)** (de7802f)
+
+Soak test results (Utility/CameraSoak.py, same CameraConnection and 30 ms interval as the live image):
+- 3 buffers (harvesters default), camera at 98 fps: 2 stalls in 6.7 h (after 87 s and 4 h 21 min). The camera kept
+  answering, but the stream counters froze with all buffers queued to the driver; a restart of the acquisition
+  recovered within 6 s.
+- 10 buffers, 35 fps limit: 0 stalls in 24 h (2.77 million images, none lost or incomplete, 54 instead of 153 MB/s on
+  the USB, about 170 instead of 4000 dropped images per minute).
+
+Connection/Camera.py:
+- CameraConnection.num_buffers = 10 and frame_rate_limit = 35 fps by default (None restores the backend behaviour)
+- setExposure()/getExposureRange() lift the frame rate limit while they set/read the exposure, since the limit also caps
+  the exposure time at 1/35 s; tested on the camera while streaming: range 4 us..30 s, 50 ms and 200 ms set
+  correctly (resulting 20 and 5 fps), the limit is 35 fps again afterwards
+
+README: soak results, run 4 with the new defaults, preferences for buffers/frame rate, odd incomplete counter.
+
 ## v0.1.138 (2026-11-06)
 
-**Camera: options for the number of stream buffers and a frame rate limit; soak test does not crash anymore**
+**Camera: options for the number of stream buffers and a frame rate limit; soak test does not crash anymore** (f97c0e7)
 
 First soak result: a stall after 87 s of live image. The camera still answers (temperature, uptime readable), but the
 stream stops: started/delivered frame counters frozen, all 3 announced buffers queued to the driver, none delivered,
