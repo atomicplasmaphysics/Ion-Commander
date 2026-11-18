@@ -2,9 +2,52 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.150 (2026-11-18)
+
+**ARIS: one-to-one port of the dis.exe server, save files identical in format to dis.exe** (042af18)
+
+The saved files differed from the ones of dis.exe (own summary format). dis.exe saves
+its complete session state: {name, sessionId, config: {...session config, parameters,
+device}, state: {~90 keys}} with JSON.stringify(…, null, 2). To get exactly the same
+files, the server of dis.exe 2.6.16 is now ported one-to-one (Connection/ARIS.py):
+
+- ARISConfig.sessionConfig(): config normalized like the zod schema of dis.exe
+  (validate.config.ts: defaults, key order, optional keys left out) plus
+  localDirectory/localFile/startId/species like session.config.ts.
+- ARISDevice: port of Device + udpClient (hardware/display values, device state
+  unknown/not_initialized/online/error/shutdown, hwSp values only taken when non-zero,
+  SET_PARA for hwWr and CHANGE_EMISSION for hwPid changes while online, connection
+  timeout). read_only drops every command except GET_PARA/GET_SPECTRUM.
+- ARISModel: port of Session + createSession (model.ts): the 0.5 s state graph with
+  setValuesFromSelect, triggers, timer, raw/single/continuous/temporal modes, limits
+  (limitMessage, server messages), count rates, coarse pressures with sliding averages,
+  window functions (mass axis), rawRelative/mappedRelative, histories, autosave (saves
+  the state of the tick before the stop, like dis.exe), manual save, spectrum history
+  csv. Shared array references (spectrum, messages, histories) behave like in JS.
+- JavaScript semantics helpers: Number toString (e.g. 1.06e-7 -> "1.06e-7", 535.0 ->
+  "535"), JSON.stringify with 2 spaces and the JS key order, toFixed rounding,
+  ToInt32/Int16/Uint8, division by zero, Math.round/ceil/floor/min/max with NaN,
+  parseFloat/parseInt, toISOString (file names in UTC like dis.exe).
+
+Checked against 119 files saved by dis.exe (D:\Messungen\…\mass_spectrometer and
+ARIS\saves): the JSON writer re-creates every file byte for byte, the normalized config
+is identical, the state keys and their order are identical, and windowFn/windowFn2,
+mappedRelative and both coarse pressures recomputed from the saved values are equal.
+Self test: python -m Connection.ARIS [file saved by dis.exe].
+
+Test window (Utility/ARISTest.py) rebuilt on the model: parameters generated from the
+config like the web page (user level user/advanced/admin, modes, editable inputs,
+disableOnActiveMeasurement, formats and units), top bar values (ready, status, error,
+limit message, firmware, device error), server messages, the charts of the config
+(count_channel, rel_count_channel, rel_count_mass with species, relativeHistory),
+save folder (default: saves folder of dis.exe), partial pressures as an extra.
+The earlier extra spectrum request at the start was removed (not in dis.exe).
+
+Not yet tested with the real device (the old test window was still open).
+
 ## v0.1.148 (2026-11-18)
 
-**ARIS: tested with the real device; test window shows the held spectrum; gas correction is unused by dis.exe** (a68f2f6)
+**ARIS: tested with the real device; test window shows the held spectrum; gas correction is unused by dis.exe** (eb45e04)
 
 Real device test (dis.exe closed):
 - Read only: GET_PARA replies come from 192.168.15.7:12888 (to the PC's port 12888),

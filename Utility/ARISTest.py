@@ -1,15 +1,21 @@
 """
-Test window for the direct ARIS connection (Connection/ARIS.py), similar to the web page of dis.exe: state, monitors,
-Init/Start/Stop/Clear/Save/Shutdown, pressure range, mode, live spectrum (counts per channel or relative per mass with
-the species), total pressure and partial pressures.
+Test window for the direct ARIS connection (Connection/ARIS.py, a port of the server of dis.exe), similar to the web
+page of dis.exe: the parameters are shown like there (from the config: visibility per user level, editable ones as
+inputs, modes), state (ready, status, error, limit message), Init/Start/Stop/Clear/Save/Shutdown, server messages and
+the charts of the config (counts or relative counts per channel, relative per mass with the species).
 
-    python -m Utility.ARISTest              read only: only requests values (and the spectrum while the device measures)
-    python -m Utility.ARISTest --control    the buttons send commands (Init and Shutdown ask first)
+The saved files are identical in format to the ones of dis.exe (same keys, order and number formatting, file name
+<prefix><UTC time>.json, same file is overwritten until the next start like in dis.exe).
 
-dis.exe must be closed (it uses the same UDP port). Closing this window does not shut the ARIS down.
+    python -m Utility.ARISTest              read only: only GET_PARA/GET_SPECTRUM are sent
+    python -m Utility.ARISTest --control    commands and parameters are sent (Init and Shutdown ask first)
+
+dis.exe must be closed (it uses the same UDP port). Closing this window does not shut the ARIS down (a measurement
+started here is stopped).
 """
 
 import argparse
+import math
 import sys
 import traceback
 from datetime import datetime
@@ -23,31 +29,72 @@ import pyqtgraph as pg
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QHBoxLayout, QVBoxLayout, QGridLayout, QLabel, QPushButton, QComboBox, QDoubleSpinBox,
-    QLineEdit, QCheckBox, QListWidget, QGroupBox, QMessageBox, QSplitter
+    QSpinBox, QLineEdit, QPlainTextEdit, QCheckBox, QListWidget, QGroupBox, QMessageBox, QSplitter, QFileDialog,
+    QScrollArea
 )
 
 
-from Connection.ARIS import ARIS_FOLDER, ARISConfig, ARISConnection, ARISSession
+from Connection.ARIS import DEFAULT_CONFIG, ARISConfig, ARISModel, jsNumber, isDefined
 
 
-SAVE_FOLDER = Path(__file__).resolve().parents[1] / 'Log' / 'aris'
-# masses with partial pressures in the table
+ROLES = ['user', 'advanced', 'admin']
+# masses with partial pressures in the table (not in dis.exe)
 PARTIAL_MASSES = [2, 4, 14, 16, 18, 28, 32, 40, 44]
+SERIES_COLORS = ['#00AEFF', '#FF9500', '#1DFF00', '#FF2600', '#B000FF', '#FFE600']
+
+
+def roleAllows(required: str, role: str) -> bool:
+    """A parameter with visible/editable `required` is shown/editable for the user level `role`"""
+    if required not in ROLES:
+        return False
+    return ROLES.index(role) >= ROLES.index(required)
+
+
+def formatValue(value, parameter: dict) -> str:
+    """Value with the format and unit of the config"""
+
+    if not isDefined(value):
+        return '-'
+    if parameter['type'] == 'select' and parameter.get('editable') == 'none':
+        options = parameter.get('options', [])
+        number = jsNumber(value)
+        if math.isfinite(number) and number.is_integer() and 0 <= number < len(options):
+            return f'{options[int(number)]} ({int(number)})'
+        return str(value)
+    if parameter['type'] != 'number':
+        return str(value)
+    number = jsNumber(value)
+    if not math.isfinite(number):
+        return str(value)
+    style = parameter.get('format', {}).get('style', 'float')
+    decimals = int(parameter.get('format', {}).get('decimals', 2))
+    if style == 'int':
+        text = f'{number:.0f}'
+    elif style == 'scientific':
+        text = f'{number:.{decimals}E}'
+    else:
+        text = f'{number:.{decimals}f}'
+    unit = parameter.get('unit')
+    return f'{text} {unit}' if unit else text
 
 
 class ARISTestWindow(QWidget):
     """
-    :param session: measurement session on an open connection
-    :param control: buttons send commands (otherwise read only)
+    :param model: open model (port of the dis.exe session)
+    :param control: commands and parameter changes are sent (otherwise read only)
     """
 
-    def __init__(self, session: ARISSession, control: bool):
+    def __init__(self, model: ARISModel, control: bool):
         super().__init__()
-        self.session = session
-        self.connection = session.connection
+        self.model = model
         self.control = control
-        self.setWindowTitle(f'ARIS test - {session.config.name} ({session.config.ip}) - {"CONTROL" if control else "read only"}')
-        self.resize(1400, 850)
+        self.parameters = {parameter['name']: parameter for parameter in model.parameters}
+        self.charts = [parameter for parameter in model.parameters if parameter['type'] == 'chart']
+        config = model.config
+        self.setWindowTitle(
+            f'ARIS test - {config["name"]} ({config["device"]["ip"]}) - {"CONTROL" if control else "read only"}'
+        )
+        self.resize(1450, 900)
 
         layout = QHBoxLayout(self)
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -55,26 +102,26 @@ class ARISTestWindow(QWidget):
         left = QWidget()
         left_layout = QVBoxLayout(left)
         left_layout.setContentsMargins(0, 0, 0, 0)
-        splitter.addWidget(left)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(left)
+        splitter.addWidget(scroll)
 
-        # state
+        # top bar of the web page: ready, status, error, limit message + device state
         state_box = QGroupBox('Device')
         state_grid = QGridLayout(state_box)
-        self.labels: dict[str, QLabel] = {}
-        names = [
-            'Connection', 'State', 'Status', 'Error', 'Ready', 'Firmware', 'Range check', 'Measurement', 'Elapsed',
-            'Count rate', 'Total count rate', 'Pressure', 'Pirani', 'Drift tube', 'Extraction', 'CEM', 'Heating',
-            'Emission', 'Valid / stops'
-        ]
-        for row, name in enumerate(names):
+        self.state_labels: dict[str, QLabel] = {}
+        for row, name in enumerate([
+            'Connection', 'Device status', 'Ready', 'Status', 'Error', 'Limit message', 'Firmware', 'Device error'
+        ]):
             state_grid.addWidget(QLabel(name), row, 0)
             label = QLabel('-')
             label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             state_grid.addWidget(label, row, 1)
-            self.labels[name] = label
+            self.state_labels[name] = label
         left_layout.addWidget(state_box)
 
-        # controls
+        # buttons
         control_box = QGroupBox('Control' + ('' if control else ' (read only, start with --control)'))
         control_layout = QGridLayout(control_box)
         self.buttons: dict[str, QPushButton] = {}
@@ -87,260 +134,425 @@ class ARISTestWindow(QWidget):
             control_layout.addWidget(button, index // 3, index % 3)
             self.buttons[name] = button
         self.buttons['Shutdown'].setStyleSheet('QPushButton:enabled { color: #FF2600 }')
-
-        self.combobox_range = QComboBox()
-        self.combobox_range.addItems(session.config.rangeModes())
-        self.combobox_range.setCurrentText(session.range_mode)
-        self.combobox_range.currentTextChanged.connect(self.rangeChanged)
-        self.combobox_mode = QComboBox()
-        self.combobox_mode.addItems(['single', 'continuous'])
-        self.combobox_mode.currentTextChanged.connect(lambda mode: setattr(self.session, 'mode', mode))
-        self.spinbox_duration = self.spinbox(session.duration, 'duration', ' s (0 = no limit)')
-        self.spinbox_spectrum_window = self.spinbox(session.spectrum_window, 'spectrum_window', ' s')
-        self.spinbox_pressure_window = self.spinbox(session.pressure_window, 'pressure_window', ' s')
-        self.edit_prefix = QLineEdit('ARIS_')
-        self.edit_comment = QLineEdit('')
-        self.checkbox_autosave = QCheckBox('Save at the end of a measurement')
-        rows = [
-            ('Pressure range', self.combobox_range), ('Mode', self.combobox_mode), ('Duration', self.spinbox_duration),
-            ('Spectrum averaging', self.spinbox_spectrum_window), ('Pressure averaging', self.spinbox_pressure_window),
-            ('Prefix', self.edit_prefix), ('Comment', self.edit_comment), ('', self.checkbox_autosave)
-        ]
-        for row, (name, widget) in enumerate(rows, start=2):
-            control_layout.addWidget(QLabel(name), row, 0)
-            control_layout.addWidget(widget, row, 1, 1, 2)
+        control_layout.addWidget(QLabel('Save folder'), 2, 0)
+        self.edit_folder = QLineEdit(str(model.save_folder) if model.save_folder else '')
+        self.edit_folder.editingFinished.connect(self.folderChanged)
+        control_layout.addWidget(self.edit_folder, 2, 1)
+        button_folder = QPushButton('Browse')
+        button_folder.clicked.connect(self.browseFolder)
+        control_layout.addWidget(button_folder, 2, 2)
+        control_layout.addWidget(QLabel('User level'), 3, 0)
+        self.combobox_role = QComboBox()
+        self.combobox_role.addItems(ROLES)
+        self.combobox_role.currentTextChanged.connect(self.buildParameters)
+        control_layout.addWidget(self.combobox_role, 3, 1, 1, 2)
         left_layout.addWidget(control_box)
 
-        # partial pressures
-        partial_box = QGroupBox('Partial pressures (N2 equivalent, mass ± 0.5)')
+        # parameters (from the config like the web page)
+        self.parameter_box = QGroupBox('Parameters')
+        self.parameter_grid = QGridLayout(self.parameter_box)
+        self.parameter_widgets: dict[str, QWidget] = {}
+        self.shown_mode = None
+        left_layout.addWidget(self.parameter_box)
+
+        # partial pressures (not in dis.exe)
+        partial_box = QGroupBox('Partial pressures (not in dis.exe: share of the counts within mass ± 0.5 x pressure)')
         partial_grid = QGridLayout(partial_box)
         self.partial_labels: dict[int, QLabel] = {}
         for index, mass in enumerate(PARTIAL_MASSES):
-            name = session.species.get(mass, '')
+            name = model.speciesMap.get(str(mass), '')
             partial_grid.addWidget(QLabel(f'{mass} {name}'), index // 3, (index % 3) * 2)
             label = QLabel('-')
             partial_grid.addWidget(label, index // 3, (index % 3) * 2 + 1)
             self.partial_labels[mass] = label
         left_layout.addWidget(partial_box)
 
+        left_layout.addWidget(QLabel('Server messages'))
         self.message_list = QListWidget()
-        left_layout.addWidget(QLabel('Messages'))
+        self.message_list.setMinimumHeight(120)
         left_layout.addWidget(self.message_list, stretch=1)
 
-        # spectrum
+        # charts
         right = QWidget()
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
         plot_options = QHBoxLayout()
-        self.combobox_plot = QComboBox()
-        self.combobox_plot.addItems(['Relative per mass', 'Counts per channel'])
-        self.combobox_plot.currentTextChanged.connect(self.plotChanged)
+        self.combobox_chart = QComboBox()
+        self.combobox_chart.currentTextChanged.connect(self.chartChanged)
         self.checkbox_log = QCheckBox('log y')
-        self.checkbox_log.toggled.connect(lambda state: self.plot.setLogMode(y=state))
-        plot_options.addWidget(self.combobox_plot)
+        self.checkbox_log.toggled.connect(self.logChanged)
+        self.checkbox_species = QCheckBox('species')
+        self.checkbox_species.setChecked(True)
+        self.checkbox_species.toggled.connect(lambda: self.updatePlot())
+        plot_options.addWidget(self.combobox_chart)
         plot_options.addWidget(self.checkbox_log)
+        plot_options.addWidget(self.checkbox_species)
         plot_options.addStretch()
         right_layout.addLayout(plot_options)
         self.plot = pg.PlotWidget()
         self.plot.showGrid(x=True, y=True, alpha=0.3)
-        self.curve = self.plot.plot(pen=pg.mkPen('#00AEFF', width=1.5), stepMode=None)
+        self.curves: list = []
         self.species_items: list[pg.TextItem] = []
         right_layout.addWidget(self.plot)
         splitter.addWidget(right)
-        splitter.setSizes([420, 980])
-        self.plotChanged()
+        splitter.setSizes([480, 970])
 
         self.shown_messages = 0
-        self.was_measuring = False
+        self.buildParameters()
+        self.updateCharts()
         self.timer = QTimer(self)
-        self.timer.setInterval(int(session.update_interval * 1000))
+        self.timer.setInterval(int(model.config['updateInterval']))
         self.timer.timeout.connect(self.tick)
         self.timer.start()
-        # last spectrum held by the device (read only request) and whether it is counting
-        try:
-            self.connection.requestSpectrum()
-        except OSError as error:
-            session.message(f'Spectrum request failed: {error}')
-        self.tick()
+        self.refresh()
 
-    def spinbox(self, value: float, attribute: str, suffix: str) -> QDoubleSpinBox:
-        spinbox = QDoubleSpinBox()
-        spinbox.setRange(0, 100000)
-        spinbox.setDecimals(1)
-        spinbox.setValue(value)
-        spinbox.setSuffix(suffix)
-        spinbox.valueChanged.connect(lambda new: setattr(self.session, attribute, new))
-        return spinbox
+    # parameters
+    @property
+    def role(self) -> str:
+        return self.combobox_role.currentText()
+
+    @property
+    def mode(self):
+        return (self.model.state or self.model.input).get('mode')
+
+    def parameterShown(self, parameter: dict) -> bool:
+        modes = parameter.get('modes')
+        return (
+            parameter['type'] != 'chart' and parameter.get('position', 'params') == 'params'
+            and roleAllows(parameter.get('visible', 'user'), self.role) and (not modes or self.mode in modes)
+        )
+
+    def buildParameters(self, *args):
+        while self.parameter_grid.count():
+            item = self.parameter_grid.takeAt(0)
+            if item.widget():
+                item.widget().hide()
+                item.widget().deleteLater()
+        self.parameter_widgets = {}
+        self.shown_mode = self.mode
+        state = self.model.state or self.model.input
+        row = 0
+        for parameter in self.model.parameters:
+            if not self.parameterShown(parameter):
+                continue
+            name = parameter['name']
+            label = QLabel(parameter.get('displayName') or name)
+            if parameter.get('tooltip'):
+                label.setToolTip(parameter['tooltip'])
+            self.parameter_grid.addWidget(label, row, 0)
+            widget = self.parameterWidget(parameter, state.get(name))
+            self.parameter_grid.addWidget(widget, row, 1)
+            self.parameter_widgets[name] = widget
+            row += 1
+
+    def parameterWidget(self, parameter: dict, value) -> QWidget:
+        name = parameter['name']
+        if not roleAllows(parameter.get('editable', 'none'), self.role):
+            label = QLabel(formatValue(value, parameter))
+            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            return label
+        if parameter['type'] == 'select':
+            widget = QComboBox()
+            widget.addItems([str(option) for option in parameter.get('options', [])])
+            if isDefined(value):
+                widget.setCurrentText(str(value))
+            widget.currentTextChanged.connect(lambda text, n=name: self.setParameter(n, text))
+        elif parameter['type'] == 'number':
+            integer = parameter.get('format', {}).get('style') == 'int'
+            widget = QSpinBox() if integer else QDoubleSpinBox()
+            if not integer:
+                widget.setDecimals(int(parameter.get('format', {}).get('decimals', 2)))
+            low, high = jsNumber(parameter.get('min', 0)), jsNumber(parameter.get('max', 100))
+            # dis.exe does not limit inputs to min/max (e.g. durations above 100 s)
+            widget.setRange(int(min(low, 0)) if integer else min(low, 0.), 10 ** 7)
+            if isDefined(parameter.get('step')):
+                widget.setSingleStep(parameter['step'])
+            if parameter.get('unit'):
+                widget.setSuffix(f' {parameter["unit"]}')
+            if isDefined(value) and math.isfinite(jsNumber(value)):
+                widget.setValue(int(jsNumber(value)) if integer else jsNumber(value))
+            widget.valueChanged.connect(lambda number, n=name: self.setParameter(n, number))
+        elif parameter.get('textarea'):
+            widget = QPlainTextEdit(str(value) if isDefined(value) else '')
+            widget.setMaximumHeight(60)
+            widget.textChanged.connect(lambda n=name, w=widget: self.setParameter(n, w.toPlainText()))
+        else:
+            widget = QLineEdit(str(value) if isDefined(value) else '')
+            widget.textEdited.connect(lambda text, n=name: self.setParameter(n, text))
+        widget.setEnabled(self.control)
+        return widget
+
+    def setParameter(self, name: str, value):
+        if not self.control:
+            return
+        if isinstance(value, float) and value.is_integer():
+            value = int(value)
+        self.model.setParameter(name, value)
+        if name == 'mode':
+            QTimer.singleShot(0, self.buildParameters)
+            QTimer.singleShot(0, self.updateCharts)
+
+    def updateParameters(self, state: dict):
+        running = bool(state.get('running'))
+        for name, widget in self.parameter_widgets.items():
+            parameter = self.parameters[name]
+            value = state.get(name)
+            if isinstance(widget, QLabel):
+                widget.setText(formatValue(value, parameter))
+                continue
+            widget.setEnabled(self.control and not (parameter.get('disableOnActiveMeasurement') and running))
+            if widget.hasFocus() or not isDefined(value):
+                continue
+            widget.blockSignals(True)
+            if isinstance(widget, QComboBox):
+                widget.setCurrentText(str(value))
+            elif isinstance(widget, (QSpinBox, QDoubleSpinBox)):
+                number = jsNumber(value)
+                if math.isfinite(number):
+                    widget.setValue(int(number) if isinstance(widget, QSpinBox) else number)
+            elif isinstance(widget, QPlainTextEdit):
+                if widget.toPlainText() != str(value):
+                    widget.setPlainText(str(value))
+            elif isinstance(widget, QLineEdit) and widget.text() != str(value):
+                widget.setText(str(value))
+            widget.blockSignals(False)
 
     # actions
     def run(self, name: str, function):
-        """Runs a command and shows errors in the message list"""
-
         if not self.control:
             return
         try:
             function()
         except Exception as error:
-            self.session.message(f'{name} failed: {error}')
+            self.message_list.addItem(f'{datetime.now():%H:%M:%S}  {name} failed: {error}')
 
     def init(self):
-        values = self.session.config.initValues(self.session.range_mode)
-        pirani = self.connection.values.get('piraniPressure', float('nan'))
+        state = self.model.state or {}
+        pirani = state.get('piraniPressure', float('nan'))
         answer = QMessageBox.question(
             self, 'Initialize ARIS',
-            f'Init switches on the high voltages (SEM up to {values.get("uSemTarget", 0):.0f} V, drift tube '
-            f'{values.get("u0", 0):.0f} V) and the filament (emission {values.get("ieTarget", 0):g} µA, '
-            f'{self.session.range_mode}).\n\nThe pressure must be below 1E-4 mbar (Pirani reading now: {pirani:g}).\n\nInitialize?'
+            f'Init switches on the high voltages (SEM up to {jsNumber(state.get("uSemTarget")):.0f} V, drift tube '
+            f'{jsNumber(state.get("u0")):.0f} V) and the filament (emission {jsNumber(state.get("ieTarget")):g} µA, '
+            f'{state.get("rangeMode")}).\n\nThe pressure must be below 1E-4 mbar (Pirani reading now: {pirani}).\n\n'
+            f'Initialize?'
         )
         if answer == QMessageBox.StandardButton.Yes:
-            self.run('Init', self.session.init)
+            self.run('Init', self.model.init)
 
     def start(self):
-        self.run('Start', self.session.start)
+        self.run('Start', self.model.start)
 
     def stop(self):
-        self.run('Stop', self.session.stop)
+        self.run('Stop', self.model.stop)
 
     def clear(self):
-        self.run('Clear', self.session.clear)
+        self.run('Clear', self.model.clear)
 
     def save(self):
-        try:
-            self.session.saveData(SAVE_FOLDER, self.edit_prefix.text(), self.edit_comment.text())
-        except Exception as error:
-            self.session.message(f'Save failed: {error}')
+        # saving only writes a file: also allowed in read only mode
+        self.model.save()
 
     def shutdown(self):
         answer = QMessageBox.question(self, 'Shut down ARIS', 'Stop the measurement and switch off voltages and filament?')
         if answer == QMessageBox.StandardButton.Yes:
-            self.run('Shutdown', self.session.shutdown)
+            self.run('Shutdown', self.model.shutdown)
 
-    def rangeChanged(self, range_mode: str):
-        if self.control:
-            self.run('Range', lambda: self.session.setRange(range_mode))
-        else:
-            # read only: only the pressure map for the shown pressure
-            self.session.range_mode = range_mode
-            self.session.pressure_map = self.session.config.pressureMap(range_mode)
+    def folderChanged(self):
+        text = self.edit_folder.text().strip()
+        self.model.save_folder = Path(text) if text else None
 
-    # display
-    def plotChanged(self, *args):
-        per_mass = self.combobox_plot.currentText() == 'Relative per mass'
-        self.plot.setLabel('bottom', 'Mass [u]' if per_mass else 'Channel (5.5 ns)')
-        self.plot.setLabel('left', 'Relative per mass unit' if per_mass else 'Counts')
-        for item in self.species_items:
+    def browseFolder(self):
+        folder = QFileDialog.getExistingDirectory(self, 'Save folder', self.edit_folder.text())
+        if folder:
+            self.edit_folder.setText(folder)
+            self.folderChanged()
+
+    # charts
+    def visibleCharts(self) -> list[dict]:
+        return [
+            chart for chart in self.charts
+            if roleAllows(chart.get('visible', 'user'), self.role) and (not chart.get('modes') or self.mode in chart['modes'])
+        ]
+
+    def updateCharts(self):
+        current = self.combobox_chart.currentText()
+        self.combobox_chart.blockSignals(True)
+        self.combobox_chart.clear()
+        charts = self.visibleCharts() or self.charts
+        for chart in charts:
+            self.combobox_chart.addItem(chart.get('displayName') or chart['name'], chart['name'])
+        index = self.combobox_chart.findText(current)
+        self.combobox_chart.setCurrentIndex(max(index, 0))
+        self.combobox_chart.blockSignals(False)
+        self.chartChanged()
+
+    def currentChart(self) -> dict | None:
+        name = self.combobox_chart.currentData()
+        return next((chart for chart in self.charts if chart['name'] == name), None)
+
+    def chartChanged(self, *args):
+        chart = self.currentChart()
+        for curve in self.curves:
+            self.plot.removeItem(curve)
+        self.curves = []
+        for _, item in self.species_items:
             self.plot.removeItem(item)
         self.species_items = []
-        if per_mass:
-            for mass, name in self.session.species.items():
+        if chart is None:
+            return
+        self.plot.setLabel('bottom', chart['xAxis'].get('displayName', ''))
+        self.plot.setLabel('left', chart['yAxis'].get('displayName', ''))
+        if chart['xAxis'].get('name') == 'windowFn2':
+            for mass, name in self.model.speciesMap.items():
                 item = pg.TextItem(f'{mass}\n{name}', color='#AAAAAA', anchor=(0.5, 1))
                 self.plot.addItem(item, ignoreBounds=True)
-                self.species_items.append(item)
+                self.species_items.append((float(mass), item))
+        self.updatePlot()
+
+    def logChanged(self, state: bool):
+        self.plot.setLogMode(y=state)
         self.updatePlot()
 
     def updatePlot(self):
-        per_mass = self.combobox_plot.currentText() == 'Relative per mass'
-        if per_mass:
-            x, y = self.session.masses, self.session.relativeSpectrum()
-        else:
-            x, y = np.arange(len(self.session.masses)), self.session.spectrumCounts()
-        if self.checkbox_log.isChecked():
-            y = np.where(y > 0, y, np.nan)
-        self.curve.setData(x, y, connect='finite')
-        if per_mass:
-            top = np.nanmax(y) if np.any(np.isfinite(y)) else 1
-            for item, mass in zip(self.species_items, self.session.species):
-                inside = (self.session.masses > mass - 0.5) & (self.session.masses < mass + 0.5)
-                height = np.nanmax(y[inside]) if np.any(np.isfinite(y[inside])) else 0
-                # only label peaks that are there (otherwise all labels pile up at the bottom)
-                visible = bool(np.isfinite(height) and height > 0 and (self.checkbox_log.isChecked() or height >= 0.01 * top))
+        chart = self.currentChart()
+        state = self.model.state
+        if chart is None or state is None:
+            return
+        x_name = chart['xAxis'].get('name')
+        curves = []
+        for series in chart.get('series', []):
+            data = state.get(series['data'])
+            if not isinstance(data, list):
+                continue
+            rows = data if series.get('isArray') else [data]
+            for row in rows:
+                y = np.array([jsNumber(value) if isDefined(value) else np.nan for value in row], dtype=float)
+                x = np.array(state[x_name], dtype=float) if x_name and isinstance(state.get(x_name), list) else np.arange(len(y), dtype=float)
+                curves.append((series, x, y))
+        while len(self.curves) < len(curves):
+            index = len(self.curves)
+            self.curves.append(self.plot.plot(pen=pg.mkPen(SERIES_COLORS[index % len(SERIES_COLORS)], width=1.2)))
+        while len(self.curves) > len(curves):
+            self.plot.removeItem(self.curves.pop())
+        log = self.checkbox_log.isChecked()
+        top_y = np.nan
+        for curve, (series, x, y) in zip(self.curves, curves):
+            if log:
+                y = np.where(y > 0, y, np.nan)
+            else:
+                y = np.where(np.isfinite(y), y, np.nan)
+            if series.get('type') == 'bar':
+                curve.setData(np.append(x - 0.5, x[-1] + 0.5) if len(x) else x, np.nan_to_num(y), stepMode='center', fillLevel=0, brush=(0, 174, 255, 80))
+            else:
+                curve.setData(x, y, connect='finite')
+            if np.any(np.isfinite(y)):
+                top_y = np.nanmax([top_y, np.nanmax(y)])
+        # species labels on the peaks of the first series
+        if self.species_items and curves:
+            _, x, y = curves[0]
+            for mass, item in self.species_items:
+                inside = (x > mass - 0.5) & (x < mass + 0.5) & np.isfinite(y)
+                height = np.nanmax(y[inside]) if np.any(inside) else np.nan
+                visible = bool(self.checkbox_species.isChecked() and np.isfinite(height) and height > 0 and (log or height >= 0.01 * top_y))
                 item.setVisible(visible)
                 if visible:
-                    item.setPos(mass, np.log10(height) if self.checkbox_log.isChecked() else height)
+                    item.setPos(mass, np.log10(height) if log else height)
 
+    # update
     def tick(self):
-        session, connection = self.session, self.connection
         try:
-            session.tick()
-        except Exception as error:
-            session.message(f'Update failed: {error}')
-        if self.was_measuring and not session.measuring and self.checkbox_autosave.isChecked():
-            self.save()
-        self.was_measuring = session.measuring
+            self.model.tick()
+        except Exception:
+            self.message_list.addItem(f'{datetime.now():%H:%M:%S}  Update failed: {traceback.format_exc(limit=2)}')
+        self.refresh()
 
-        values = connection.values
-        state = connection.state
-        set_label = lambda name, text: self.labels[name].setText(text)
-        last = f'{(datetime.now().timestamp() - connection.last_reply):.1f} s ago' if connection.last_reply else 'never'
-        set_label('Connection', f'{connection.config.ip}:{connection.config.port}, last reply {last}')
-        set_label('State', state)
-        self.labels['State'].setStyleSheet(
-            'color: #1DFF00' if state == 'online' else 'color: #FF2600' if state in ('disconnected', 'hash mismatch') else ''
+    def refresh(self):
+        state = self.model.state
+        if state is None:
+            return
+        device = self.model.device
+        age = (datetime.now().timestamp() * 1000 - device.lastResponseTime) / 1000
+        replies = sum(device.received.values())
+        set_label = lambda name, text: self.state_labels[name].setText(text)
+        set_label('Connection', f'{device.address[0]}:{device.address[1]}, replies {replies}, last {age:.1f} s ago')
+        status = state.get('deviceStatus', '-')
+        set_label('Device status', status)
+        self.state_labels['Device status'].setStyleSheet(
+            'color: #1DFF00' if status == 'online' else 'color: #FF2600' if status == 'error' else ''
         )
-        set_label('Status', f'{connection.status_text} ({connection.status})')
-        set_label('Error', f'{connection.error_text} ({connection.error})')
-        self.labels['Error'].setStyleSheet('color: #FF2600' if connection.error > 1 else '')
-        set_label('Ready', 'Ready' if connection.raw_values.get('ready') else 'NotReady')
-        set_label('Firmware', '.'.join(map(str, connection.firmware)) + f', hw rev {connection.raw_values.get("hwRevision", "-")}')
-        rate = session.count_rate
-        check = 'UnderRange' if rate < 50 else 'InRange' if rate <= 10000 else 'OverRange'
-        set_label('Range check', f'{check} ({session.range_mode})' if session.measuring else '-')
-        set_label('Measurement', ('running' if session.measuring else 'stopped') + f' (device {"counting" if connection.running else "idle"})')
-        set_label('Elapsed', f'{session.elapsed:.1f} s')
-        set_label('Count rate', f'{rate:.1f} /s')
-        set_label('Total count rate', f'{session.total_count_rate:.1f} /s')
-        set_label('Pressure', f'{session.average_pressure:.3E} mbar (now {session.pressure:.2E})')
-        set_label('Pirani', f'{values.get("piraniPressure", float("nan")):g} (raw)')
-        set_label('Drift tube', f'{values.get("driftTubeVoltageMonitor", float("nan")):.1f} V')
-        set_label('Extraction', f'{values.get("extractionVoltageMonitor", float("nan")):.1f} V')
-        set_label('CEM', f'{values.get("cemVoltageMonitor", float("nan")):.0f} V')
-        set_label('Heating', f'{values.get("heatingCurrentMonitor", float("nan")):.3f} A')
-        set_label('Emission', f'{values.get("emissionCurrentMonitor", float("nan")):.1f} µA')
-        set_label('Valid / stops', f'{connection.raw_values.get("totalValids", "-")} / {connection.raw_values.get("totalStops", "-")}')
+        for label, name in (('Ready', 'ready'), ('Status', 'status'), ('Error', 'error')):
+            set_label(label, formatValue(state.get(name), self.parameters[name]) if name in self.parameters else str(state.get(name)))
+        self.state_labels['Error'].setStyleSheet('color: #FF2600' if jsNumber(state.get('error', 0)) > 1 else '')
+        set_label('Limit message', str(state.get('limitMessage', '-')))
+        set_label('Firmware', str(state.get('firmwareVersion', '-')))
+        set_label('Device error', state.get('deviceError') or '-')
 
-        for mass, label in self.partial_labels.items():
-            label.setText(f'{session.partialPressure(mass):.2E}')
+        if self.mode != self.shown_mode:
+            self.buildParameters()
+            self.updateCharts()
+        self.updateParameters(state)
 
-        online = state == 'online'
+        online = status == 'online'
+        running = bool(state.get('running'))
         enabled = {
-            'Init': state == 'not initialized', 'Start': online and not session.measuring, 'Stop': session.measuring,
+            'Init': status in ('not_initialized', 'shutdown'), 'Start': online and not running, 'Stop': running,
             'Clear': online, 'Save': True, 'Shutdown': online
         }
         for name, button in self.buttons.items():
             button.setEnabled(enabled[name] and (self.control or name == 'Save'))
 
-        for timestamp, text in session.messages[self.shown_messages:]:
-            self.message_list.addItem(f'{datetime.fromtimestamp(timestamp):%H:%M:%S}  {text}')
+        # partial pressures from the spectrum shown (not in dis.exe)
+        counts = np.array([jsNumber(value) if isDefined(value) else 0 for value in state.get('raw', [])], dtype=float)
+        masses = np.array(state.get('windowFn2', []), dtype=float)
+        total = np.nansum(counts)
+        pressure = jsNumber(state.get('avgCoarsePressure' if state.get('mode') == 'continuous' else 'totalCoarsePressure', 0))
+        for mass, label in self.partial_labels.items():
+            if total > 0 and len(masses) == len(counts):
+                inside = (masses >= mass - 0.5) & (masses < mass + 0.5)
+                label.setText(f'{np.nansum(counts[inside]) / total * pressure:.2E}')
+            else:
+                label.setText('-')
+
+        messages = state.get('serverMessages', [])
+        if len(messages) < self.shown_messages:
+            self.message_list.clear()
+            self.shown_messages = 0
+        for message in messages[self.shown_messages:]:
+            moment = datetime.fromtimestamp(message['ts'] / 1000)
+            self.message_list.addItem(f'{moment:%H:%M:%S}  {message["text"]}')
             self.message_list.scrollToBottom()
-        self.shown_messages = len(session.messages)
+        self.shown_messages = len(messages)
         self.updatePlot()
 
     def closeEvent(self, event):
-        """Closes the socket (the ARIS stays in its state; a running measurement of this window is stopped)"""
+        """Closes the socket (the ARIS stays initialized; a running measurement is stopped in control mode)"""
 
         self.timer.stop()
-        if self.control and self.session.measuring:
-            self.run('Stop', self.session.stop)
-        self.connection.close()
+        try:
+            if self.control and self.model.state and self.model.state.get('running'):
+                self.model.stop()
+                self.model.tick()
+        finally:
+            self.model.close()
         super().closeEvent(event)
 
 
 def main():
     parser = argparse.ArgumentParser(description='Test window for the direct ARIS connection')
-    parser.add_argument('--control', action='store_true', help='allow commands (Init, Start, Stop, Clear, Shutdown)')
-    parser.add_argument('--config', default=str(ARIS_FOLDER / 'devcfg' / 'ARIS_3-C-01-3.json'), help='device config of the manufacturer')
-    parser.add_argument('--range', default=None, help='pressure range (default: from the config)')
+    parser.add_argument('--control', action='store_true', help='send commands and parameters (Init, Start, Stop, ...)')
+    parser.add_argument('--config', default=str(DEFAULT_CONFIG), help='device config of the manufacturer')
+    parser.add_argument('--save-folder', default=None, help='folder of the save files (default: saves of dis.exe)')
     arguments = parser.parse_args()
 
     app = QApplication(sys.argv)
     sys.excepthook = lambda kind, error, trace: print(''.join(traceback.format_exception(kind, error, trace)), file=sys.stderr)
-    config = ARISConfig(arguments.config)
+    model = ARISModel(ARISConfig(arguments.config), arguments.save_folder, read_only=not arguments.control)
     try:
-        connection = ARISConnection(config).open()
+        model.open()
     except ConnectionError as error:
         QMessageBox.critical(None, 'ARIS test', str(error))
         return 1
-    window = ARISTestWindow(ARISSession(connection, arguments.range), arguments.control)
+    window = ARISTestWindow(model, arguments.control)
     window.show()
     return app.exec()
 
