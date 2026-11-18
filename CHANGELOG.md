@@ -2,9 +2,22 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.142 (2026-11-18)
+
+**README: camera stalls solved (soak run 4: 6 d 21 h without a stall), TODO updates** (9d0e8ab)
+
+Soak run 4 with the defaults of v0.1.140 (10 stream buffers, 35 fps limit) ran from 2026-11-10 11:19 to 11-17 08:50:
+19.2 million images, 0 stalls, none lost. Together with run 3 about 8 days without a stall, compared to one every
+~3.4 h with 3 buffers at 98 fps.
+
+README TODOs:
+- cause of the camera stalls found, findings of the lab PC removed (USB power saving / low supply voltage were not the cause)
+- soak run 4 done; new: check the GUI live image for a few days, optionally find out which of the two changes fixed it
+- new: remove the simulated CoboldPC
+
 ## v0.1.140 (2026-11-10)
 
-**Camera: 10 stream buffers and a 35 fps frame rate limit by default (no stalls in the 24 h soak test)** (de7802f)
+**Camera: 10 stream buffers and a 35 fps frame rate limit by default (no stalls in the 24 h soak test)** (1cdbd2b)
 
 Soak test results (Utility/CameraSoak.py, same CameraConnection and 30 ms interval as the live image):
 - 3 buffers (harvesters default), camera at 98 fps: 2 stalls in 6.7 h (after 87 s and 4 h 21 min). The camera kept

@@ -242,6 +242,7 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Start TDC software automatic with a button press and safe it automatically (CoboldPC: start, timed measurement, naming format)
 - [ ] Enable the `Measure` tab again (CoboldPC, currently commented out in `Windows/Main.py`)
 - [ ] CoboldPC: test with the real TDC (only tested with a simulated CoboldPC) and check the return value of `CoboldPCCMD -DAqState`
+- [ ] Remove simulated CoboldPC shit
 - [ ] CoboldPC: save the Cobold document (.dcf) after a measurement (command not documented for the command line, configurable in the preferences)
 - [x] No focus on any button (especially not the "connect"/"disconnect" button on popped out panels)
 
@@ -289,11 +290,12 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [ ] Camera: show the producer version in the tooltip of the connection row (the backend is there since v0.1.114)
 - [x] Camera: GUI lagged for hours when the camera stopped sending images (genicam keeps the GIL while it waits for an image, 2 s timeouts in a row): waiting in 1 ms steps with sleeps, timeout scales with the exposure, automatic restart/reconnect
 - [x] Camera: live state visible at a glance: live button with green play / red stop icon (badge on the image and red frame removed again: too much), single image button disabled while live, icons for single image and save
-- [ ] Camera: find the cause of the stalls (seen 2026-10-28 12:00, 10-29 19:49 for 13 h, 11-05 07:51): check USB selective suspend / power saving of the USB controller and the Windows power plan, the camera temperature and the Spinnaker driver version
+- [x] Camera: find the cause of the stalls (seen 2026-10-28 12:00, 10-29 19:49 for 13 h, 11-05 07:51): check USB selective suspend / power saving of the USB controller and the Windows power plan, the camera temperature and the Spinnaker driver version
 - [x] Camera: soak test outside of the GUI (`python -m Utility.CameraSoak`, window with running time, frames, fps, stalls and recoveries; same CameraConnection and 30 ms interval as the live image; stall recovery restart -> reconnect -> reconnect after a pause -> retries every 30 s; files in `Log/camera_soak`: events.jsonl, stats.csv every minute with temperature/supply/stream counters, status.json heartbeat, tracebacks if a call or the window hangs). Started 2026-11-06 09:34
-- [ ] Camera: findings of 2026-11-06 (lab PC): USB selective suspend is enabled in the power plan "Ausbalanciert" and power saving is on for all USB hubs; supply voltage at the camera only 4.60-4.66 V (USB bus power); camera on Hub_#0003 (USB3 hub VIA 2109:0817?), driver PGRUSBCam3.sys 2.7.3.653, firmware 1707.0.125.0, 52-54 °C, camera powered for 20.7 days. To try (needs admin): selective suspend off, "allow the computer to turn off this device" off for the hubs/root hubs, camera directly at the PC or a powered hub
 - [x] Camera: soak results: with 3 buffers (harvesters default) and 98 fps 2 stalls in 6.7 h (87 s and 4 h 21 min; camera still answers, stream counters frozen, all buffers queued, restart of the acquisition recovered within 6 s); with 10 buffers and a 35 fps limit 0 stalls in 24 h (2.77 million images, none lost, 54 instead of 153 MB/s on the USB) -> both are the defaults of `CameraConnection` since v0.1.140; the exposure time can still be set up to 30 s (the frame rate limit is lifted while it is set)
-- [ ] Camera: soak run 4 with the new defaults (started 2026-11-10 11:19), let it run for a week; then check the GUI with live image for a few days (stalls in the log?)
+- [x] Camera: soak run 4 with the new defaults: 6 d 21 h (2026-11-10 11:19 to 11-17 08:50), 19.2 million images, 0 stalls, none lost
+- [ ] Camera: check the GUI with live image for a few days (v0.1.140 running since 2026-11-17): automatic restarts/stalls in the log?
+- [ ] Camera: find out which of the two changes fixed the stalls (soak with only 10 buffers / only the 35 fps limit), only if there is a reason to change them
 - [ ] Camera: frame rate limit and number of buffers in the preferences (now class attributes of `CameraConnection`); a frame rate limit that follows the live image interval
 - [ ] Camera: the soak stats showed a huge `incomplete` counter (2.8e12) in the first minute of run 4 (uninitialized counter of the producer?): ignore such values in the soak window
 - [ ] Camera: the PySpin path sets Mono16, harvesters leaves Mono8 (the GUI shows 8 bit with the harvesters backend), make it the same
