@@ -435,6 +435,8 @@ class ARISConnection:
                 }
                 self.spectrum = self._spectrum_parts.copy()
                 self.spectrum_time = time()
+                # the device reports whether it counts (also after a start by another program before this one)
+                self.running = bool(running_state)
         elif command == CMD_START:
             self.running = True
         elif command == CMD_STOP:
@@ -598,6 +600,9 @@ class ARISSession:
     def validCounts(self) -> float:
         if self.mode == 'continuous':
             return float(np.mean(self.valid_deltas)) if self.valid_deltas else 0.
+        if self.valids_since_start <= 0:
+            # spectrum held by the device from an earlier measurement: its counts (without the double hits)
+            return float(self.connection.spectrum.sum())
         return float(self.valids_since_start)
 
     def relativeSpectrum(self) -> np.ndarray:

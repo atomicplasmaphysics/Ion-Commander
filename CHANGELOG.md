@@ -2,9 +2,42 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.148 (2026-11-18)
+
+**ARIS: tested with the real device; test window shows the held spectrum; gas correction is unused by dis.exe** (a68f2f6)
+
+Real device test (dis.exe closed):
+- Read only: GET_PARA replies come from 192.168.15.7:12888 (to the PC's port 12888),
+  firmware 2.7.0.x, hw rev 1, mcHash matches the config, state online / Regulate
+  Emission / Normal, emission 50 uA, CEM 2487 V, drift tube 310 V, extraction 930 V.
+- 10 s single measurement on the already initialized ARIS (Clear/Start/Stop only,
+  Medium pressure, no Init, no emission change): ~600 counts/s, ~9E-8 mbar, peaks at
+  28, 18, 17, 16 and 44 u, no artefacts at the packet borders (channel 349/350).
+- The read-only test window sends only GET_PARA and one GET_SPECTRUM.
+
+Driver (Connection/ARIS.py):
+- The running state reported in spectrum packet 3 sets connection.running, so the
+  spectrum is also polled when the device was started before this program.
+- validCounts() falls back to the sum of the held spectrum when nothing was measured
+  in this session, so the relative spectrum of an earlier measurement is shown.
+
+Test window (Utility/ARISTest.py):
+- Requests the spectrum held by the device once when it opens (read only).
+- Species labels only on peaks that are there (no pile-up at y = 0 without data).
+- Shutdown is only red while enabled (looked clickable in read-only mode).
+
+Gas correction: dis.exe 2.6.16 was started briefly to check. It only loads the
+pressure maps; neither the server sources nor the web frontend
+(assets/index-*.js) read the gasCorrection entries, only an unused type
+IGasCorrectionMap {massId: a, b, c, d} exists. The csv files are not delivered.
+
+README TODOs: real-device test done, Init/Shutdown/range change still open,
+other local ports, gas correction (ask D.I.S), 4th firmware byte, pressure only
+while counting.
+
 ## v0.1.146 (2026-11-18)
 
-**ARIS: direct UDP connection without dis.exe (driver + test window, not in the GUI yet)** (8f76ec3)
+**ARIS: direct UDP connection without dis.exe (driver + test window, not in the GUI yet)** (eb9dbc5)
 
 The protocol of the D.I.S ARIS residual gas analyzer was taken from the TypeScript sources embedded in dis.exe 2.6.16
 (udpClient.ts, device.ts, model.ts, window.ts, pressure.ts): UDP to 192.168.15.7:12888, local port 12888, big-endian,

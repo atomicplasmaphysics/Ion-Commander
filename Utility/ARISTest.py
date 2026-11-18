@@ -86,7 +86,7 @@ class ARISTestWindow(QWidget):
             button.clicked.connect(slot)
             control_layout.addWidget(button, index // 3, index % 3)
             self.buttons[name] = button
-        self.buttons['Shutdown'].setStyleSheet('color: #FF2600')
+        self.buttons['Shutdown'].setStyleSheet('QPushButton:enabled { color: #FF2600 }')
 
         self.combobox_range = QComboBox()
         self.combobox_range.addItems(session.config.rangeModes())
@@ -156,6 +156,11 @@ class ARISTestWindow(QWidget):
         self.timer.setInterval(int(session.update_interval * 1000))
         self.timer.timeout.connect(self.tick)
         self.timer.start()
+        # last spectrum held by the device (read only request) and whether it is counting
+        try:
+            self.connection.requestSpectrum()
+        except OSError as error:
+            session.message(f'Spectrum request failed: {error}')
         self.tick()
 
     def spinbox(self, value: float, attribute: str, suffix: str) -> QDoubleSpinBox:
@@ -247,8 +252,11 @@ class ARISTestWindow(QWidget):
             for item, mass in zip(self.species_items, self.session.species):
                 inside = (self.session.masses > mass - 0.5) & (self.session.masses < mass + 0.5)
                 height = np.nanmax(y[inside]) if np.any(np.isfinite(y[inside])) else 0
-                value = height if height and np.isfinite(height) else top * 0.05
-                item.setPos(mass, np.log10(value) if self.checkbox_log.isChecked() and value > 0 else value)
+                # only label peaks that are there (otherwise all labels pile up at the bottom)
+                visible = bool(np.isfinite(height) and height > 0 and (self.checkbox_log.isChecked() or height >= 0.01 * top))
+                item.setVisible(visible)
+                if visible:
+                    item.setPos(mass, np.log10(height) if self.checkbox_log.isChecked() else height)
 
     def tick(self):
         session, connection = self.session, self.connection
