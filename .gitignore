@@ -39,3 +39,4 @@ __pycache__/
 
 # camera soak test output (Utility/CameraSoak.py)
 Log/camera_soak/
+Log/aris/

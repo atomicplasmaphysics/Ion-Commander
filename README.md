@@ -36,8 +36,7 @@ Without them no camera is available.
 With `harvesters` the Blackfly S (BFS-U3-16S2M, 1440x1080) delivers ~200 fps; the live view shows ~30 fps (`DefaultParams.camera_live_interval`).
 A camera that stops sending images (seen after many hours of live image) is recovered automatically: after 3 failed images the acquisition is restarted, after 6 the camera is reconnected (live continues), after 2 reconnects without an image the live image stops. All steps are events (source "Camera").
 
-Pressure panel: every gauge has a small graph of the last minute (logarithmic, orange while the pressure rises by more than
-10 %/min, green while it falls by more than 10 %/min, Preferences > Pressure); a click shows this gauge with the last hour in the History tab. The up/down buttons change the order.
+Pressure panel: every gauge has a small graph of the last minute; a click shows this gauge with the last hour in the History tab. The up/down buttons change the order.
 PSU, EBIS, Electrometer and Power Meter connect in the background (the GUI does not hang while a device is opened or reconnected).
 Laser: the chiller pressure (`?CHP`) is shown in psi (the Monaco manual gives no unit, the values only fit psi), green in the middle and red at the limits of the laser.
 
@@ -348,6 +347,12 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Script editor: a tab (indentation) is as wide as two spaces (was the Qt default of 80 px)
 - [x] Script editor: Tab/Shift+Tab indent/unindent all selected lines (one undo step, empty lines stay empty), Ctrl+/ comments/uncomments them, find/replace bar (Ctrl+F/Ctrl+H, wraps around, number of matches, match case, replace all)
 - [x] Pressure: click on the small graph opens the History tab with only this gauge, the last hour and log-y; line orange while the pressure rises (trend of the shown minute > 10 %/min, both in the preferences, group "Pressure"), trend in the tooltip
+- [x] ARIS (D.I.S residual gas analyzer): direct UDP connection without dis.exe (`Connection/ARIS.py`, protocol from the sources embedded in dis.exe 2.6.16: GET_PARA/GET_SPECTRUM/START/STOP/CLEAR/INIT/SHUTDOWN/CHANGE_EMISSION, big-endian, port 12888), init values from the manufacturer's config and pressure range (identical to what dis.exe sent), single/continuous measurement, pressure from the count rate, mass axis, partial pressures; test window `python -m Utility.ARISTest` (read only, `--control` for commands, Init/Shutdown ask first); offline self test `python -m Connection.ARIS`
+- [ ] ARIS: test the direct connection with the real device (dis.exe must be closed, same UDP port): first read only, then Start/Stop on an initialized device, Init/Shutdown only with the vacuum below 1E-4 mbar
+- [ ] ARIS: find out if the device answers to the sender port or always to the gateway IP/port 12888 (then the PC needs the IP 192.168.15.140 and the port 12888)
+- [ ] ARIS: temporal mode (series of single measurements with dead time), spectrum history file, gas correction (`gas_correction_*.csv` are referenced but not in devcfg)
+- [ ] ARIS: if worth it: device in the GUI (threaded connection, panel with state/monitors/buttons, spectrum tab), total and partial pressures in the database/History, CommandServer/script commands (`ARIS:start()` ...), shutdown by the EBIS/pressure interlock when a gauge is above 1E-4 mbar
+- [ ] ARIS: unit of the Pirani reading (`piraniPressure`, raw value 440 at UHV)
 
 ### Scripts / CommandServer
 - [x] Documentation of the CommandServer for other programs (`COMMANDSERVER.md`: protocol, states, examples, generated reference of all functions) and a client `Socket/CommandClient.py`

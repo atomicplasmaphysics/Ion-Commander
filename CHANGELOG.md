@@ -2,9 +2,44 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.146 (2026-11-18)
+
+**ARIS: direct UDP connection without dis.exe (driver + test window, not in the GUI yet)** (8f76ec3)
+
+The protocol of the D.I.S ARIS residual gas analyzer was taken from the TypeScript sources embedded in dis.exe 2.6.16
+(udpClient.ts, device.ts, model.ts, window.ts, pressure.ts): UDP to 192.168.15.7:12888, local port 12888, big-endian,
+replies start with 20 and the command byte. The firmware ramps the voltages, regulates the emission and shuts down on
+Pirani over pressure itself; the host only sends the targets.
+
+Connection/ARIS.py:
+- ARISConfig: reads the manufacturer's device config (devcfg/ARIS_<serial>.json, not modified): device parameters with
+  their factors, defaults, pressure range presets, pressure maps, species, mass calibration, config hash
+- ARISConnection: non-blocking UDP (poll()), GET_PARA (monitors, status, error, counters; the hash of the device must
+  match the config), GET_SPECTRUM (3 packets, 1024 channels), START (0,0,0,0,1 like dis.exe), STOP, CLEAR, INIT (13
+  values in the order of the config), CHANGE_EMISSION (range change while initialized), SHUTDOWN (stop + shutdown);
+  commands only in the states where dis.exe sends them; a clear error if the port is held by dis.exe
+- ARISSession: measurement logic of dis.exe: single (stop after the duration) and continuous (spectrum averaged over the
+  last seconds), count rate -> total pressure (pressure map of the range), averaged pressure, mass axis
+  a*(t-b)^2+c, relative spectrum per mass unit, partial pressures (share of the counts in mass +-0.5 times the
+  pressure), save as JSON
+- selfTest(): init values for "Medium pressure" identical to the ones dis.exe logged on 2026-11-18 09:39, packet parsing,
+  mass axis (channel 0 -> 0.376 u like windowFn2 of dis.exe)
+
+Utility/ARISTest.py: test window like the web page: state, status/error texts, monitors (drift tube, extraction, CEM,
+heating, emission, Pirani), count rates, pressure, range check, partial pressures, messages, spectrum per mass (species
+labels) or per channel, log y. Read only by default (only GET_PARA, GET_SPECTRUM while counting), --control enables the
+buttons, Init and Shutdown ask for confirmation (Init shows the SEM/drift tube voltages, emission and Pirani reading).
+Closing it does not shut the ARIS down.
+
+Tested against a fake ARIS on localhost (scratch): init/start arguments, emission change, single 3 s measurement, peak
+at mass 28, partial pressures, save, continuous, stop, shutdown; the read-only window sent only GET_PARA. Not tested with
+the real device yet (dis.exe was running and holds the port; nothing was sent to the ARIS).
+
+README: ARIS TODOs; .gitignore: Log/aris/.
+
 ## v0.1.144 (2026-11-18)
 
-**Pressure graphs green while the pressure falls; History fits reduced to 2000 points and run in a thread** (2dea857)
+**Pressure graphs green while the pressure falls; History fits reduced to 2000 points and run in a thread** (9fc1c9e)
 
 Pressure panel (Utility/Layouts.py PressureSparkline, Config/GlobalConf.py):
 - the small graph of the last minute is green while the pressure falls by more than pressure_trend_fall %/min
