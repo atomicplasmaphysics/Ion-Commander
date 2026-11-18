@@ -1,4 +1,5 @@
 import re
+import threading
 import numpy as np
 from math import ceil
 from datetime import datetime, timedelta
@@ -10,7 +11,7 @@ from PyQt6.QtWidgets import (
     QSplitter, QWidget, QBoxLayout, QHBoxLayout, QVBoxLayout, QPushButton, QGroupBox, QListWidget, QListWidgetItem, QApplication,
     QLabel, QMessageBox, QGraphicsPathItem, QToolButton, QSpinBox
 )
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QPainterPath
 
 
@@ -32,6 +33,9 @@ class HistoryWindow(TabWidget):
 
     :param parent: parent widget
     """
+
+    # result of a fit from the fit thread: (request id, model, curve label, PressureFitResult or exception)
+    fitFinished = pyqtSignal(object)
 
     def __init__(self, parent, database: DB):
         super().__init__(parent)
@@ -69,6 +73,13 @@ class HistoryWindow(TabWidget):
         self.envelope_data: list[tuple] = []
         self.current_series: list[tuple[str, np.ndarray, np.ndarray]] = []
         self.fit_items: list = []
+        # the fits run in a thread (a slow fit, e.g. a curve the model does not describe, must not block the GUI):
+        # only one at a time, a request during a running fit waits (only the newest), results of an other curve/model are dropped
+        self.fit_request_id = 0
+        self.fit_running = False
+        self.fit_pending: tuple | None = None
+        self.fit_shown: tuple[str, str] | None = None
+        self.fitFinished.connect(self.fitDone)
         # current values at the right end of the curves (only with auto update)
         self.value_labels: list[tuple[pg.TextItem, float, float]] = []
 
@@ -807,6 +818,7 @@ class HistoryWindow(TabWidget):
         for item in self.fit_items:
             self.time_canvas.plotItem.removeItem(item)
         self.fit_items = []
+        self.fit_shown = None
         self.label_fit_result.setText('')
 
     def toggleFit(self):
@@ -821,13 +833,16 @@ class HistoryWindow(TabWidget):
             self.clearFit()
 
     def updateFit(self, *args):
-        """Fits the selected curve in the visible range and draws it (only if the fit is switched on)"""
+        """
+        Fits the selected curve in the visible range in the fit thread (only if the fit is switched on). The last fit
+        stays drawn until the new one is done.
+        """
 
         if self.plotting or not self.button_fit_enable.value():
             return
 
-        self.clearFit()
         if not self.current_series or not 0 <= self.combobox_fit_series.currentIndex() < len(self.current_series):
+            self.clearFit()
             self.label_fit_result.setText('No curve to fit, load data first')
             return
 
@@ -837,10 +852,64 @@ class HistoryWindow(TabWidget):
         model = self.combobox_fit_model.getValue(text=True)
         unit = re.search(r'\[(.*)]\s*$', label)
 
+        # another curve or model: the old fit is wrong, remove it right away
+        if self.fit_shown is not None and self.fit_shown != (model, label):
+            self.clearFit()
+        if self.fit_shown is None:
+            self.label_fit_result.setText(f'{model}: fitting...')
+
+        self.fit_request_id += 1
+        request = (self.fit_request_id, model, label, x[visible].copy(), y[visible].copy(), unit.group(1) if unit else '')
+        if self.fit_running:
+            self.fit_pending = request
+        else:
+            self.startFit(request)
+
+    def startFit(self, request: tuple):
+        """Starts the fit thread for the request (id, model, label, x, y, unit)"""
+
+        self.fit_running = True
+        threading.Thread(target=self.runFit, args=(request,), name='HistoryFit', daemon=True).start()
+
+    def runFit(self, request: tuple):
+        """Fit thread: fits and sends the result (or the exception) to the GUI thread"""
+
+        request_id, model, label, x, y, unit = request
         try:
-            result: PressureFitResult = FIT_MODELS[model](x[visible], y[visible], unit=unit.group(1) if unit else '')
-        except (ValueError, RuntimeError) as error:
-            self.label_fit_result.setText(f'Fit failed: {error}')
+            outcome = FIT_MODELS[model](x, y, unit=unit)
+        except Exception as error:
+            outcome = error
+        try:
+            self.fitFinished.emit((request_id, model, label, outcome))
+        except RuntimeError:
+            # window already deleted (program closed during the fit)
+            pass
+
+    def fitDone(self, payload: tuple):
+        """Result of the fit thread: draws it (if it is still the selected curve/model) and starts a waiting fit"""
+
+        request_id, model, label, outcome = payload
+        self.fit_running = False
+        pending, self.fit_pending = self.fit_pending, None
+
+        selected_label = (
+            self.current_series[self.combobox_fit_series.currentIndex()][0]
+            if self.current_series and 0 <= self.combobox_fit_series.currentIndex() < len(self.current_series) else None
+        )
+        # an older result is still shown if it belongs to the selected curve and model (with auto update and a slow
+        # fit there is always a newer request waiting)
+        if self.button_fit_enable.value() and (model, label) == (self.combobox_fit_model.getValue(text=True), selected_label):
+            self.showFit(model, label, outcome)
+        if pending is not None and self.button_fit_enable.value():
+            self.startFit(pending)
+
+    def showFit(self, model: str, label: str, result: PressureFitResult | Exception):
+        """Draws the fit result (dashed line) and shows its description"""
+
+        self.clearFit()
+        self.fit_shown = (model, label)
+        if isinstance(result, Exception):
+            self.label_fit_result.setText(f'Fit failed: {result}')
             return
 
         # predictions from the first fitted point until 3x the fitted time span into the future, peaks only over the fitted range

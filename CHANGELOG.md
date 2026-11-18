@@ -2,9 +2,39 @@
 
 *Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*
 
+## v0.1.144 (2026-11-18)
+
+**Pressure graphs green while the pressure falls; History fits reduced to 2000 points and run in a thread** (2dea857)
+
+Pressure panel (Utility/Layouts.py PressureSparkline, Config/GlobalConf.py):
+- the small graph of the last minute is green while the pressure falls by more than pressure_trend_fall %/min
+  (new preference, default 10, Preferences > Pressure), orange while it rises, blue otherwise; the tooltip says
+  "(falling)"/"(rising)"; trendState() computes the trend once for the color and the tooltip; switched off together
+  with pressure_trend_color
+
+History fits hung the GUI with many points or data that the model does not describe: the fits try several start
+values with up to 20 000 iterations each over all visible points, in the GUI thread, again with every auto update.
+A power law on a week of noisy 2 s data (302 400 points) took 466 s and still failed.
+
+Utility/PressureFit.py:
+- reducePoints(): curves with more than MAX_FIT_POINTS = 2000 points are reduced to the means of equal time bins
+  (empty bins left out) before all fits; the same case now takes 0.9 s and gives the right result (p_inf 1.00E-9, n 1.00)
+- test(): long noisy curve, must take < 5 s
+
+Windows/History.py:
+- the fit runs in a daemon thread, the result comes back with the signal fitFinished
+- only one fit at a time; a request during a running fit waits (only the newest, e.g. 3 auto updates -> 2 fits)
+- the last fit stays drawn until the new one is done; another curve or model removes it right away and shows "fitting..."
+- results of another curve/model and results after the fit was switched off are dropped
+- tested offscreen with a 1.5 s fake model (updateFit returns at once, GUI timer kept running) and the power law on
+  302 400 points (2.6 s in the background)
+
+README: falling color, fit fix, TODOs for a fit time limit and threaded TOF histogram fits in the Analyse tab; the
+removed ISEG TODO (by the user) is kept removed.
+
 ## v0.1.142 (2026-11-18)
 
-**README: camera stalls solved (soak run 4: 6 d 21 h without a stall), TODO updates** (9d0e8ab)
+**README: camera stalls solved (soak run 4: 6 d 21 h without a stall), TODO updates** (956e535)
 
 Soak run 4 with the defaults of v0.1.140 (10 stream buffers, 35 fps limit) ran from 2026-11-10 11:19 to 11-17 08:50:
 19.2 million images, 0 stalls, none lost. Together with run 3 about 8 days without a stall, compared to one every

@@ -15,6 +15,10 @@ General fits for any curve of the History tab (also negative values):
 - Log-normal:   y(t) = c + A * exp(-ln((t - t0) / w)^2 / (2 s^2)) for t > t0 (asymmetric peaks with a long tail)
 
 Exponential, power law and linear are extrapolated into the future (prediction), the peaks only cover the fitted range.
+
+Long curves are reduced to at most MAX_FIT_POINTS points (means of equal time bins) before the fit: the fits try several
+start values with many iterations each, with 100 000 points a fit took seconds to minutes (the History tab fits again
+with every auto update).
 """
 
 from dataclasses import dataclass, field
@@ -26,6 +30,29 @@ import numpy as np
 
 from scipy.optimize import curve_fit, OptimizeWarning
 from warnings import catch_warnings, simplefilter
+
+# curves with more points are reduced to this many (means of equal time bins) before they are fitted
+MAX_FIT_POINTS = 2000
+
+
+def reducePoints(t: np.ndarray, y: np.ndarray, max_points: int = MAX_FIT_POINTS) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Reduces sorted data to at most <max_points> points: mean time and mean value of equal time bins (empty bins are
+    left out, so gaps stay gaps). Shorter data is returned unchanged.
+
+    :param t: sorted times
+    :param y: values
+    :param max_points: maximum number of points
+    """
+
+    if len(t) <= max_points:
+        return t, y
+    bins = np.minimum(((t - t[0]) / (t[-1] - t[0]) * max_points).astype(int), max_points - 1)
+    counts = np.bincount(bins, minlength=max_points)
+    used = counts > 0
+    t_mean = np.bincount(bins, weights=t, minlength=max_points)[used] / counts[used]
+    y_mean = np.bincount(bins, weights=y, minlength=max_points)[used] / counts[used]
+    return t_mean, y_mean
 
 
 def exponentialOffset(t: np.ndarray, p_inf: float, amplitude: float, tau: float) -> np.ndarray:
@@ -107,7 +134,8 @@ def _prepare(timestamps: np.ndarray, pressures: np.ndarray) -> tuple[np.ndarray,
         raise ValueError('At least 5 valid data points are needed for the fit')
     if timestamps[-1] - timestamps[0] <= 0:
         raise ValueError('The data points must cover a time range')
-    return timestamps - timestamps[0], pressures, float(timestamps[0])
+    t, pressures = reducePoints(timestamps - timestamps[0], pressures)
+    return t - t[0], pressures, float(timestamps[0] + t[0])
 
 
 def _limitWarning(at_limit: bool) -> str:
@@ -240,7 +268,8 @@ def _prepareAny(timestamps: np.ndarray, values: np.ndarray, minimum_points: int 
         raise ValueError(f'At least {minimum_points} valid data points are needed for the fit')
     if timestamps[-1] - timestamps[0] <= 0:
         raise ValueError('The data points must cover a time range')
-    return timestamps - timestamps[0], values, float(timestamps[0])
+    t, values = reducePoints(timestamps - timestamps[0], values)
+    return t - t[0], values, float(timestamps[0] + t[0])
 
 
 def _rms(model: np.ndarray, values: np.ndarray) -> float:
@@ -431,6 +460,17 @@ def test():
     result = fitLogNormal(t, y, 'A')
     print(result.model, result.description)
     assert abs((result.parameters['t0'] + result.parameters['w']) / 4200 - 1) < 0.05
+
+    # long and noisy curve (a week every 2 s): reduced to MAX_FIT_POINTS, the fit stays fast
+    from time import perf_counter
+    t = np.arange(0, 7 * 86400, 2.)
+    p = powerLawOffset(t, 1E-9, 1E-4, 1.0, 600) * (1 + 0.3 * rng.standard_normal(len(t)))
+    start = perf_counter()
+    result = fitPowerLaw(t + 1.7E9, p)
+    duration = perf_counter() - start
+    print(f'{len(t)} points: {result.model} {result.description} in {duration:.2f} s')
+    assert abs(result.p_inf / 1E-9 - 1) < 0.3 and duration < 5
+    assert abs(result.t_start - 1.7E9) < 7 * 86400 / MAX_FIT_POINTS
     print('All pressure fit tests passed')
 
 

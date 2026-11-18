@@ -2059,7 +2059,8 @@ class PressureSparkline(QWidget):
     values (at least <min_decades>, so noise does not look like a big change). Missing readings (0/None) are gaps.
     The tooltip shows the minimum and maximum. It takes the free width it gets, its size hint is small, so it does not
     make its layout wider. The line is orange while the pressure rises (trend of the shown minute above
-    DefaultParams.pressure_trend_rise %/min, can be switched off with DefaultParams.pressure_trend_color).
+    DefaultParams.pressure_trend_rise %/min) and green while it falls (below -DefaultParams.pressure_trend_fall %/min),
+    both can be switched off with DefaultParams.pressure_trend_color.
     A click emits <clicked> (the panel opens the History tab with this gauge).
 
     :param window: shown time span in s
@@ -2180,6 +2181,28 @@ class PressureSparkline(QWidget):
         trend = self.trend()
         return trend is not None and trend > DefaultParams.pressure_trend_rise
 
+    def falling(self) -> bool:
+        """True if the line is drawn in green (trend below -DefaultParams.pressure_trend_fall, if enabled)"""
+
+        if not DefaultParams.pressure_trend_color:
+            return False
+        trend = self.trend()
+        return trend is not None and trend < -DefaultParams.pressure_trend_fall
+
+    def trendState(self) -> str:
+        """'rising', 'falling' or '' (one trend calculation for the color and the tooltip)"""
+
+        if not DefaultParams.pressure_trend_color:
+            return ''
+        trend = self.trend()
+        if trend is None:
+            return ''
+        if trend > DefaultParams.pressure_trend_rise:
+            return 'rising'
+        if trend < -DefaultParams.pressure_trend_fall:
+            return 'falling'
+        return ''
+
     def _updateToolTip(self):
         pressures = [pressure for _, pressure in self.visibleValues() if pressure == pressure]
         if not pressures:
@@ -2189,7 +2212,7 @@ class PressureSparkline(QWidget):
         trend_text = f', trend {trend:+.1f} %/min' if trend is not None else ''
         self.setToolTip(
             f'Pressure of the last minute (logarithmic): min {min(pressures):.2E} mbar, max {max(pressures):.2E} mbar, '
-            f'last {pressures[-1]:.2E} mbar{trend_text}{" (rising)" if self.rising() else ""}{self.click_hint}'
+            f'last {pressures[-1]:.2E} mbar{trend_text}{f" ({state})" if (state := self.trendState()) else ""}{self.click_hint}'
         )
 
     def mouseReleaseEvent(self, event):
@@ -2228,8 +2251,8 @@ class PressureSparkline(QWidget):
             y = area.bottom() - (log10(pressure) - low) / (high - low) * area.height()
             return QPointF(x, y)
 
-        # orange while the pressure rises
-        line = QColor(Colors.color_orange if self.rising() else Colors.color_blue_light)
+        # orange while the pressure rises, green while it falls
+        line = QColor({'rising': Colors.color_orange, 'falling': Colors.color_green}.get(self.trendState(), Colors.color_blue_light))
         painter.setPen(QPen(line, 1.5))
         path = QPainterPath()
         drawing = False

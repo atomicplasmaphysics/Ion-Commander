@@ -37,7 +37,7 @@ With `harvesters` the Blackfly S (BFS-U3-16S2M, 1440x1080) delivers ~200 fps; th
 A camera that stops sending images (seen after many hours of live image) is recovered automatically: after 3 failed images the acquisition is restarted, after 6 the camera is reconnected (live continues), after 2 reconnects without an image the live image stops. All steps are events (source "Camera").
 
 Pressure panel: every gauge has a small graph of the last minute (logarithmic, orange while the pressure rises by more than
-10 %/min, Preferences > Pressure); a click shows this gauge with the last hour in the History tab. The up/down buttons change the order.
+10 %/min, green while it falls by more than 10 %/min, Preferences > Pressure); a click shows this gauge with the last hour in the History tab. The up/down buttons change the order.
 PSU, EBIS, Electrometer and Power Meter connect in the background (the GUI does not hang while a device is opened or reconnected).
 Laser: the chiller pressure (`?CHP`) is shown in psi (the Monaco manual gives no unit, the values only fit psi), green in the middle and red at the limits of the laser.
 
@@ -315,7 +315,6 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Monaco: fault/warning history and connections in the Laser panel: button "History..." (Faults group) opens a dialog with the fault history (`?FH`), warning history (`?WH`) and connections (`?SESSIONS`), only queries; the panel shows the connections every 10 updates with a red LED and the event `foreign_control` if another connection (e.g. a stale USB session) has the control
 - [ ] Monaco: show the datalogger (e.g. chiller temperature, faults of the last days) in the Laser panel or the History tab
 - [x] ISEG: MICC user calibration commands (programmers guide table 20) in `Connection/ISEG.py`: systemUserVoltage/CurrentNominal/Limit Get/Set, EPU, CalibrationActive, Serial, Identification, CalibrationWrite/Load; Set/Write/Load are refused before sending if the MICC is not in configuration mode; not used by the GUI (only CommandServer/scripts)
-- [ ] ISEG: read the MICC user calibration of the EBIS once with the real device (read-only commands) and compare with iseg Micc Config
 - [x] Include the device name in error messages of `ThreadedConnection.handleError`
 - [x] Startup check of the packages (`Utility/Requirements.py`, from `requirements.txt`): a missing or broken package stops with a message box and the pip command instead of a traceback, wrong versions and missing optional packages (harvesters) are logged as warnings (test: `python -m Utility.Requirements`)
 - [x] Add the optional camera packages (harvesters, PySpin) and the Thorlabs/Spinnaker drivers to the installation notes in the README
@@ -425,6 +424,10 @@ Do not copy the database file by hand while the program is running, such a copy 
 - [x] Make the splitter of the History tab work as intended (stretch factors, sizes are remembered)
 - [x] History: exponential fit of the pressure to predict the final pressure (also power law for outgassing, `Utility/PressureFit.py`)
 - [x] History: fit on/off button ("Fit"), the fit stays on with auto update/zoom; models exponential, power law, linear, Gaussian, log-normal
+- [x] Pressure: line of the small graph green while the pressure falls (trend < -`pressure_trend_fall` %/min, default 10, Preferences > Pressure), orange while it rises, blue otherwise
+- [x] History: fits did hang the GUI with many points or data the model does not describe (power law on a week of noisy 2 s data: 466 s and failed): curves are reduced to at most 2000 points (means of equal time bins, `PressureFit.MAX_FIT_POINTS`, now 0.9 s and correct) and the fit runs in a thread (only one at a time, the newest request waits, the last fit stays drawn until the new one is done, results of another curve/model are dropped)
+- [ ] History: time limit for a fit (stop trying further start values after a few seconds) and a "fitting..." indicator next to the last result while a newer fit runs
+- [ ] Analyse: run the TOF histogram fits (`Utility/Fitting.py`, fitted on every bar drag/zoom in the GUI thread) in a thread with the same reduction, they can block with large histograms
 - [ ] History: several fits at the same time (one per curve) and fit results as CSV
 - [ ] Electrometer: log values with zero check on as well (with a flag), so the History shows that the instrument was connected
 - [ ] History: store prediction fits as events/notes and show the predicted curve after a restart
