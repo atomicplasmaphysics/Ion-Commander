@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import BinaryIO, NamedTuple
 from zipfile import ZipFile, ZIP_DEFLATED, BadZipFile
 
-from duckdb import Error as DuckDBError, InterruptException
+from duckdb import Error as DuckDBError, InterruptException, DuckDBPyConnection
+
 
 from Config.GlobalConf import GlobalConf, DefaultParams
 
@@ -33,10 +34,8 @@ class Backup(NamedTuple):
 class DatabaseBackup:
     """
     Backups of the database in the backup folder next to the database file.
-
-    A backup is made while the database is in use: DuckDB copies a consistent state into a new file and the logging continues
-    meanwhile (file copies of a database in use could be damaged). Unfinished files have the ending ".part", so a backup in the list
-    is always complete. Only one operation at a time, <create> and <prepareRestore> can run in a background thread.
+    DuckDB copies a consistent state while the logging continues (a file copy of a database in use could be damaged).
+    Unfinished files end with ".part". Only one operation at a time, <create> and <prepareRestore> can run in a thread.
 
     :param database: database
     """
@@ -44,14 +43,14 @@ class DatabaseBackup:
     alias = 'ion_commander_backup'
     extensions = ('.duckdb', '.duckdb.zip')
     chunk_size = 1024 * 1024
-    # the row count of this table can get smaller while a backup is made (names of gauges can be reassigned)
+    # row count can get smaller during a backup (names of gauges can be reassigned)
     changing_tables = ('Labels', )
 
     def __init__(self, database: DB):
         self.database = database
         self.folder = database.database_path.parent / DefaultParams.db_backup_folder
         self.cancelled = False
-        self.cursor = None
+        self.cursor: DuckDBPyConnection | None = None
 
     def list(self) -> list[Backup]:
         """Returns all backups in the backup folder (also the ones in subfolders), newest first"""
@@ -85,8 +84,9 @@ class DatabaseBackup:
         """
 
         free = shutil.disk_usage(folder).free
-        if free < size * 1.1:
-            raise BackupError(f'Not enough free disk space: {size * 1.1 / 1024 ** 3:.1f} GB are needed, only {free / 1024 ** 3:.1f} GB are free.')
+        needed = size * 1.1
+        if free < needed:
+            raise BackupError(f'Not enough free disk space: {needed / 1024 ** 3:.1f} GB are needed, only {free / 1024 ** 3:.1f} GB are free.')
 
     def _copyStream(self, source: BinaryIO, target: BinaryIO):
         """
@@ -128,9 +128,11 @@ class DatabaseBackup:
         attached = False
         try:
             source = cursor.execute('SELECT current_database();').fetchone()[0]
-            tables = [row[0] for row in cursor.execute(
-                '''SELECT table_name FROM information_schema.tables WHERE table_catalog = current_database() AND table_schema = 'main';'''
-            ).fetchall()]
+            query = '''
+                SELECT table_name FROM information_schema.tables
+                WHERE table_catalog = current_database() AND table_schema = 'main';
+            '''
+            tables = [row[0] for row in cursor.execute(query).fetchall()]
             rows = {table: cursor.execute(f'''SELECT count(*) FROM "{table}";''').fetchone()[0] for table in tables}
 
             target_sql = str(target).replace("'", "''")
@@ -174,15 +176,17 @@ class DatabaseBackup:
 
             copied_rows = verifyDatabase(copy)
             for table, count in rows.items():
-                if table not in copied_rows or (table not in self.changing_tables and copied_rows[table] < count):
+                missing = table not in copied_rows
+                if missing or (table not in self.changing_tables and copied_rows[table] < count):
                     raise BackupError(f'The backup is not complete: table "{table}" has {copied_rows.get(table)} rows instead of at least {count}.')
 
             if not compress:
                 target = self.folder / name
                 os.replace(copy, target)
             else:
-                with ZipFile(archive, 'w', ZIP_DEFLATED, allowZip64=True) as zip_file, copy.open('rb') as source, zip_file.open(name, 'w', force_zip64=True) as zip_target:
-                    self._copyStream(source, zip_target)
+                with ZipFile(archive, 'w', ZIP_DEFLATED, allowZip64=True) as zip_file:
+                    with copy.open('rb') as source, zip_file.open(name, 'w', force_zip64=True) as zip_target:
+                        self._copyStream(source, zip_target)
                 target = self.folder / f'{name}.zip'
                 os.replace(archive, target)
                 self._remove(copy)
@@ -198,8 +202,8 @@ class DatabaseBackup:
 
     def prepareRestore(self, backup: Path) -> Path:
         """
-        First part of a restore, the database in use is not touched: copies or unpacks the backup next to the database file and
-        checks that it is a readable database with the tables of this program.
+        First part of a restore, the database in use is not touched: copies or unpacks the backup next to the
+        database file and checks that it is a readable database with the tables of this program.
 
         :param backup: path of the backup
         :returns: path of the prepared file for <finishRestore>
@@ -240,8 +244,8 @@ class DatabaseBackup:
 
     def finishRestore(self, prepared: Path) -> Path:
         """
-        Second part of a restore, must be called in the thread that uses the database: the database in use is moved into the backup folder
-        (so nothing is lost), the prepared file takes its place and is opened. If this does not work, the old database is put back.
+        Second part of a restore, must be called in the thread that uses the database: the database in use is moved
+        into the backup folder, the prepared file takes its place and is opened. If this fails, the old one is put back.
 
         :param prepared: path of the file from <prepareRestore>
         :returns: path of the moved database that was in use until now
@@ -250,7 +254,8 @@ class DatabaseBackup:
         database_path = self.database.database_path
         wal_path = database_path.with_name(f'{database_path.name}.wal')
         self.folder.mkdir(parents=True, exist_ok=True)
-        saved_path = self.folder / f'before_restore_{datetime.now():%Y-%m-%d_%H-%M-%S}_{database_path.name}'
+        saved_name = f'before_restore_{datetime.now():%Y-%m-%d_%H-%M-%S}_{database_path.name}'
+        saved_path = self.folder / saved_name
         saved_wal_path = saved_path.with_name(f'{saved_path.name}.wal')
 
         self.database.close()
@@ -282,3 +287,18 @@ class DatabaseBackup:
 
         GlobalConf.logger.info(f'Backup: Database restored, the old database was moved to "{saved_path}"')
         return saved_path
+
+
+def main():
+    """Lists the backups of the database (only reads, the GUI must be closed)"""
+
+    database = DB(no_setup=True)
+    try:
+        for backup in DatabaseBackup(database).list():
+            print(f'{backup.time:%Y-%m-%d %H:%M:%S}  {backup.size / 1024 ** 2:10.1f} MB  {backup.path}')
+    finally:
+        database.close()
+
+
+if __name__ == '__main__':
+    main()

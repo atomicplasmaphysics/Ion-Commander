@@ -8,9 +8,14 @@ from shutil import copy2, disk_usage
 import os
 
 from enum import Enum, auto
-from math import isfinite
+from math import isfinite, sqrt, log10, pi
+from time import time, sleep
+from random import random
+import logging
 
 import numpy as np
+
+import matplotlib.pyplot as plt
 
 
 from Config.GlobalConf import GlobalConf, DefaultParams
@@ -18,8 +23,7 @@ from Config.GlobalConf import GlobalConf, DefaultParams
 
 def verifyDatabase(path: Path) -> dict[str, int]:
     """
-    Opens a database file read-only and reads all its data. DuckDB checks the checksum of every block that is read, so this
-    finds damaged files.
+    Opens a database file read-only and reads all its data, DuckDB checks the checksum of every block it reads
 
     :param path: path of database file
     :returns: number of rows of every table as dictionary of {table name: rows}
@@ -27,10 +31,16 @@ def verifyDatabase(path: Path) -> dict[str, int]:
 
     connection = connect_duckdb(str(path), read_only=True)
     try:
-        tables = [row[0] for row in connection.execute(
-            '''SELECT table_name FROM information_schema.tables WHERE table_catalog = current_database() AND table_schema = 'main';'''
-        ).fetchall()]
-        return {table: connection.execute(f'''SELECT count(*), bit_xor(hash(COLUMNS(*))) FROM "{table}";''').fetchone()[0] for table in tables}
+        query = '''
+            SELECT table_name FROM information_schema.tables
+            WHERE table_catalog = current_database() AND table_schema = 'main';
+        '''
+        tables = [row[0] for row in connection.execute(query).fetchall()]
+
+        rows = {}
+        for table in tables:
+            rows[table] = connection.execute(f'''SELECT count(*), bit_xor(hash(COLUMNS(*))) FROM "{table}";''').fetchone()[0]
+        return rows
     finally:
         connection.close()
 
@@ -47,10 +57,9 @@ class Tables:
         'Time': '''BIGINT DEFAULT CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)''',
     }
     index = ''
-    # the History tab shows one entry per name (label) of the columns instead of one entry per column, it only shows the
-    # readings of the time when a column had this name (e.g. a pressure gauge that moved to a different chamber)
+    # History shows one entry per label instead of per column (e.g. a gauge that moved to another chamber)
     track_names = False
-    # columns that are not used anymore, but can exist in old databases (they are tolerated and stay untouched)
+    # columns of old databases that are not used anymore, they stay untouched
     legacy_columns = []
 
     def __init__(self):
@@ -69,11 +78,11 @@ class Tables:
             if 'DEFAULT' not in variable_type:
                 self.variables.append(variable)
 
-    def column_names(self) -> list[str]:
+    def columnNames(self) -> list[str]:
         """Returns the column names"""
         return list(self.structure.keys())
 
-    def create_table(self) -> str:
+    def createTable(self) -> str:
         """SQL query to create table"""
         table_string = ''
         for variable, variable_type in self.structure.items():
@@ -81,31 +90,31 @@ class Tables:
 
         return f'''CREATE TABLE {self.name} (\n{table_string[:-2]}\n);'''
 
-    def _index_name(self) -> str:
+    def _indexName(self) -> str:
         """Returns name of index"""
         return f'idx_{self.name.lower()}_{self.index.lower()}'
 
-    def create_index(self) -> str:
+    def createIndex(self) -> str:
         """SQL query to create index"""
         if not self.index:
             return ''
-        return f'''CREATE INDEX IF NOT EXISTS {self._index_name()} ON {self.name}({self.index})'''
+        return f'''CREATE INDEX IF NOT EXISTS {self._indexName()} ON {self.name}({self.index})'''
 
-    def exists_table(self) -> str:
+    def existsTable(self) -> str:
         """SQL query if table exists"""
         return f'''SELECT * FROM {self.name} LIMIT 1;'''
 
-    def exists_index(self) -> str:
+    def existsIndex(self) -> str:
         """SQL query if index exists"""
         if not self.index:
             return ''
-        return f'''SELECT name FROM sqlite_master WHERE type='index' AND name='{self._index_name()}';'''
+        return f'''SELECT name FROM sqlite_master WHERE type='index' AND name='{self._indexName()}';'''
 
     def columns(self) -> str:
         """SQL query for column names"""
         return f'''PRAGMA table_info({self.name})'''
 
-    def alter_add(self, columns: list[str]) -> str:
+    def alterAdd(self, columns: list[str]) -> str:
         """
         SQL query to alter the table and add given columns
 
@@ -124,7 +133,7 @@ class Tables:
 
         return f'''ALTER TABLE {self.name}\n{table_string[:-2]};'''
 
-    def alter_remove(self, columns: list[str]) -> str:
+    def alterRemove(self, columns: list[str]) -> str:
         """
         SQL query to alter the table and remove given columns
 
@@ -143,11 +152,12 @@ class Tables:
         if len(args) != len(self.variables):
             raise AttributeError(f'Table "{self.name}" expects {len(self.variables)} arguments, but {len(args)} arguments are provided')
 
-        return f'''INSERT INTO {self.name} ({','.join(self.variables)}) VALUES ({','.join([self.sqlValue(arg) for arg in args])});'''
+        values = ','.join([self.sqlValue(arg) for arg in args])
+        return f'''INSERT INTO {self.name} ({','.join(self.variables)}) VALUES ({values});'''
 
     @staticmethod
-    def sqlValue(value) -> str:
-        """Converts a value to SQL; None, nan and inf are stored as NULL (they would break the query)"""
+    def sqlValue(value: object) -> str:
+        """Converts a value to SQL, None, nan and inf are stored as NULL (they would break the query)"""
 
         if value is None:
             return 'NULL'
@@ -155,20 +165,29 @@ class Tables:
             return 'NULL'
         return str(value)
 
-    def insert_parameterized(self) -> str:
+    def insertParameterized(self) -> str:
         """SQL query to insert with placeholders (use for strings, values are passed separately)"""
 
-        return f'''INSERT INTO {self.name} ({','.join(self.variables)}) VALUES ({','.join(['?'] * len(self.variables))});'''
+        placeholders = ','.join(['?'] * len(self.variables))
+        return f'''INSERT INTO {self.name} ({','.join(self.variables)}) VALUES ({placeholders});'''
 
-    def get(self, column_ids: tuple[int], start_time: int | None, end_time: int | None, bucket_seconds: int | None = None, envelope: bool = False, where: str = '') -> tuple[list, str]:
+    def get(
+        self,
+        column_ids: tuple[int],
+        start_time: int | None,
+        end_time: int | None,
+        bucket_seconds: int | None = None,
+        envelope: bool = False,
+        where: str = ''
+    ) -> tuple[list, str]:
         """
         SQL query to get columns of data within given timeframe
 
         :param column_ids: ids of columns
         :param start_time: start time as timestamp
         :param end_time: end time as timestamp
-        :param bucket_seconds: if > 1 and the first column is "Time", the data is averaged in time buckets of this size (downsampling)
-        :param envelope: with buckets: return avg, min and max of every column (columns: Time, c1_avg, c1_min, c1_max, c2_avg, ...)
+        :param bucket_seconds: if > 1 and the first column is "Time", the data is averaged in time buckets of this size
+        :param envelope: with buckets: avg, min and max of every column (Time, c1, c1_min, c1_max, c2, ...)
         :param where: additional SQL condition
 
         :returns: list of columns, sql query
@@ -208,11 +227,9 @@ class Tables:
 
 class PressureTable(Tables):
     """
-    Pressures of all gauges, independent of how they are connected: one row per reading with the id of the gauge, so there is no
-    limit for the number of gauges and adding a gauge or a new kind of connection does not change the table.
-
-    The id says where the gauge is connected ("ADC 1", "RS485 3"). The names of the gauges are only labels (see <LabelsTable>, the id is
-    the column name there), so renaming a gauge does not touch the data. A reading without a pressure is stored as NULL (a gap in the History).
+    Pressures of all gauges, one row per reading with the id of the gauge ("ADC 1", "RS485 3").
+    The names of the gauges are labels in <LabelsTable>, so renaming a gauge does not touch the data.
+    A reading without a pressure is stored as NULL (a gap in the History).
     """
 
     name = 'PressureReadings'
@@ -224,7 +241,7 @@ class PressureTable(Tables):
     }
     track_names = True
 
-    # tables of older versions with one column per gauge {table name: {column name: id of gauge}}, see <DB.migratePressure>
+    # old tables with one column per gauge {table name: {column name: id of gauge}}, see <DB.migratePressure>
     legacy_tables = {
         'Pressure': {'PITBUL': 'ADC 1', 'LSD': 'ADC 2', 'ESD': 'ADC 3', 'Prevac': 'ADC 4'},
         'PressureRS485': {f'Gauge{address:02d}': f'RS485 {address}' for address in range(1, 17)},
@@ -251,6 +268,8 @@ class PressureTable(Tables):
 
 
 class PSUTable(Tables):
+    """Voltages and currents of the PSU channels"""
+
     name = 'PSU'
     structure = {
         'Time': '''BIGINT DEFAULT CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)''',
@@ -269,6 +288,8 @@ class PSUTable(Tables):
 
 
 class LaserTable(Tables):
+    """States and readings of the laser"""
+
     name = 'Laser'
     structure = {
         'Time': '''BIGINT DEFAULT CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)''',
@@ -292,6 +313,8 @@ class LaserTable(Tables):
 
 
 class PowerMeterTable(Tables):
+    """Readings of the power meter"""
+
     name = 'PowerMeter'
     structure = {
         'Time': '''BIGINT DEFAULT CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)''',
@@ -310,6 +333,8 @@ class PowerMeterTable(Tables):
 
 
 class EBISTable(Tables):
+    """Voltages and currents of the EBIS channels and the cathode heating"""
+
     name = 'EBIS'
     structure = {
         'Time': '''BIGINT DEFAULT CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)''',
@@ -332,6 +357,8 @@ class EBISTable(Tables):
 
 
 class ElectrometerTable(Tables):
+    """Current of the electrometer"""
+
     name = 'Electrometer'
     structure = {
         'Time': '''BIGINT DEFAULT CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)''',
@@ -343,6 +370,8 @@ class ElectrometerTable(Tables):
 
 
 class DelayStageTable(Tables):
+    """Delay of the delay stage in ps"""
+
     name = 'DelayStage'
     structure = {
         'Time': '''BIGINT DEFAULT CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)''',
@@ -444,6 +473,8 @@ class DB:
     """
 
     class DBType(Enum):
+        """Supported database types"""
+
         sqlite3 = auto()
         duckdb = auto()
 
@@ -512,10 +543,10 @@ class DB:
         # cache of the latest labels {table_name: {column_name: (label, unit)}}
         self.labels_cache: dict[str, dict[str, tuple[str, str]]] = {}
 
-        # why the old pressure data could not be moved to the new table (tried again at the next start), empty if there is no problem
+        # why the old pressure data could not be moved to the new table (tried again at the next start)
         self.migration_error = ''
-        # cursor of a running check/delete of the old pressure tables (to interrupt it)
-        self.legacy_pressure_cursor = None
+        # cursor of a running check or delete of the old pressure tables (to interrupt it)
+        self.legacy_pressure_cursor: DuckDBPyConnection | None = None
 
         if not no_setup:
             self.setUp()
@@ -564,7 +595,7 @@ class DB:
         self.connection.commit()
         self.new_commit_time = now + timedelta(seconds=self.commit_time_interval)
 
-    def _execute_parameterized(self, query: str, parameters: list | tuple, force_commit: bool = False):
+    def _executeParameterized(self, query: str, parameters: list | tuple, force_commit: bool = False):
         """
         Executes the SQL query with parameters (needed for strings) and writes to database if timer is reached
 
@@ -587,7 +618,7 @@ class DB:
         self.connection.commit()
         self.new_commit_time = now + timedelta(seconds=self.commit_time_interval)
 
-    def _execute_return(self, query: str, force_commit: bool = False) -> list:
+    def _executeReturn(self, query: str, force_commit: bool = False) -> list:
         """
         Executes the SQL query, writes to database if timer is reached and returns result.
 
@@ -648,23 +679,23 @@ class DB:
         for table in self.tables + self.meta_tables:
             # check if table exists and if not create it
             try:
-                self._execute(table.exists_table())
+                self._execute(table.existsTable())
             except (OperationalError, CatalogException):
                 GlobalConf.logger.info(f'DB: Table "{table.name}" did not exist, will create it...')
-                self._execute(table.create_table())
+                self._execute(table.createTable())
 
             # check if table structure is correct
-            result = [res[1] for res in self._execute_return(table.columns())]
-            if set(result) - set(table.legacy_columns) != set(table.column_names()):
-                raise RuntimeError(f'Columns of existing table "{table.name}" of ({result}) do not match required column names ({table.column_names()}).\nTry to call DB.updateColumns() for updating the columns. You should probably safe the DB beforehand.')
+            result = [res[1] for res in self._executeReturn(table.columns())]
+            if set(result) - set(table.legacy_columns) != set(table.columnNames()):
+                raise RuntimeError(f'Columns of existing table "{table.name}" of ({result}) do not match required column names ({table.columnNames()}).\nTry to call DB.updateColumns() for updating the columns. You should probably safe the DB beforehand.')
 
             # check if index exists and if not create it
-            index_query = table.exists_index()
+            index_query = table.existsIndex()
             if index_query:
                 self._execute(index_query)
                 if not self.cursor.fetchone():
                     GlobalConf.logger.info(f'DB: Index for table "{table.name}" on "{table.index}" did not exist, will create it...')
-                    self._execute(table.create_index())
+                    self._execute(table.createIndex())
 
         if migrate:
             self.migratePressure()
@@ -672,9 +703,11 @@ class DB:
     def existingTables(self) -> list[str]:
         """Returns the names of the tables in the database file"""
 
-        return [row[0] for row in self._execute_return(
-            '''SELECT table_name FROM information_schema.tables WHERE table_catalog = current_database() AND table_schema = 'main';'''
-        )]
+        query = '''
+            SELECT table_name FROM information_schema.tables
+            WHERE table_catalog = current_database() AND table_schema = 'main';
+        '''
+        return [row[0] for row in self._executeReturn(query)]
 
     def needsPressureMigration(self) -> bool:
         """Returns if the database has old pressure tables that were not moved to the table with all gauges yet"""
@@ -686,12 +719,13 @@ class DB:
             return False
         if self.info_table.name not in tables:
             return True
-        return not self._execute_return(f'''SELECT 1 FROM {self.info_table.name} WHERE Name = '{self.pressure_migrated_name}';''')
+        return not self._executeReturn(f'''SELECT 1 FROM {self.info_table.name} WHERE Name = '{self.pressure_migrated_name}';''')
 
     def backupBeforeMigration(self):
         """Closes the database, makes a checked copy of the file in the backup folder and opens the database again"""
 
-        folder = self.database_path.parent / DefaultParams.db_backup_folder / f'before_pressure_migration_{datetime.now():%Y-%m-%d_%H-%M-%S}'
+        folder_name = f'before_pressure_migration_{datetime.now():%Y-%m-%d_%H-%M-%S}'
+        folder = self.database_path.parent / DefaultParams.db_backup_folder / folder_name
         target = folder / self.database_path.name
         part = folder / f'{self.database_path.name}.part'
         GlobalConf.logger.info(f'DB: Copying the database to "{target}" before moving the pressure data')
@@ -719,9 +753,9 @@ class DB:
 
     def migratePressure(self):
         """
-        Copies the readings and names of the old pressure tables (one column per gauge) to the table with all gauges. The old tables are not
-        changed. It is one transaction: either everything is copied and checked, or nothing is changed and it is tried again at the next start.
-        A pressure of 0 was stored if there was no reading, it is copied as NULL.
+        Copies the readings and names of the old pressure tables (one column per gauge) to the table with all gauges.
+        One transaction: either everything is copied and checked, or nothing is changed (tried again at the next start).
+        The old tables are not changed, a pressure of 0 (no reading) is copied as NULL.
         """
 
         started = datetime.now()
@@ -764,7 +798,10 @@ class DB:
                             (time, table, gauges[column], label, unit)
                         )
 
-            cursor.execute(f'''INSERT INTO {self.info_table.name} (Name, Value) VALUES (?, ?);''', (self.pressure_migrated_name, GlobalConf.version))
+            cursor.execute(
+                f'''INSERT INTO {self.info_table.name} (Name, Value) VALUES (?, ?);''',
+                (self.pressure_migrated_name, GlobalConf.version)
+            )
             cursor.execute('COMMIT;')
         except Exception as error:
             try:
@@ -778,7 +815,8 @@ class DB:
             cursor.close()
             self.labels_cache.pop(table, None)
 
-        GlobalConf.logger.info(f'DB: Old pressure data moved to "{table}" in {(datetime.now() - started).total_seconds():.1f} s')
+        duration = (datetime.now() - started).total_seconds()
+        GlobalConf.logger.info(f'DB: Old pressure data moved to "{table}" in {duration:.1f} s')
         self.insertEvent('Database', 'pressure_migrated', f'Old pressure data moved to "{table}", the old tables are unchanged')
 
     def legacyPressureTables(self) -> list[str]:
@@ -789,13 +827,14 @@ class DB:
         existing = self.existingTables()
         return [table for table in PressureTable.legacy_tables if table in existing]
 
-    def checkLegacyPressure(self, cursor=None) -> dict:
+    def checkLegacyPressure(self, cursor: DuckDBPyConnection | None = None) -> dict:
         """
-        Checks that every reading of the old pressure tables is in the table with all gauges (same time, gauge and pressure,
-        a 0 of the old tables is NULL there, duplicates are counted). Only reads, it can run in a background thread.
+        Checks that every reading of the old pressure tables is in the table with all gauges (same time, gauge and
+        pressure, a 0 of the old tables is NULL there, duplicates are counted). Only reads, can run in a thread.
 
         :param cursor: cursor to use (e.g. inside of a transaction), else a new one
-        :returns: {'migrated': bool, 'tables': {table: {'rows': int, 'columns': {column: missing readings}}}, 'missing': int, 'ok': bool}
+        :returns: {'migrated': bool, 'tables': {table: {'rows': int, 'columns': {column: missing readings}}},
+                   'missing': int, 'ok': bool}
         """
 
         own_cursor = cursor is None
@@ -805,21 +844,27 @@ class DB:
         try:
             tables = self.legacyPressureTables()
             existing = self.existingTables()
-            migrated = self.info_table.name in existing and self.pressure_table.name in existing and bool(
-                cursor.execute(f'''SELECT 1 FROM {self.info_table.name} WHERE Name = ?;''', (self.pressure_migrated_name, )).fetchall()
-            )
+            migrated = self.info_table.name in existing and self.pressure_table.name in existing
+            if migrated:
+                query = f'''SELECT 1 FROM {self.info_table.name} WHERE Name = ?;'''
+                migrated = bool(cursor.execute(query, (self.pressure_migrated_name, )).fetchall())
+
             report = {'migrated': migrated, 'tables': {}, 'missing': 0, 'ok': False}
             if not migrated:
                 # nothing to compare with, the tables are only listed
                 for legacy_table in tables:
-                    report['tables'][legacy_table] = {'rows': cursor.execute(f'''SELECT count(*) FROM "{legacy_table}";''').fetchone()[0], 'columns': {}}
+                    rows = cursor.execute(f'''SELECT count(*) FROM "{legacy_table}";''').fetchone()[0]
+                    report['tables'][legacy_table] = {'rows': rows, 'columns': {}}
                 return report
+
             table = self.pressure_table.name
             for legacy_table in tables:
                 gauges = PressureTable.legacy_tables[legacy_table]
-                columns = {row[0] for row in cursor.execute(
-                    '''SELECT column_name FROM information_schema.columns WHERE table_catalog = current_database() AND table_schema = 'main' AND table_name = ?;''', (legacy_table, )
-                ).fetchall()}
+                query = '''
+                    SELECT column_name FROM information_schema.columns
+                    WHERE table_catalog = current_database() AND table_schema = 'main' AND table_name = ?;
+                '''
+                columns = {row[0] for row in cursor.execute(query, (legacy_table, )).fetchall()}
                 named_columns = {row[0] for row in cursor.execute(
                     f'''SELECT ColumnName FROM {self.labels_table.name} WHERE TableName = ?;''', (legacy_table, )
                 ).fetchall()}
@@ -852,7 +897,7 @@ class DB:
                 cursor.close()
 
     def interruptLegacyPressure(self):
-        """Stops a running <checkLegacyPressure>/<deleteLegacyPressure> (from another thread), a delete is rolled back"""
+        """Stops a running <checkLegacyPressure> or <deleteLegacyPressure> from another thread, a delete is rolled back"""
 
         cursor = self.legacy_pressure_cursor
         if cursor is not None:
@@ -860,9 +905,9 @@ class DB:
 
     def deleteLegacyPressure(self) -> dict:
         """
-        Deletes the old pressure tables after checking them again (<checkLegacyPressure>) in the same transaction: if a single reading is
-        missing in the table with all gauges, nothing is deleted. The names of the old tables (labels) are kept.
-        The file does not get smaller by this (DuckDB reuses the free space for new data), a backup is a compact copy.
+        Deletes the old pressure tables after checking them again (<checkLegacyPressure>) in the same transaction:
+        if a single reading is missing in the table with all gauges, nothing is deleted. The labels are kept.
+        The file does not get smaller (DuckDB reuses the free space), a backup is a compact copy.
 
         :returns: report of the check
         :raises RuntimeError: if the check fails (nothing is deleted)
@@ -878,7 +923,10 @@ class DB:
             for legacy_table in report['tables']:
                 cursor.execute(f'''DROP TABLE "{legacy_table}";''')
             text = ', '.join(f'{name} ({info["rows"]} rows)' for name, info in report['tables'].items())
-            cursor.execute(f'''INSERT INTO {self.info_table.name} (Name, Value) VALUES (?, ?);''', (self.legacy_pressure_deleted_name, f'{GlobalConf.version}: {text}'))
+            cursor.execute(
+                f'''INSERT INTO {self.info_table.name} (Name, Value) VALUES (?, ?);''',
+                (self.legacy_pressure_deleted_name, f'{GlobalConf.version}: {text}')
+            )
             cursor.execute('COMMIT;')
         except Exception:
             try:
@@ -903,7 +951,12 @@ class DB:
         if not report['migrated']:
             return 'The old pressure data was not moved to the new table yet (no migration entry in the database).'
         if report['missing']:
-            columns = ', '.join(f'{table}.{column}: {missing}' for table, info in report['tables'].items() for column, missing in info['columns'].items() if missing)
+            missing_columns = []
+            for table, info in report['tables'].items():
+                for column, missing in info['columns'].items():
+                    if missing:
+                        missing_columns.append(f'{table}.{column}: {missing}')
+            columns = ', '.join(missing_columns)
             return f'{report["missing"]} readings of the old tables are not in the new table ({columns}).'
         return ''
 
@@ -912,7 +965,7 @@ class DB:
         self.removeOldColumns()
         self.addNewColumns()
 
-    def addNewColumns(self, table: Tables = None, columns: list[str] = None):
+    def addNewColumns(self, table: Tables | None = None, columns: list[str] | None = None):
         """
         Add new columns to table (from structure-definition to database.db file)
 
@@ -925,20 +978,21 @@ class DB:
             tables = [table]
 
         for table in tables:
-            old_columns = [res[1] for res in self._execute_return(table.columns())]
-            new_columns = table.column_names()
+            old_columns = [res[1] for res in self._executeReturn(table.columns())]
+            new_columns = table.columnNames()
             if columns:
                 new_columns = [c for c in new_columns if c in columns]
             diff_columns = list(set(new_columns) - set(old_columns))
             if diff_columns:
-                self._execute(table.alter_add(diff_columns))
+                self._execute(table.alterAdd(diff_columns))
 
-    def removeOldColumns(self, table: Tables = None, columns: list[str] = None):
+    def removeOldColumns(self, table: Tables | None = None, columns: list[str] | None = None):
         """
         Remove columns from table (from structure-definition to database.db file)
 
         :param table: table where columns should be removed
-        :param columns: list of columns that are not removed (when non are provided all columns that are not in the structure-definition will be removed)
+        :param columns: list of columns that are not removed
+                        (when none are provided all columns that are not in the structure-definition will be removed)
         """
 
         tables = self.tables
@@ -946,13 +1000,13 @@ class DB:
             tables = [table]
 
         for table in tables:
-            old_columns = [res[1] for res in self._execute_return(table.columns())]
-            new_columns = table.column_names()
+            old_columns = [res[1] for res in self._executeReturn(table.columns())]
+            new_columns = table.columnNames()
             if columns:
                 new_columns = [c for c in new_columns if c not in columns]
             diff_columns = list(set(old_columns) - set(new_columns))
             if diff_columns:
-                self._execute(table.alter_remove(diff_columns))
+                self._execute(table.alterRemove(diff_columns))
 
     def getData(
         self,
@@ -971,7 +1025,7 @@ class DB:
         :param start_time: start time as timestamp
         :param end_time: end time as timestamp
         :param bucket_seconds: average data in time buckets of this size (None or <= 1: raw data)
-        :param envelope: with buckets, also return min and max of every bucket (3 value columns per column: avg, min, max)
+        :param envelope: with buckets, also return min and max of every bucket (columns: avg, min, max)
         """
 
         columns_all = list(self.tables[table_idx].structure.keys())
@@ -990,7 +1044,7 @@ class DB:
             column_ids = tuple(column_ids)
 
         column_names, query = self.tables[table_idx].get(column_ids, start_time, end_time, bucket_seconds, envelope)
-        results = self._execute_return(query)
+        results = self._executeReturn(query)
         if not results:
             return False
         return column_names, np.array(results)
@@ -1009,7 +1063,8 @@ class DB:
         for gauge, pressure in pressures.items():
             parameters += [gauge, pressure if pressure is not None and isfinite(pressure) else None]
         placeholders = ', '.join(['(?, ?)'] * len(pressures))
-        self._execute_parameterized(f'''INSERT INTO {self.pressure_table.name} (Gauge, Pressure) VALUES {placeholders};''', parameters)
+        query = f'''INSERT INTO {self.pressure_table.name} (Gauge, Pressure) VALUES {placeholders};'''
+        self._executeParameterized(query, parameters)
 
     def getPressure(
         self,
@@ -1032,10 +1087,11 @@ class DB:
         """
 
         gauge_sql = gauge.replace("'", "''")
-        column_names = self.pressure_table.column_names()
+        column_names = self.pressure_table.columnNames()
         column_ids = (column_names.index('Time'), column_names.index('Pressure'))
-        names, query = self.pressure_table.get(column_ids, start_time, end_time, bucket_seconds, envelope, f"Gauge = '{gauge_sql}'")
-        results = self._execute_return(query)
+        where = f"Gauge = '{gauge_sql}'"
+        names, query = self.pressure_table.get(column_ids, start_time, end_time, bucket_seconds, envelope, where)
+        results = self._executeReturn(query)
         if not results:
             return False
         return names, np.array(results)
@@ -1162,7 +1218,16 @@ class DB:
         :param wavelength: wavelength in [nm]
         """
 
-        self._execute(self.power_meter_table.insert(power, power_dbm, current, irradiance, beam_diameter, attenuation, averaging, wavelength))
+        self._execute(self.power_meter_table.insert(
+            power,
+            power_dbm,
+            current,
+            irradiance,
+            beam_diameter,
+            attenuation,
+            averaging,
+            wavelength
+        ))
 
     def getPowerMeter(
         self,
@@ -1196,7 +1261,7 @@ class DB:
         RepI: float,
         HeatV: float,
         HeatI: float
-    ): 
+    ):
         """
         Inserts EBIS values
 
@@ -1284,7 +1349,15 @@ class DB:
 
         return self.getData(self.tables.index(self.delay_stage_table), columns, start_time, end_time)
 
-    def insertCamera(self, x: float | None, y: float | None, fwhm_x: float | None, fwhm_y: float | None, maximum: float, saturation: float):
+    def insertCamera(
+        self,
+        x: float | None,
+        y: float | None,
+        fwhm_x: float | None,
+        fwhm_y: float | None,
+        maximum: float,
+        saturation: float
+    ):
         """
         Inserts the beam on the camera
 
@@ -1314,7 +1387,14 @@ class DB:
 
         return self.getData(self.tables.index(self.camera_table), columns, start_time, end_time)
 
-    def insertEvent(self, source: str, event_type: str, message: str = '', value: float = 0., force_commit: bool = True):
+    def insertEvent(
+        self,
+        source: str,
+        event_type: str,
+        message: str = '',
+        value: float = 0.,
+        force_commit: bool = True
+    ):
         """
         Inserts an event (committed immediately by default, so it is not lost on a crash)
 
@@ -1326,8 +1406,8 @@ class DB:
         """
 
         try:
-            self._execute_parameterized(
-                self.events_table.insert_parameterized(),
+            self._executeParameterized(
+                self.events_table.insertParameterized(),
                 (str(source), str(event_type), str(message), float(value)),
                 force_commit=force_commit
             )
@@ -1367,8 +1447,9 @@ class DB:
             parameters.append(source)
         condition = f' WHERE {" AND ".join(conditions)}' if conditions else ''
 
+        query = f'''SELECT Time, Source, Type, Message, Value FROM {self.events_table.name}{condition} ORDER BY Time, rowid;'''
         try:
-            self.cursor.execute(f'''SELECT Time, Source, Type, Message, Value FROM {self.events_table.name}{condition} ORDER BY Time, rowid;''', parameters)
+            self.cursor.execute(query, parameters)
             return self.cursor.fetchall()
         except Exception as error:
             GlobalConf.logger.error(f'DB: Could not read events: {error}')
@@ -1426,21 +1507,23 @@ class DB:
 
     def getNamePeriods(self, table_name: str) -> dict[str, list[tuple[str, str, int, int | None]]]:
         """
-        Returns when which name was used: every label of a column is valid from its time until the time of the next label
-        of this column. An empty label means that the readings of this time have no name, these are not returned.
+        Returns when which name was used: every label of a column is valid until the next label of this column.
+        Empty labels (readings without a name) are not returned.
 
         :param table_name: name of the data table
-        :returns: dictionary of {name: [(column_name, unit, start_time, end_time or None if it is still valid), ...]}, latest name first
+        :returns: dictionary of {name: [(column_name, unit, start_time, end_time or None if still valid), ...]},
+                  latest name first
         """
 
         if self.connection is None or self.cursor is None:
             return {}
 
+        query = f'''
+            SELECT ColumnName, Time, Label, Unit FROM {self.labels_table.name}
+            WHERE TableName = ? ORDER BY ColumnName, Time, rowid;
+        '''
         try:
-            self.cursor.execute(
-                f'''SELECT ColumnName, Time, Label, Unit FROM {self.labels_table.name} WHERE TableName = ? ORDER BY ColumnName, Time, rowid;''',
-                (table_name, )
-            )
+            self.cursor.execute(query, (table_name, ))
             rows = self.cursor.fetchall()
         except Exception as error:
             GlobalConf.logger.error(f'DB: Could not read names of table "{table_name}": {error}')
@@ -1464,7 +1547,7 @@ class DB:
 
     def setLabelHistory(self, table_name: str, column_name: str, history: list[tuple[int, str, str]]) -> bool:
         """
-        Replaces all labels of a column (e.g. to assign the readings of a time to a different name). The readings are not changed.
+        Replaces all labels of a column (e.g. to assign the readings of a time to a different name), the readings stay
 
         :param table_name: name of the data table
         :param column_name: name of the column
@@ -1478,15 +1561,15 @@ class DB:
         delete = f'''DELETE FROM {self.labels_table.name} WHERE TableName = ? AND ColumnName = ?;'''
         stored = True
         try:
-            self._execute_parameterized(delete, (table_name, column_name))
+            self._executeParameterized(delete, (table_name, column_name))
             for time, label, unit in history:
-                self._execute_parameterized(insert, (time, table_name, column_name, label, unit))
+                self._executeParameterized(insert, (time, table_name, column_name, label, unit))
         except Exception as error:
             GlobalConf.logger.error(f'DB: Could not store labels of "{table_name}.{column_name}", restoring the old ones: {error}')
             stored = False
-            self._execute_parameterized(delete, (table_name, column_name))
+            self._executeParameterized(delete, (table_name, column_name))
             for time, label, unit in old_history:
-                self._execute_parameterized(insert, (time, table_name, column_name, label, unit))
+                self._executeParameterized(insert, (time, table_name, column_name, label, unit))
 
         self.labels_cache.pop(table_name, None)
         self._commit()
@@ -1523,14 +1606,14 @@ class DB:
             if column_name in old_labels:
                 GlobalConf.logger.info(f'DB: Label of "{table_name}.{column_name}" changed from "{old_labels[column_name][0]}" to "{label}"')
                 # a renamed label is valid from now on
-                query = self.labels_table.insert_parameterized()
+                query = self.labels_table.insertParameterized()
                 parameters = (table_name, column_name, str(label), str(unit))
             else:
-                # the first label of a column is valid from the beginning (time 0), so it also describes all old data
+                # the first label is valid from time 0, so it also describes all old data
                 query = f'''INSERT INTO {self.labels_table.name} (Time, TableName, ColumnName, Label, Unit) VALUES (?, ?, ?, ?, ?);'''
                 parameters = (0, table_name, column_name, str(label), str(unit))
             try:
-                self._execute_parameterized(query, parameters)
+                self._executeParameterized(query, parameters)
                 changed = True
             except Exception as error:
                 GlobalConf.logger.error(f'DB: Could not store label "{label}" of "{table_name}.{column_name}": {error}')
@@ -1552,12 +1635,13 @@ class DB:
 
     def close(self):
         """Must be called on close"""
+
         if self.connection is None or self.cursor is None:
             GlobalConf.logger.error(f'DB: connection or cursor is None')
             return
 
         self.connection.commit()
-        # close the connection (writes a checkpoint, DuckDB >= 2.0 reports objects alive at exit as leaks otherwise)
+        # writes a checkpoint, DuckDB >= 2.0 reports open objects at exit as leaks otherwise
         self.cursor.close()
         self.connection.close()
         self.cursor = None
@@ -1565,9 +1649,7 @@ class DB:
 
 
 def main():
-    import logging
-    from time import time
-    import matplotlib.pyplot as plt
+    """Reads and plots the pressures of some gauges (only reads, the GUI must be closed)"""
 
     logging.basicConfig(level=logging.DEBUG)
 
@@ -1590,10 +1672,8 @@ def main():
     db.close()
 
 
-def test_data():
-    from time import sleep
-    from math import sqrt, log10, pi
-    from random import random
+def testData():
+    """WRITES into the database: random power meter values for 30 minutes"""
 
     db = DB(debug=True)
 
@@ -1617,7 +1697,9 @@ def test_data():
     db.close()
 
 
-def rename_columns():
+def renameColumns():
+    """CHANGES the database: renames columns of a table"""
+
     db = DB(debug=True, no_setup=True)
 
     '''
@@ -1663,29 +1745,30 @@ def rename_columns():
     db.close()
 
 
-def query_plan():
+def queryPlan():
+    """Prints the query plan and the time column of the laser table"""
+
     db = DB(debug=True)
 
-    print(db._execute_return('''
+    print(db._executeReturn('''
         EXPLAIN QUERY PLAN
         SELECT * FROM Laser WHERE Time >= 1700000000 AND Time <= 1700003600;
     '''))
 
-    print(db._execute_return('PRAGMA table_info(Laser);'))
+    print(db._executeReturn('PRAGMA table_info(Laser);'))
 
-    print(db._execute_return('SELECT typeof(Time), Time FROM Laser LIMIT 20;'))
+    print(db._executeReturn('SELECT typeof(Time), Time FROM Laser LIMIT 20;'))
 
-    print(db._execute_return('SELECT typeof(Time), COUNT(*) FROM Laser GROUP BY typeof(Time);'))
+    print(db._executeReturn('SELECT typeof(Time), COUNT(*) FROM Laser GROUP BY typeof(Time);'))
 
     db.close()
 
 
-def time_db():
-    from time import time
-    from datetime import datetime
+def timeDB():
+    """Measures how long reading a month and eight months of laser data takes"""
 
     db = DB()
-    #db = DB(debug=True, db_type=DB.DBType.sqlite3, db_file='Laserlab_backup.db')
+    # db = DB(debug=True, db_type=DB.DBType.sqlite3, db_file='Laserlab_backup.db')
 
     start_time = time()
     db.getLaser(
@@ -1693,7 +1776,6 @@ def time_db():
         end_time=int(datetime.strptime('31.08.2025 00:00:00', '%d.%m.%Y %H:%M:%S').timestamp())
     )
     print(f'Took {time() - start_time}s to look up data from 01.08.2025 to 31.08.2025')
-
 
     start_time = time()
     db.getLaser(
@@ -1704,29 +1786,20 @@ def time_db():
 
     db.close()
 
-    """
-    Results
-
-    sqlite3(indexed):
-    Took 4.675286531448364s to look up data from 01.08.2025 to 31.08.2025
-    Took 63.097015380859375s to look up data from 01.01.2025 to 31.08.2025
-    
-    sqlite3(pragmas):
-    Took 4.630336761474609s to look up data from 01.08.2025 to 31.08.2025
-    Took 63.966304540634155s to look up data from 01.01.2025 to 31.08.2025
-    
-    duckdb:
-    Took 3.174304723739624s to look up data from 01.08.2025 to 31.08.2025
-    Took 45.66825556755066s to look up data from 01.01.2025 to 31.08.2025
-    """
+    # results:
+    # sqlite3 (indexed): 4.68 s (August), 63.1 s (January to August)
+    # sqlite3 (pragmas): 4.63 s (August), 64.0 s (January to August)
+    # duckdb: 3.17 s (August), 45.7 s (January to August)
 
 
-def setup_duckdb_naive():
+def setupDuckdbNaive():
+    """WRITES into the database: copies the data of the old sqlite3 database row by row"""
+
     db_sqlite3 = DB(debug=True, no_setup=True, db_file='Laserlab.db', db_type=DB.DBType.sqlite3)
     db_duckdb = DB(debug=True, db_type=DB.DBType.duckdb)
 
-    # the pressures have a different structure now, use setup_duckdb() for them
-    for device in ['PSU', 'Laser', 'PowerMeter',  'EBIS']:
+    # the pressures have a different structure now, use setupDuckdb() for them
+    for device in ['PSU', 'Laser', 'PowerMeter', 'EBIS']:
         print(f'Working on migrating "{device}"')
         print(' .reading data')
         data = db_sqlite3.__getattribute__(f'get{device}')(
@@ -1744,13 +1817,16 @@ def setup_duckdb_naive():
     db_duckdb.close()
 
 
-def setup_duckdb():
+def setupDuckdb():
+    """WRITES into the database: copies the tables of the old sqlite3 database"""
+
     db_duckdb = DB(debug=True, db_type=DB.DBType.duckdb)
 
     db_duckdb._execute('INSTALL sqlite;')
     db_duckdb._execute('LOAD sqlite;')
 
-    db_duckdb._execute(f'''ATTACH '{Path(__file__).parents[1] / DefaultParams.db_folder / 'Laserlab_backup.db'}' AS sqlite_db (TYPE SQLITE);''')
+    sqlite_path = Path(__file__).parents[1] / DefaultParams.db_folder / 'Laserlab_backup.db'
+    db_duckdb._execute(f'''ATTACH '{sqlite_path}' AS sqlite_db (TYPE SQLITE);''')
 
     # copied to the old pressure table, it is moved to the table with all gauges at the next start
     db_duckdb._execute('''CREATE TABLE IF NOT EXISTS Pressure (Time BIGINT, PITBUL FLOAT, LSD FLOAT, ESD FLOAT, Prevac FLOAT);''')
@@ -1763,6 +1839,4 @@ def setup_duckdb():
 
 
 if __name__ == '__main__':
-    db_duckdb = DB(debug=True, db_type=DB.DBType.duckdb, no_setup=True)
-    db_duckdb.updateColumns()
-    db_duckdb.close()
+    main()
