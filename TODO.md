@@ -1,0 +1,211 @@
+# TODOs
+
+## General
+- [x] Make LogNorm stuff working
+- [x] Better fitting routine and better starting parameters
+- [x] Make the current Data-Analysis application as a subtab
+- [x] Build a control subtab (Pressure, Voltage, Laser)
+- [x] Logg everything in the control-tab
+- [ ] Build a measure subtab (for TAC)
+- [x] Build a measure subtab (for TDC) - tab `Measure` with CoboldPC
+- [ ] Build a measure subtab (for NDIGO - if NDIGO is built)
+- [x] Build a laser subtab
+- [x] Make better logo and splash screen
+- [x] Start TDC software automatic with a button press and safe it automatically
+- [x] No focus on any button (especially not the "connect"/"disconnect" button on popped out panels)
+- [ ] Write a short manual (sorry big boy 🐶)
+- [ ] README: short overview of all tabs and panels with a screenshot
+
+## Clean-up (coding style, branch `cleanup`)
+- [x] Coding rules in `CODING_STYLE.md`, TODOs in `TODO.md`
+- [ ] Split `Utility/Layouts.py` by topic
+- [ ] Config / `DefaultParams`
+- [ ] Database (`DB/db.py`, `DB/backup.py`)
+- [ ] Pressure (RS-485 gauges, pressure fit, gauge names, legacy pressure)
+- [ ] EBIS and interlock
+- [ ] PSU, channel rows, potential differences
+- [ ] Laser and Monaco
+- [ ] Delay stage and calibration
+- [ ] Electrometer, power meter, camera
+- [ ] ScriptServer, script editor, Scripts tab
+- [ ] History, Measure/Cobold, Main and the rest
+- [ ] ARIS
+- [ ] Test tools (`ARISTest`, `CameraSoak`, `Interlock`, `Requirements`, `Changelog`) as `main()` blocks, no `python -m`
+- [ ] Review every file together in PyCharm
+
+## Safety (EBIS interlock)
+- [x] Fail-safe pressure interlock (no or stale reading lowers the heating current)
+- [x] Watchdog for stale readings, reading age shown in every panel
+- [x] Interlock states (armed, tripped soft/hard/no reading), trips logged as events
+- [x] Interlock limits in `QSettings`, in mbar (`ScientificDoubleSpinBox`)
+- [x] Trips latched until "Re-arm", also catches current changes from scripts
+- [x] Allowed potential differences between Cathode, DT1-3 and Repeller
+- [x] Tooltips explain the soft and the hard limit
+- [x] Heating current ramps up slowly ("Ramp [A/min]")
+
+## Pressure
+- [x] Thyracont VSH89DL gauges on RS-485, one panel for ADC and RS-485 gauges
+- [x] 5 significant digits, exponent magnitude only, >= 10 mbar in red
+- [x] Gauges can be reordered in the panel
+- [x] Small graph of the last minute per gauge (green falling, orange rising), click opens the History
+- [x] History per gauge name, `Database > Pressure gauge names...`
+- [ ] Distribution box for up to 6 VSH89DL: 24 V supply with at least 3 A (e.g. Mean Well GST90A24-P1M) and a switch
+- [ ] Test with the real LucidControl ADC, the real degas and all gauges on the bus
+- [ ] Use the panel order in the gauge list of the EBIS interlock
+- [ ] Gauges of other devices (e.g. TPG300 directly)
+
+## Laser (Monaco)
+- [x] Answers read until the prompt, cleaner return types, `?DATA` parsed
+- [x] Faults, warnings, state, shutter, pulsing and key switch logged as events
+- [x] Fault/warning history and connections dialog, warning on foreign control
+- [x] Chiller pressure shown in psi
+- [ ] Confirm the chiller pressure unit (psi assumed)
+- [ ] Verify the RF level / output frequency calculation
+- [ ] Also log `mrr`, `rrd` and `sb`
+- [ ] Show the datalogger in the panel or the History
+- [ ] Same `ConnectionStatusLabel` as the other panels
+
+## PSU / EBIS (ISEG)
+- [x] EBIS with `DeviceWrapper` and in the CommandServer
+- [x] Voltage/current limits from the nominal values of the ISEG
+- [x] Channel names can be changed in the panels
+- [x] MICC user calibration commands (scripts only)
+- [ ] EBIS via CommandServer: map logical to physical MICC channels
+- [ ] Channel names in the History and the PSU ramp
+
+## Delay stage
+- [x] Panel, firmware in `Firmware/`, CommandServer, DB logging, delay in ps
+- [x] Driver board in the code (`A4988` by default)
+- [ ] Test with the real stage (limit switches, Arduino restart, direction, max step rate)
+- [ ] Measure the lead (`Settings > Delay stage calibration...`)
+- [ ] Second driver board
+- [ ] Reference run to a limit switch
+- [ ] Scripts wait until a move is finished, delay scans
+
+## Electrometer (Keithley 6514)
+- [x] Panel in the Monitor tab, DB logging, CommandServer
+- [x] Driver rewritten after the manual, tested with the real instrument
+- [x] Data elements and units in the results CSV
+- [ ] Measure with a real current source, check zero correct
+- [ ] Log values with zero check on as well (with a flag)
+
+## Power meter
+- [x] Search, connect and disconnect in the background
+- [x] Presets IR, Green, UV; out of range values; missing driver explained once
+
+## Camera
+- [x] Panel in the Monitor tab, tested with the Blackfly S
+- [x] Beam logged to the database and to CSV files, raw images, `captureImage` for scripts
+- [x] Stalls solved: 10 buffers and 35 fps limit (soak test: 6 d 21 h without a stall)
+- [ ] Check the GUI with live image for a few days (automatic restarts in the log?)
+- [ ] ROI, exposure/gain limits from the camera
+- [ ] Beam log with a time interval, disk space check before raw images
+- [ ] `captureImage` with averaging and ROI
+- [ ] Warning if the beam drifts away from a reference position
+- [ ] Beam statistics in the worker thread
+- [ ] Frame rate limit and number of buffers in the preferences
+- [ ] Same pixel format for PySpin and harvesters
+- [ ] Producer version in the tooltip
+
+## ARIS (mass spectrometer)
+- [x] Direct UDP connection without dis.exe, tested with the real device
+- [x] One-to-one port of the dis.exe server, save files identical to dis.exe
+- [ ] Mass Spec tab and a total pressure row in the pressure panel
+- [ ] Test the ported model with the real device (single measurement + save, compare with dis.exe)
+- [ ] Temporal mode and spectrum history with the real device
+- [ ] Init/Shutdown and range change with the real device (only with OK, vacuum below 1E-4 mbar)
+- [ ] Another local port than 12888?
+- [ ] Gas correction: ask D.I.S for the files and the formula
+- [ ] Meaning of the 4th firmware byte
+- [ ] Pressure only while counting: background measurement for a pressure reading
+- [ ] Pressures in the database, CommandServer commands, interlock shutdown
+- [ ] Unit of the Pirani reading
+
+## Connections
+- [x] Automatic reconnect, last ports remembered
+- [x] Hanging devices detected and reconnected
+- [x] PSU, EBIS, electrometer, power meter connect in the background
+- [x] GIL released in blocking calls, GUI watchdog
+- [ ] Connect pressure gauges, delay stage, camera and laser in the background
+- [ ] Shared widget for the connection rows
+- [ ] Hanging device events with the panel name
+- [ ] Check the GUI watchdog log on the lab PC
+
+## Scripts / CommandServer
+- [x] `COMMANDSERVER.md` and `Socket/CommandClient.py`
+- [x] Client connections logged as events
+- [x] Example script `Scripts/example.lsd`
+- [x] Ranges, math, several placeholders, variables, `WAIT`, `PRINT`, `WAIT_UNTIL`
+- [x] Results CSV, output folder, dry run, progress bar, duration estimate
+- [x] Editor: highlighting, autocomplete, syntax check, find/replace, indent, comments
+- [x] Reload of scripts changed outside of the GUI
+- [ ] `IF` blocks and `BREAK`
+- [ ] `VAR` with a fallback value
+- [ ] Check types and ranges of constant arguments
+- [ ] Warn if steps take longer than the interval
+- [ ] Data elements for laser, power meter, camera and delay stage
+- [ ] Show the connected clients
+- [ ] Optionally log every command of external clients
+- [ ] Error answer if the device is lost during a command
+- [ ] Access control / read-only mode / password
+- [ ] `list` command for the devices and functions
+- [ ] Message framing (newline terminated)
+- [ ] Answer timeout in the ScriptServer
+- [ ] Restart button for the CommandServer
+
+## Measurement / Analysis
+- [x] Metadata JSON next to measured files
+- [x] LogNorm fit range, better Gauss bounds, sane number checks
+- [ ] Test CoboldPC with the real TDC and CCF files, enable the `Measure` tab again
+- [ ] CoboldPC: save the document (.dcf) after a measurement
+- [ ] Remove the simulated CoboldPC
+- [ ] Automated pump-probe scans (scripts + delay stage + TDC)
+- [ ] LogNorm/Gauss fits with constant background
+- [ ] LMF reader: more header parameters, full event data, check the `readEvent` condition
+- [ ] Export of fit results and plots in the Analyse tab
+- [ ] Mass axis calibration with the Simulation calculators
+- [ ] TOF histogram fits in a thread
+
+## History / Database
+- [x] Downsampling with min/max envelopes, reloaded on zoom
+- [x] Rename-proof logging (`Labels` table), `Events` table, events in the plots
+- [x] One `PressureReadings` table, old tables can be deleted after a check
+- [x] Backups and restore (`Database > Backups...`)
+- [x] Fits of the pressure (exponential, power law, ...) in a thread
+- [x] Switches, presets, auto update values, hideable curve selection
+- [ ] Label valid at the time of the data for exports
+- [ ] Overlapping event labels
+- [ ] Remember the curve selection
+- [ ] Values of the auto update in the legend
+- [ ] Time limit and indicator for fits, several fits, fit results as CSV
+- [ ] Store prediction fits
+- [ ] "Compact" button for the database
+- [ ] Automatic backups, delete old ones, other disk
+
+## GUI
+- [x] Tooltips everywhere
+- [x] Preferences dialog for `DefaultParams`
+- [x] Scrollbars, panel widths, popped out panels remembered
+- [x] Icons from Lucide, dark theme icons
+- [x] CommandServer status in the status bar
+- [ ] Apply preferences without a restart
+- [ ] Plots in the colors of the dark theme
+- [ ] Test on the lab PC: gauge names dialog, connect icons, leds as buttons
+
+## Project
+- [x] Single version source, `.gitignore`, logger instead of `print`
+- [x] Package check at startup
+- [x] Changelog from the commit messages
+- [ ] Command line arguments (log level, no CommandServer)
+- [ ] DuckDB 2.0: nanobind leak warnings on exit
+
+## Bugs
+- [x] Laser: `readline()` looped forever when the laser closed the connection
+- [x] `nan`/`inf` broke the SQL insert (now `NULL`)
+- [ ] Pack images in executable (splash screens and `Tips` use paths relative to the working directory)
+- [x] EBIS interlock limits were off until the spinbox was edited
+- [x] `work.append(work)` in `ConnectionWorker.execute`
+- [x] `ThreadedConnection.callback` raised `ValueError` for a list of ids
+- [x] EBIS current limits sent to the wrong MICC channel
+- [x] Devices forgot their last port after a lost connection
+- [x] Unplugged USB devices not detected as lost connection
