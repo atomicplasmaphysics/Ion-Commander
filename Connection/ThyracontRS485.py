@@ -1,7 +1,7 @@
 from re import fullmatch, findall
 
 
-from Connection.USBPorts import COMConnection
+from Connection.USBPorts import COMConnection, printComports
 
 
 def thyracontChecksum(package: str) -> str:
@@ -34,19 +34,15 @@ def thyracontFloat(value: float) -> str:
 
 
 class ThyracontRS485Error(ConnectionError):
-    """Gauge answered with an error (access code 7) or with an invalid package, or a safety check refused the command"""
+    """Gauge answered with an error or an invalid package, or a safety check refused the command"""
 
 
 class ThyracontRS485Connection(COMConnection):
     """
-    Context manager for Thyracont Smartline hot cathode gauges (VSH, e.g. VSH89DL) on a RS485 bus, built on top of the
-    COMConnection context manager. All gauges are on the same comport and are distinguished by their address, which is
-    set with the rotary switch of the gauge.
-
-    All commands of the Communication Protocol V2 for VSH gauges are available. Depending on the firmware some of them
-    are not supported and raise a <ThyracontRS485Error> with "NO_DEF" (firmware 0215: Display Data Source, Sensor Wear).
-
-    Commands that heat up the gauge are refused unless the gauge itself measures vacuum, see <setDegas> and <setCathodeControl>.
+    Context manager for Thyracont Smartline hot cathode gauges (VSH, e.g. VSH89DL) on a RS485 bus.
+    The gauges share one comport and are distinguished by their address (rotary switch of the gauge).
+    All commands of the Communication Protocol V2 are available, unsupported ones raise <ThyracontRS485Error> "NO_DEF".
+    Commands that heat up the gauge are refused unless it measures vacuum, see <setDegas> and <setCathodeControl>.
 
     :param comport: COM Port
     :param timeout: Timeout [in s]
@@ -55,7 +51,7 @@ class ThyracontRS485Connection(COMConnection):
     :param debug: If debug is enabled
     """
 
-    # pressures from the manual [in mbar]: Degas is only possible below, hot cathode is at most switched on below (highest sensor transition)
+    # pressures from the manual [in mbar]: Degas only below, hot cathode at most below (highest sensor transition)
     degas_pressure_limit = 2E-6
     cathode_pressure_limit = 1E-2
 
@@ -92,6 +88,7 @@ class ThyracontRS485Connection(COMConnection):
 
     def _readPackage(self) -> str:
         """Reads one package up to the carriage return"""
+
         if self.serial is None:
             raise ConnectionError('Connection has not been established')
 
@@ -115,7 +112,7 @@ class ThyracontRS485Connection(COMConnection):
             raise ConnectionError('Connection has not been established')
         # a late answer after a timeout must not be taken for the answer of this package
         self.serial.reset_input_buffer()
-        # a stored parameter is only acknowledged after about 255 ms, reads stay fast so a dead gauge does not block the bus for long
+        # writes are acknowledged after about 255 ms, reads stay fast so a dead gauge does not block the bus
         self.serial.timeout = self.timeout if access_code == 0 else max(self.timeout, self.write_timeout)
         self.write(package)
 
@@ -128,7 +125,11 @@ class ThyracontRS485Connection(COMConnection):
         if len(body) < 8 or thyracontChecksum(body) != checksum:
             raise ThyracontRS485Error(f'Wrong checksum in answer {answer!r}')
 
-        answer_address, answer_access_code, answer_command, length, answer_data = body[:3], body[3], body[4:6], body[6:8], body[8:]
+        answer_address = body[:3]
+        answer_access_code = body[3]
+        answer_command = body[4:6]
+        length = body[6:8]
+        answer_data = body[8:]
         if answer_address != f'{address:03d}' or answer_command != command or length != f'{len(answer_data):02d}':
             raise ThyracontRS485Error(f'Answer {answer!r} does not belong to command {package!r}')
         if answer_access_code == '7':
@@ -172,6 +173,7 @@ class ThyracontRS485Connection(COMConnection):
 
     def _queryFloat(self, command: str, address: int) -> float:
         """Queries a float value"""
+
         data = self.query(command, address)
         try:
             return float(data)
@@ -179,7 +181,8 @@ class ThyracontRS485Connection(COMConnection):
             raise ThyracontRS485Error(f'Gauge {address} answered {command} with "{data}", expected a number') from None
 
     def _queryPressure(self, command: str, address: int, underrange: float = underrange_pressure) -> float:
-        """Queries a pressure in mbar. Limits of the measurement range are returned on under- and overrange"""
+        """Queries a pressure in mbar, limits of the measurement range are returned on under- and overrange"""
+
         data = self.query(command, address)
         if data == 'UR':
             return underrange
@@ -191,14 +194,13 @@ class ThyracontRS485Connection(COMConnection):
             raise ThyracontRS485Error(f'Gauge {address} answered {command} with "{data}", expected a pressure') from None
 
     def _requireVacuum(self, limit: float, action: str, address: int):
-        """Raises <ThyracontRS485Error> without sending anything if the pressure of the gauge is not below the limit [in mbar]"""
+        """Raises <ThyracontRS485Error> without sending anything if the pressure is not below the limit [in mbar]"""
+
         pressure = self.getPressure(address)
         if pressure >= limit:
             raise ThyracontRS485Error(f'Refused to {action} on gauge {address}: pressure is {pressure:g} mbar, must be below {limit:g} mbar')
 
-    #
-    # Device information
-    #
+    # device information
 
     def getDeviceType(self, address: int = 1) -> str:
         """Returns type of device (e.g. VSH208)"""
@@ -230,6 +232,7 @@ class ThyracontRS485Connection(COMConnection):
 
     def getOperatingHours(self, address: int = 1) -> tuple[float, float]:
         """Returns operating hours of the device and of the hot cathode as tuple of (device, cathode) [in h]"""
+
         data = self.query('OH', address)
         match = fullmatch(r'(\d+)C(\d+)', data)
         if match is None:
@@ -242,6 +245,7 @@ class ThyracontRS485Connection(COMConnection):
         Returns the Pirani sensor statistics as tuple of (wear [in %], hours since last zero adjustment).
         Negative wear means corrosion, positive wear means contamination, 32767 means no calculation
         """
+
         data = self.query('PM', address, '1')
         match = fullmatch(r'W(-?\d+)A(\d+)', data)
         if match is None:
@@ -252,9 +256,7 @@ class ThyracontRS485Connection(COMConnection):
         """Resets the calculated Pirani wear to 0. Can not be undone"""
         self.restoreDefault('PM', address, '1')
 
-    #
-    # Communication
-    #
+    # communication
 
     def setBaudrate(self, baudrate: int, address: int = 1, permanent: bool = False):
         """
@@ -295,9 +297,7 @@ class ThyracontRS485Connection(COMConnection):
         """Restarts the gauge, it answers again after a few seconds"""
         self.setParameter('DR', '', address)
 
-    #
-    # Measurement
-    #
+    # measurement
 
     def getMeasurementRange(self, address: int = 1) -> tuple[float, float]:
         """Returns measurement range as tuple of (upper limit, lower limit) [in mbar]"""
@@ -316,7 +316,7 @@ class ThyracontRS485Connection(COMConnection):
         return self._queryPressure('M1', address, self.underrange_pressure_pirani)
 
     def getPressureHotCathode(self, address: int = 1) -> float:
-        """Returns pressure in mbar of the Hot Cathode sensor. Raises <ThyracontRS485Error> with "_SEDIS" if the Hot Cathode is off"""
+        """Returns pressure in mbar of the Hot Cathode sensor, raises <ThyracontRS485Error> "_SEDIS" if it is off"""
         return self._queryPressure('M3', address)
 
     def getPressures(self, addresses: list[int] | tuple[int, ...]) -> dict[int, float | None]:
@@ -337,8 +337,8 @@ class ThyracontRS485Connection(COMConnection):
 
     def getReadings(self, addresses: list[int] | tuple[int, ...]) -> dict[int, tuple[float | None, bool | None]]:
         """
-        Returns the combined pressures in mbar and if Degas is on of multiple gauges as dictionary of {address: (pressure, degas)}.
-        A value is None if the gauge does not answer correctly (e.g. a gauge without Degas), it does not affect the other gauges
+        Returns the combined pressures in mbar and if Degas is on as dictionary of {address: (pressure, degas)}.
+        A value is None if the gauge does not answer correctly (e.g. without Degas), it does not affect the other gauges
 
         :param addresses: RS485 addresses of the gauges
         """
@@ -356,6 +356,7 @@ class ThyracontRS485Connection(COMConnection):
 
     def scan(self, addresses: range = range(1, 17)) -> dict[int, str]:
         """Returns dictionary of address and product name of all gauges that answer on the bus"""
+
         gauges = {}
         for address in addresses:
             try:
@@ -364,9 +365,7 @@ class ThyracontRS485Connection(COMConnection):
                 continue
         return gauges
 
-    #
-    # Display (only for gauges with a display)
-    #
+    # display (only for gauges with a display)
 
     def getDisplayUnit(self, address: int = 1) -> str:
         """Returns the unit of the display. The pressures of this class are not affected and always in mbar"""
@@ -412,9 +411,7 @@ class ThyracontRS485Connection(COMConnection):
         """Restores the default data source of the display (combination)"""
         self.restoreDefault('DD', address)
 
-    #
-    # Relays (switchpoints)
-    #
+    # relays (switchpoints)
 
     def getRelay(self, relay: int, address: int = 1) -> str:
         """
@@ -465,25 +462,22 @@ class ThyracontRS485Connection(COMConnection):
     @staticmethod
     def _relayNumber(relay: int) -> int:
         """Returns the checked number of the relay"""
+
         if relay not in (1, 2):
             raise ValueError(f'Relay {relay} does not exist, must be 1 or 2')
         return relay
 
-    #
-    # Adjustment
-    #
+    # adjustment
 
     def adjustHigh(self, address: int = 1):
-        """Adjusts the Pirani sensor to atmosphere. Replaces the adjustment of the gauge and can not be undone, warm up for at least 10 minutes"""
+        """Adjusts the Pirani sensor to atmosphere (can not be undone, warm up for at least 10 minutes)"""
         self.setParameter('AH', '', address)
 
     def adjustLow(self, address: int = 1):
-        """Adjusts the Pirani sensor to zero, pressure must be below 5E-5 mbar. Replaces the adjustment of the gauge and can not be undone, warm up for at least 10 minutes"""
+        """Adjusts the Pirani sensor to zero below 5E-5 mbar (can not be undone, warm up for at least 10 minutes)"""
         self.setParameter('AL', '', address)
 
-    #
-    # Degas
-    #
+    # degas
 
     def getDegas(self, address: int = 1) -> bool:
         """Returns if Degas is on"""
@@ -507,21 +501,17 @@ class ThyracontRS485Connection(COMConnection):
         return self.query('DL', address) == '1'
 
     def setDegasLogic(self, active_high: bool, address: int = 1):
-        """Sets if the Degas signal on pin 9 is active high (3 - 24 V) or active low (GND). Check the wiring of pin 9 first, it could start Degas"""
+        """Sets the Degas signal on pin 9 active high (3 - 24 V) or low (GND), check the wiring first, it could start Degas"""
         self.setParameter('DL', '1' if active_high else '0', address)
 
     def resetDegasLogic(self, address: int = 1):
-        """Restores the default of the Degas signal on pin 9 (active low). Check the wiring of pin 9 first, it could start Degas"""
+        """Restores the Degas signal on pin 9 to active low, check the wiring first, it could start Degas"""
         self.restoreDefault('DL', address)
 
-    #
-    # Hot cathode
-    #
+    # hot cathode
 
     def getSensorTransition(self, address: int = 1) -> str:
-        """
-        Returns transition between Pirani and Hot Cathode, see <setSensorTransition>, e.g. "1"
-        """
+        """Returns transition between Pirani and Hot Cathode, see <setSensorTransition>, e.g. "1" """
         return self.query('ST', address)
 
     def setSensorTransition(self, setting: int | str, address: int = 1):
@@ -552,7 +542,7 @@ class ThyracontRS485Connection(COMConnection):
 
     def setCathodeControl(self, enabled: bool, address: int = 1):
         """
-        Enables or disables the Hot Cathode until the next restart. Enabled means the gauge switches it on automatically at low pressure.
+        Enables or disables the Hot Cathode until the next restart (enabled: switched on automatically at low pressure).
         Enabling is refused without sending it if the gauge does not measure a pressure below <cathode_pressure_limit>
 
         :param enabled: enable Hot Cathode
@@ -564,7 +554,8 @@ class ThyracontRS485Connection(COMConnection):
         self.setParameter('CC', '1' if enabled else '0', address)
 
     def resetCathodeControl(self, address: int = 1):
-        """Restores the default of the Hot Cathode (enabled). Refused like in <setCathodeControl>"""
+        """Restores the default of the Hot Cathode (enabled), refused like in <setCathodeControl>"""
+
         self._requireVacuum(self.cathode_pressure_limit, 'enable the Hot Cathode', address)
         self.restoreDefault('CC', address)
 
@@ -596,12 +587,10 @@ class ThyracontRS485Connection(COMConnection):
         return int(self.query('FN', address))
 
     def getFilamentStatus(self, address: int = 1) -> int:
-        """Returns the status of the filaments (0: both ok, 1: filament 1 defective, 2: filament 2 defective, 3: both defective)"""
+        """Returns the status of the filaments (0: ok, 1: filament 1 defective, 2: filament 2 defective, 3: both)"""
         return int(self.query('FS', address))
 
-    #
-    # Gas correction factors
-    #
+    # gas correction factors
 
     def getGasCorrectionPirani(self, address: int = 1) -> float:
         """Returns gas correction factor of the Pirani sensor"""
@@ -642,13 +631,12 @@ class ThyracontRS485Connection(COMConnection):
     @staticmethod
     def _gasCorrectionData(factor: float) -> str:
         """Returns the checked gas correction factor as data"""
+
         if not 0.2 <= factor <= 8:
             raise ValueError(f'Gas correction factor {factor} is not in the range from 0.2 to 8')
         return f'{factor:.2f}'
 
-    #
-    # Analog output
-    #
+    # analog output
 
     def getAnalogOutput(self, address: int = 1) -> str:
         """Returns the characteristic of the analog output, e.g. "LogG0.6O6.8L0.0L10.5U0.9O8.6F0.4", see <parseAnalogOutput>"""
@@ -658,7 +646,7 @@ class ThyracontRS485Connection(COMConnection):
     def parseAnalogOutput(data: str) -> dict[str, str | float]:
         """
         Returns a logarithmic or linear characteristic as dictionary, voltages in [V]:
-        U = gain * log10(p) + offset (logarithmic) with lower limit, upper limit and the voltages in case of underrange, overrange and fault
+        U = gain * log10(p) + offset (logarithmic), limits and the voltages of underrange, overrange and fault
 
         :param data: answer of <getAnalogOutput>
         """
@@ -681,7 +669,7 @@ class ThyracontRS485Connection(COMConnection):
 
     def setAnalogOutput(self, data: str, address: int = 1):
         """
-        Sets the characteristic of the analog output. The readout with the LucidControl ADC relies on the default characteristic
+        Sets the characteristic of the analog output (the LucidControl ADC relies on the default one)
 
         :param data: e.g. "LogG0.6O6.8L0.0L10.5U0.9O8.6F0.4" (see communication protocol for tables)
         :param address: RS485 address of gauge (1 - 16)
@@ -694,12 +682,14 @@ class ThyracontRS485Connection(COMConnection):
         self.restoreDefault('OC', address)
 
 
-def main():
-    from sys import argv
-    from Connection.USBPorts import printComports
+def main(comport: str = 'COM3'):
+    """
+    Lists the comports, scans the bus and reads all gauges (only reads)
+
+    :param comport: comport of the RS485 adapter
+    """
 
     printComports()
-    comport = argv[1] if len(argv) > 1 else 'COM3'
 
     with ThyracontRS485Connection(comport) as thyracont:
         print(f'Scanning all addresses on {comport} ...')

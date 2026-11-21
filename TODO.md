@@ -21,7 +21,7 @@
 - [x] `Utility/Layouts.py` (stays one file)
 - [x] Config / `DefaultParams`
 - [x] Database (`DB/db.py`, `DB/backup.py`)
-- [ ] Pressure (RS-485 gauges, pressure fit, gauge names, legacy pressure)
+- [x] Pressure (RS-485 gauges, pressure fit, gauge names, legacy pressure)
 - [ ] EBIS and interlock
 - [ ] PSU, channel rows, potential differences
 - [ ] Laser and Monaco

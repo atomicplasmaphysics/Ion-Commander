@@ -1,26 +1,33 @@
 from typing import Callable
 
 
-from PyQt6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QProgressBar, QMessageBox
+from PyQt6.QtGui import QCloseEvent
+from PyQt6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QProgressBar, QMessageBox, QWidget
 
+
+from Config.GlobalConf import DefaultParams
 
 from DB.db import DB
-from Config.GlobalConf import DefaultParams
 
 from Windows.DatabaseBackups import BackupWorker, sizeText
 
 
 class LegacyPressureDialog(QDialog):
     """
-    Deletes the old pressure tables ("Pressure", "PressureRS485", one column per gauge) after checking that every reading is in the table
-    with all gauges. The check reads all old readings (about a minute) and runs in the background, the logging continues meanwhile.
-    The delete checks again in the same transaction, so nothing is deleted if a single reading is missing.
+    Deletes the old pressure tables ("Pressure", "PressureRS485") after checking that every reading is in the new table.
+    The check takes about a minute and runs in the background, the delete checks again in the same transaction.
 
     :param database: database
     :param backups_function: opens the backups dialog (a backup + restore makes the file smaller)
+    :param parent: parent widget
     """
 
-    def __init__(self, database: DB, backups_function: Callable[[], None] | None = None, parent=None):
+    def __init__(
+        self,
+        database: DB,
+        backups_function: Callable[[], None] | None = None,
+        parent: QWidget | None = None
+    ):
         super().__init__(parent)
         self.database = database
         self.backups_function = backups_function
@@ -118,7 +125,9 @@ class LegacyPressureDialog(QDialog):
         self.button_check.setEnabled(False)
         self.button_delete.setEnabled(False)
 
-        def done(result):
+        def done(result: object):
+            """Called with the result when the background work is finished"""
+
             self.worker = None
             self.progress.hide()
             self.button_check.setEnabled(bool(self.database.legacyPressureTables()))
@@ -130,7 +139,12 @@ class LegacyPressureDialog(QDialog):
 
     def check(self):
         """Checks the old tables in the background"""
-        self._start('Checking all readings of the old tables, this takes about a minute...', self.database.checkLegacyPressure, self.checked)
+
+        self._start(
+            'Checking all readings of the old tables, this takes about a minute...',
+            self.database.checkLegacyPressure,
+            self.checked
+        )
 
     def checked(self, result: dict | Exception):
         """Shows the result of the check"""
@@ -165,7 +179,11 @@ class LegacyPressureDialog(QDialog):
         if answer != QMessageBox.StandardButton.Yes:
             return
         size = self.database.getSize()
-        self._start('Checking again and deleting, this takes about a minute...', self.database.deleteLegacyPressure, lambda result: self.deleted(result, size))
+        self._start(
+            'Checking again and deleting, this takes about a minute...',
+            self.database.deleteLegacyPressure,
+            lambda result: self.deleted(result, size)
+        )
 
     def deleted(self, result: dict | Exception, size_before: int):
         """Shows the result of the delete"""
@@ -184,9 +202,10 @@ class LegacyPressureDialog(QDialog):
 
     def openBackups(self):
         """Opens the backups dialog"""
+
         if self.backups_function is not None:
             self.backups_function()
 
-    def closeEvent(self, event):
-        """A running check/delete keeps running (the main window waits for it when the program is closed)"""
+    def closeEvent(self, event: QCloseEvent):
+        """A running check or delete keeps running (the main window waits for it when the program is closed)"""
         super().closeEvent(event)

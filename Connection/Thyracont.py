@@ -33,6 +33,15 @@ def thyracontPressureToVoltage(pressure: float) -> float:
 
 
 class ThyracontConnection(LucidControlConnection):
+    """
+    Thyracont gauges with an analog output on the channels of the LucidControl ADC
+
+    :param comport: COM Port
+    :param timeout: Timeout [in s]
+    :param baudrate: Baudrate [in Bd/s]
+    :param channels: number of channels of the ADC
+    """
+
     def __init__(
         self,
         comport: str,
@@ -67,6 +76,8 @@ class ThyracontConnection(LucidControlConnection):
 
 
 def main():
+    """Reads the voltages and pressures of all channels"""
+
     with ThyracontConnection('COM3') as thyracont:
         print(thyracont.ioGroupGet(tuple([True] * thyracont.channels)))
         print(thyracont.getPressureAll())

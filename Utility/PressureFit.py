@@ -1,37 +1,29 @@
 """
-Fits of pressure curves to predict the final pressure (e.g. after pumping down or baking out).
+Fits of the curves of the History tab
 
-Two models with a constant offset p_inf (= predicted final pressure):
-- Exponential:  p(t) = p_inf + A * exp(-t / tau)
-  pumping of the gas volume (pump speed S, volume V: tau = V / S)
-- Power law:    p(t) = p_inf + A * (t + t1)^(-n)
-  outgassing of the walls (n ~ 1 for metals, n ~ 0.5 for elastomers), usually better for long times
+Pressure models with the predicted final pressure p_inf (fitted with relative errors):
+- Exponential:  p(t) = p_inf + A * exp(-t / tau), pumping of the gas volume (tau = V / S)
+- Power law:    p(t) = p_inf + A * (t + t1)^(-n), outgassing of the walls (n ~ 1 metals, n ~ 0.5 elastomers)
 
-The pressure spans several decades, so the fits use relative errors (each point weighted with 1 / p).
-
-General fits for any curve of the History tab (also negative values):
-- Linear:       y(t) = a + b * t (drift, slope per hour)
-- Gaussian:     y(t) = c + A * exp(-(t - t0)^2 / (2 sigma^2)) (peaks)
-- Log-normal:   y(t) = c + A * exp(-ln((t - t0) / w)^2 / (2 s^2)) for t > t0 (asymmetric peaks with a long tail)
-
-Exponential, power law and linear are extrapolated into the future (prediction), the peaks only cover the fitted range.
-
-Long curves are reduced to at most MAX_FIT_POINTS points (means of equal time bins) before the fit: the fits try several
-start values with many iterations each, with 100 000 points a fit took seconds to minutes (the History tab fits again
-with every auto update).
+General models (also negative values):
+- Linear:       y(t) = a + b * t
+- Gaussian:     y(t) = c + A * exp(-(t - t0)^2 / (2 sigma^2))
+- Log-normal:   y(t) = c + A * exp(-ln((t - t0) / w)^2 / (2 s^2)) for t > t0
 """
 
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Callable
+from time import perf_counter
+from warnings import catch_warnings, simplefilter
 
 
 import numpy as np
 
 from scipy.optimize import curve_fit, OptimizeWarning
-from warnings import catch_warnings, simplefilter
 
-# curves with more points are reduced to this many (means of equal time bins) before they are fitted
+
+# longer curves are reduced to this many points (means of equal time bins), otherwise a fit takes minutes
 MAX_FIT_POINTS = 2000
 
 
@@ -77,6 +69,8 @@ class PressureFitResult:
     :param t_start: timestamp of the first data point
     :param relative_rms: rms of the relative residuals (quality of the fit)
     :param description: human readable result
+    :param extra: additional values (e.g. t_span, the fitted time span)
+    :param prediction: extrapolated into the future (False: only drawn over the fitted range)
     """
 
     model: str
@@ -87,11 +81,11 @@ class PressureFitResult:
     relative_rms: float
     description: str = ''
     extra: dict = field(default_factory=dict)
-    # if the fit is extrapolated into the future (False: only drawn over the fitted range)
     prediction: bool = True
 
     def predict(self, timestamps: np.ndarray) -> np.ndarray:
         """Predicted pressure at the given timestamps"""
+
         return self.function(np.asarray(timestamps, dtype=float) - self.t_start)
 
     def timeToReach(self, pressure: float) -> float | None:
@@ -140,6 +134,7 @@ def _prepare(timestamps: np.ndarray, pressures: np.ndarray) -> tuple[np.ndarray,
 
 def _limitWarning(at_limit: bool) -> str:
     """Warning text if a fit parameter ended at its limit (the model probably does not describe the data)"""
+
     return ' (parameter at its limit - model probably not suitable)' if at_limit else ''
 
 
@@ -255,7 +250,11 @@ def logNormal(t: np.ndarray, offset: float, amplitude: float, t0: float, width: 
     return result
 
 
-def _prepareAny(timestamps: np.ndarray, values: np.ndarray, minimum_points: int = 5) -> tuple[np.ndarray, np.ndarray, float]:
+def _prepareAny(
+    timestamps: np.ndarray,
+    values: np.ndarray,
+    minimum_points: int = 5
+) -> tuple[np.ndarray, np.ndarray, float]:
     """Removes invalid values (negative values are allowed) and returns (t since start, y, start timestamp)"""
 
     timestamps = np.asarray(timestamps, dtype=float)
@@ -283,7 +282,9 @@ def _timeText(t_start: float, t: float) -> str:
     """Timestamp as time of day (with date if it is not today)"""
 
     moment = datetime.fromtimestamp(t_start + t)
-    return f'{moment:%H:%M:%S}' if moment.date() == datetime.now().date() else f'{moment:%Y-%m-%d %H:%M}'
+    if moment.date() == datetime.now().date():
+        return f'{moment:%H:%M:%S}'
+    return f'{moment:%Y-%m-%d %H:%M}'
 
 
 def fitLinear(timestamps: np.ndarray, values: np.ndarray, unit: str = '') -> PressureFitResult:
@@ -333,7 +334,10 @@ def fitGaussian(timestamps: np.ndarray, values: np.ndarray, unit: str = '') -> P
         simplefilter('ignore', RuntimeWarning)
         try:
             popt = curve_fit(
-                gaussian, t, y, p0=[offset0, amplitude0, float(t[peak]), sigma0],
+                gaussian,
+                t,
+                y,
+                p0=[offset0, amplitude0, float(t[peak]), sigma0],
                 bounds=([-np.inf, -np.inf, -span, span * 1E-5], [np.inf, np.inf, 2 * span, 10 * span]),
                 maxfev=20000
             )[0]
@@ -342,6 +346,7 @@ def fitGaussian(timestamps: np.ndarray, values: np.ndarray, unit: str = '') -> P
 
     offset, amplitude, center, sigma = (float(value) for value in popt)
     rms = _rms(gaussian(t, *popt), y)
+    peak_text = f'peak {offset + amplitude:.3E} {unit} at {_timeText(t_start, center)}, FWHM {formatDuration(2.355 * sigma)}'
     return PressureFitResult(
         model='Gaussian',
         p_inf=offset,
@@ -349,8 +354,7 @@ def fitGaussian(timestamps: np.ndarray, values: np.ndarray, unit: str = '') -> P
         function=lambda x, popt=tuple(popt): gaussian(x, *popt),
         t_start=t_start,
         relative_rms=rms,
-        description=f'peak {offset + amplitude:.3E} {unit} at {_timeText(t_start, center)}, FWHM {formatDuration(2.355 * sigma)}, '
-                    f'background {offset:.3E} {unit}, rms {rms * 100:.1f} % of the range',
+        description=f'{peak_text}, background {offset:.3E} {unit}, rms {rms * 100:.1f} % of the range',
         extra={'t_span': span},
         prediction=False
     )
@@ -381,7 +385,10 @@ def fitLogNormal(timestamps: np.ndarray, values: np.ndarray, unit: str = '') -> 
             for shape0 in (0.3, 0.7):
                 try:
                     popt = curve_fit(
-                        logNormal, t, y, p0=[offset0, amplitude0, t00, width0, shape0],
+                        logNormal,
+                        t,
+                        y,
+                        p0=[offset0, amplitude0, t00, width0, shape0],
                         bounds=([-np.inf, -np.inf, -span, span * 1E-5, 0.02], [np.inf, np.inf, span, 10 * span, 5]),
                         maxfev=20000
                     )[0]
@@ -396,6 +403,7 @@ def fitLogNormal(timestamps: np.ndarray, values: np.ndarray, unit: str = '') -> 
 
     rms, popt = best
     offset, amplitude, t0, width, shape = (float(value) for value in popt)
+    peak_text = f'peak {offset + amplitude:.3E} {unit} at {_timeText(t_start, t0 + width)}, start {_timeText(t_start, t0)}'
     return PressureFitResult(
         model='Log-normal',
         p_inf=offset,
@@ -403,8 +411,7 @@ def fitLogNormal(timestamps: np.ndarray, values: np.ndarray, unit: str = '') -> 
         function=lambda x, popt=tuple(popt): logNormal(x, *popt),
         t_start=t_start,
         relative_rms=rms,
-        description=f'peak {offset + amplitude:.3E} {unit} at {_timeText(t_start, t0 + width)}, start {_timeText(t_start, t0)}, '
-                    f's = {shape:.2f}, background {offset:.3E} {unit}, rms {rms * 100:.1f} % of the range',
+        description=f'{peak_text}, s = {shape:.2f}, background {offset:.3E} {unit}, rms {rms * 100:.1f} % of the range',
         extra={'t_span': span},
         prediction=False
     )
@@ -421,7 +428,7 @@ FIT_MODELS = {
 FINAL_VALUE_MODELS = ('Exponential', 'Power law')
 
 
-def test():
+def main():
     """Tests the fits with synthetic data"""
 
     rng = np.random.default_rng(0)
@@ -462,7 +469,6 @@ def test():
     assert abs((result.parameters['t0'] + result.parameters['w']) / 4200 - 1) < 0.05
 
     # long and noisy curve (a week every 2 s): reduced to MAX_FIT_POINTS, the fit stays fast
-    from time import perf_counter
     t = np.arange(0, 7 * 86400, 2.)
     p = powerLawOffset(t, 1E-9, 1E-4, 1.0, 600) * (1 + 0.3 * rng.standard_normal(len(t)))
     start = perf_counter()
@@ -475,4 +481,4 @@ def test():
 
 
 if __name__ == '__main__':
-    test()
+    main()

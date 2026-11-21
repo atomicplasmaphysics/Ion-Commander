@@ -2,8 +2,8 @@ from datetime import datetime
 
 
 from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QTableWidget, QTableWidgetItem, QAbstractItemView, QHeaderView, QInputDialog,
-    QMessageBox, QDialogButtonBox, QLabel
+    QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QTableWidget, QTableWidgetItem, QAbstractItemView, QHeaderView,
+    QInputDialog, QMessageBox, QDialogButtonBox, QLabel
 )
 
 
@@ -18,7 +18,7 @@ class GaugeNamesDialog(QDialog):
     Only the names in the database change, the readings stay. Nothing is stored until the dialog is accepted.
 
     :param database: database
-    :param gauges: list of (table name, column name, text of gauge, current name in the pressure panel or None if the gauge is not shown)
+    :param gauges: list of (table name, column name, text of gauge, current name in the pressure panel or None)
     """
 
     time_format = '%Y-%m-%d %H:%M'
@@ -115,10 +115,20 @@ class GaugeNamesDialog(QDialog):
         self.rows = []
         self.table.setRowCount(0)
         for key, history in self.histories.items():
-            history[:] = [entry for index, entry in enumerate(history) if index == 0 or entry[1] != history[index - 1][1]]
+            combined = []
+            for index, entry in enumerate(history):
+                if index == 0 or entry[1] != history[index - 1][1]:
+                    combined.append(entry)
+            history[:] = combined
+
             for index, (time, label, _) in enumerate(history):
                 until = history[index + 1][0] if index + 1 < len(history) else None
-                texts = (self.gauge_texts[key], label or '(no name)', self.timeText(time, 'beginning'), self.timeText(until, 'now'))
+                texts = (
+                    self.gauge_texts[key],
+                    label or '(no name)',
+                    self.timeText(time, 'beginning'),
+                    self.timeText(until, 'now')
+                )
                 row = self.table.rowCount()
                 self.table.insertRow(row)
                 for column, text in enumerate(texts):
@@ -135,7 +145,9 @@ class GaugeNamesDialog(QDialog):
         """Returns (key of history, index in history) of the selected row"""
 
         row = self.table.currentRow()
-        return self.rows[row] if self.table.selectedItems() and 0 <= row < len(self.rows) else None
+        if self.table.selectedItems() and 0 <= row < len(self.rows):
+            return self.rows[row]
+        return None
 
     def updateButtons(self):
         """Enables the buttons that can be used for the selected row"""
@@ -144,7 +156,11 @@ class GaugeNamesDialog(QDialog):
         self.button_rename.setEnabled(selected is not None)
         self.button_split.setEnabled(selected is not None)
         self.button_start.setEnabled(selected is not None and selected[1] > 0)
-        self.button_delete.setEnabled(selected is not None and bool(self.histories[selected[0]][selected[1]][1]) and not self.isLive(*selected))
+        deletable = False
+        if selected is not None:
+            key, index = selected
+            deletable = bool(self.histories[key][index][1]) and not self.isLive(key, index)
+        self.button_delete.setEnabled(deletable)
 
     def isLive(self, key: tuple[str, str], index: int) -> bool:
         """
@@ -173,7 +189,14 @@ class GaugeNamesDialog(QDialog):
         name = name.strip()
         return name if ok and name else None
 
-    def askTime(self, title: str, text: str, minimum: int, maximum: int | None, current: int | None = None) -> int | None:
+    def askTime(
+        self,
+        title: str,
+        text: str,
+        minimum: int,
+        maximum: int | None,
+        current: int | None = None
+    ) -> int | None:
         """
         Asks for a date and time between two times
 
@@ -186,10 +209,12 @@ class GaugeNamesDialog(QDialog):
         """
 
         maximum = maximum if maximum is not None else int(datetime.now().timestamp())
+        start_text = self.timeText(minimum, 'the beginning')
+        end_text = self.timeText(maximum, 'now')
         answer, ok = QInputDialog.getText(
             self,
             title,
-            f'{text}\nFormat: YYYY-MM-DD HH:MM, between {self.timeText(minimum, "beginning")} and {self.timeText(maximum, "now")}',
+            f'{text}\nFormat: YYYY-MM-DD HH:MM, between {start_text} and {end_text}',
             text=self.timeText(current, '') if current else ''
         )
         if not ok:
@@ -198,11 +223,21 @@ class GaugeNamesDialog(QDialog):
         try:
             timestamp = int(datetime.strptime(answer.strip(), self.time_format).timestamp())
         except (ValueError, OSError):
-            showMessageBox(None, QMessageBox.Icon.Warning, 'Invalid date!', f'"{answer}" is not a date in the format YYYY-MM-DD HH:MM.')
+            showMessageBox(
+                None,
+                QMessageBox.Icon.Warning,
+                'Invalid date!',
+                f'"{answer}" is not a date in the format YYYY-MM-DD HH:MM.'
+            )
             return None
 
         if not minimum < timestamp < maximum:
-            showMessageBox(None, QMessageBox.Icon.Warning, 'Invalid date!', f'The date has to be between {self.timeText(minimum, "the beginning")} and {self.timeText(maximum, "now")}.')
+            showMessageBox(
+                None,
+                QMessageBox.Icon.Warning,
+                'Invalid date!',
+                f'The date has to be between {start_text} and {end_text}.'
+            )
             return None
         return timestamp
 
@@ -210,7 +245,8 @@ class GaugeNamesDialog(QDialog):
         """Gives the selected row a different name"""
 
         key, index = self.selectedRow()
-        name = self.askName('Assign name', f'Name of {self.gauge_texts[key]} in this time:', self.histories[key][index][1])
+        current = self.histories[key][index][1]
+        name = self.askName('Assign name', f'Name of {self.gauge_texts[key]} in this time:', current)
         if name is not None:
             self.histories[key][index][1] = name
             self.updateTable((key, index))
@@ -220,10 +256,12 @@ class GaugeNamesDialog(QDialog):
 
         key, index = self.selectedRow()
         history = self.histories[key]
-        time = self.askTime('New name from', 'From which date on does the gauge have a new name?', history[index][0], history[index + 1][0] if index + 1 < len(history) else None)
+        end = history[index + 1][0] if index + 1 < len(history) else None
+        time = self.askTime('New name from', 'From which date on does the gauge have a new name?', history[index][0], end)
         if time is None:
             return
-        name = self.askName('New name from', f'Name of {self.gauge_texts[key]} from {self.timeText(time, "")} on:')
+        time_text = self.timeText(time, '')
+        name = self.askName('New name from', f'Name of {self.gauge_texts[key]} from {time_text} on:')
         if name is not None:
             history.insert(index + 1, [time, name, history[index][2]])
             self.updateTable((key, index + 1))
@@ -233,9 +271,10 @@ class GaugeNamesDialog(QDialog):
 
         key, index = self.selectedRow()
         history = self.histories[key]
+        label = history[index][1] or '(no name)'
         time = self.askTime(
             'Change start',
-            f'From which date on is "{history[index][1] or "(no name)"}" valid?',
+            f'From which date on is "{label}" valid?',
             history[index - 1][0],
             history[index + 1][0] if index + 1 < len(history) else None,
             history[index][0]
@@ -261,7 +300,12 @@ class GaugeNamesDialog(QDialog):
         names = list(self.currentNames().values())
         duplicates = sorted({name for name in names if names.count(name) > 1})
         if duplicates:
-            showMessageBox(None, QMessageBox.Icon.Warning, 'Name already used!', f'Gauges in the pressure panel can not have the same current name: {", ".join(duplicates)}')
+            showMessageBox(
+                None,
+                QMessageBox.Icon.Warning,
+                'Name already used!',
+                f'Gauges in the pressure panel can not have the same current name: {", ".join(duplicates)}'
+            )
             return
 
         failed = False
@@ -269,5 +313,10 @@ class GaugeNamesDialog(QDialog):
             if history != self.original_histories[key]:
                 failed = not self.database.setLabelHistory(*key, [tuple(entry) for entry in history]) or failed
         if failed:
-            showMessageBox(None, QMessageBox.Icon.Critical, 'Names not stored!', 'Not all names could be stored in the database, see the log.')
+            showMessageBox(
+                None,
+                QMessageBox.Icon.Critical,
+                'Names not stored!',
+                'Not all names could be stored in the database, see the log.'
+            )
         self.accept()

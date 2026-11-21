@@ -1,24 +1,33 @@
 from enum import Enum
 
+
 import numpy as np
+
 
 from Connection.LucidControl import LucidControlConnection
 
 
 class TPG300TypeTuple(tuple):
-    def __new__(cls, voltage, pressure):
+    """Characteristic of a TPG300 sensor as tuple of (voltages, pressures), usable as value of an Enum"""
+
+    def __new__(cls, voltage: np.ndarray, pressure: np.ndarray) -> 'TPG300TypeTuple':
         return super().__new__(cls, (voltage, pressure))
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
+        """Compares the arrays of both characteristics"""
+
         if not isinstance(other, TPG300TypeTuple):
             return NotImplemented
         return np.array_equal(self[0], other[0]) and np.array_equal(self[1], other[1])
 
-    def __hash__(self):
+    def __hash__(self) -> int:
+        """Hash of both arrays"""
         return hash((self[0].tobytes(), self[1].tobytes()))
 
 
 class TPG300Type(Enum):
+    """Sensors of the TPG300 with their characteristic (voltage in V, pressure in mbar)"""
+
     Pirani = TPG300TypeTuple(
         np.array([
             0.02962962962962985,
@@ -171,11 +180,21 @@ def tpg300VoltageToPressure(voltage: float, sensor_type: TPG300Type) -> float:
 
 
 def tpg300PressureToVoltage(pressure: float, sensor_type: TPG300Type) -> float:
-    """Returns an interpolated pressure based on the given voltage input."""
-    return float(np.interp(pressure, sensor_type.value[1], sensor_type.value[2]))
+    """Convert pressure in mbar to voltage"""
+    return float(np.interp(pressure, sensor_type.value[1], sensor_type.value[0]))
 
 
 class TPG300Connection(LucidControlConnection):
+    """
+    TPG300 sensors of one type with an analog output on the channels of the LucidControl ADC
+
+    :param comport: COM Port
+    :param sensor_type: type of the sensors
+    :param timeout: Timeout [in s]
+    :param baudrate: Baudrate [in Bd/s]
+    :param channels: number of channels of the ADC
+    """
+
     def __init__(
         self,
         comport: str,
@@ -197,7 +216,7 @@ class TPG300Connection(LucidControlConnection):
         return tpg300VoltageToPressure(voltage, self.sensor_type)
 
     def pressureToVoltage(self, pressure: float) -> float:
-        """Returns an interpolated pressure based on the given voltage input."""
+        """Convert pressure in mbar to voltage"""
         return tpg300PressureToVoltage(pressure, self.sensor_type)
 
     def getPressure(self, channel: int) -> float:
@@ -210,6 +229,8 @@ class TPG300Connection(LucidControlConnection):
 
 
 def main():
+    """Reads the pressures of all channels"""
+
     with TPG300Connection('COM3', TPG300Type.Pirani) as tpg300:
         print(tpg300.getPressureAll())
 

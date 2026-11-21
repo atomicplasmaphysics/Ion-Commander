@@ -20,7 +20,9 @@ from DB.db import DB, PressureTable
 
 from Socket.CommandServer import DeviceMixedPressureWrapper
 
-from Utility.Layouts import ConnectButton, IconButton, PressureWidget, PressureSparkline, IndicatorLed, ComboBox, ReadingAgeLabel, VBoxTitleLayout
+from Utility.Layouts import (
+    ConnectButton, IconButton, PressureWidget, PressureSparkline, IndicatorLed, ComboBox, ReadingAgeLabel, VBoxTitleLayout
+)
 from Utility.AutoReconnect import AutoReconnect, EventLog
 from Utility.Dialogs import showMessageBox
 from Utility.Icons import getIcon
@@ -30,10 +32,12 @@ from Connection.Thyracont import thyracontVoltageToPressure
 from Connection.TPG300 import tpg300VoltageToPressure, TPG300Type
 from Connection.MixedPressure import MixedPressureConnection
 from Connection.ThyracontRS485 import ThyracontRS485Connection
-from Connection.Threaded import ThreadedMixedPressureConnection, ThreadedThyracontRS485Connection, ThreadedDummyConnection
+from Connection.Threaded import (
+    ThreadedConnection, ThreadedMixedPressureConnection, ThreadedThyracontRS485Connection, ThreadedDummyConnection
+)
 
 
-# types of gauges on the ADC: Name: (voltage_to_pressure_function, input range of the pressure widget as (maximum, minimum))
+# types of gauges on the ADC: {name: (voltage to pressure function, input range as (maximum, minimum))}
 pressure_gauge_types = {
     'Thyracont': (thyracontVoltageToPressure, (1E3, 5E-10)),
     'TPG300 Pirani': (lambda voltage: tpg300VoltageToPressure(voltage, TPG300Type.Pirani), (1E3, 5E-3)),
@@ -52,7 +56,14 @@ class PressureGaugeBox(QGroupBox):
     :param move_function: called when a move button is pressed, with -1 (up) or 1 (down)
     """
 
-    def __init__(self, title: str, tooltip: str, rename_function: Callable, remove_function: Callable, move_function: Callable[[int], None]):
+    def __init__(
+        self,
+        title: str,
+        tooltip: str,
+        rename_function: Callable,
+        remove_function: Callable,
+        move_function: Callable[[int], None]
+    ):
         super().__init__(title)
         self.setToolTip(tooltip)
 
@@ -99,14 +110,13 @@ class PressureGaugeBox(QGroupBox):
         self.button_remove.clicked.connect(lambda: remove_function())
         self.buttons_hbox.addWidget(self.button_remove)
 
-        # small graph of the last minute in the free space next to the buttons (as high as the buttons, takes only the
-        # width that is free, so the group box and the font of the pressure stay as they are)
+        # small graph of the last minute in the free space next to the buttons
         self.history = PressureSparkline()
         self.history.setFixedHeight(self.button_rename.sizeHint().height())
         self.pressure_widget.history = self.history
         self.buttons_hbox.addWidget(self.history, 1)
 
-        # stacked in the height of the other buttons, so the group box does not get higher or wider
+        # stacked in the height of one button, so the group box does not get bigger
         self.move_vbox = QVBoxLayout()
         self.move_vbox.setSpacing(0)
         self.pressure_hbox.addLayout(self.move_vbox)
@@ -176,12 +186,13 @@ class PressureSource(QObject):
         self.status_reading_age = ReadingAgeLabel()
 
     @property
-    def threaded_connection(self):
+    def threaded_connection(self) -> ThreadedConnection:
         """Threaded connection of the device"""
         raise NotImplementedError
 
     @threaded_connection.setter
-    def threaded_connection(self, threaded_connection):
+    def threaded_connection(self, threaded_connection: ThreadedConnection):
+        """Sets the threaded connection of the device"""
         raise NotImplementedError
 
     def createConnection(self, comport: str):
@@ -208,7 +219,14 @@ class PressureSource(QObject):
         :param row: row of the grid
         """
 
-        widgets = (self.label_connection, self.indicator_connection, self.combobox_connection, self.button_connection, self.button_connection_refresh, self.status_reading_age)
+        widgets = (
+            self.label_connection,
+            self.indicator_connection,
+            self.combobox_connection,
+            self.button_connection,
+            self.button_connection_refresh,
+            self.status_reading_age
+        )
         for column, widget in enumerate(widgets):
             grid.addWidget(widget, row, column)
 
@@ -401,11 +419,13 @@ class PressureLucidControl(PressureSource):
         self.gauge_types: dict[int, str] = {}
 
     @property
-    def threaded_connection(self):
+    def threaded_connection(self) -> ThreadedConnection:
+        """Threaded connection of the ADC (stored in the wrapper of the CommandServer)"""
         return self.device_wrapper.threaded_connection
 
     @threaded_connection.setter
-    def threaded_connection(self, threaded_connection):
+    def threaded_connection(self, threaded_connection: ThreadedConnection):
+        """Sets the threaded connection of the ADC"""
         self.device_wrapper.threaded_connection = threaded_connection
 
     @classmethod
@@ -415,7 +435,11 @@ class PressureLucidControl(PressureSource):
         stored = GlobalConf.getPressureGauges()
         if stored is None:
             return dict(cls.default_gauges)
-        return {channel: gauge for channel, gauge in stored.items() if channel in cls.channels and gauge[1] in pressure_gauge_types}
+        gauges = {}
+        for channel, gauge in stored.items():
+            if channel in cls.channels and gauge[1] in pressure_gauge_types:
+                gauges[channel] = gauge
+        return gauges
 
     def voltageFunction(self, channel: int) -> Callable[[float], float]:
         """
@@ -427,9 +451,16 @@ class PressureLucidControl(PressureSource):
         return pressure_gauge_types[self.gauge_types.get(channel, 'Thyracont')][0]
 
     def createConnection(self, comport: str) -> MixedPressureConnection:
+        """
+        Returns the (not opened) connection to the ADC
+
+        :param comport: comport to connect to
+        """
+
         return MixedPressureConnection(comport, [self.voltageFunction(channel) for channel in self.channels])
 
     def createThreadedConnection(self) -> ThreadedMixedPressureConnection:
+        """Returns the threaded connection of the opened ADC"""
         return ThreadedMixedPressureConnection(self.connection, self.connectionLost)
 
     def setGaugeType(self, channel: int, gauge_type: str):
@@ -445,11 +476,15 @@ class PressureLucidControl(PressureSource):
             self.connection.voltage_to_pressure_fct[channel] = self.voltageFunction(channel)
 
     def readPressures(self):
+        """Requests the pressures of all channels"""
+
         def setPressures(pressures: tuple[float, ...] | Exception):
+            """Shows the pressures of all channels"""
+
             if isinstance(pressures, Exception):
                 return
             if len(pressures) != len(self.channels):
-                GlobalConf.logger.error(f'Pressures cannot be set, non matching length: expected len = {len(self.channels)}, got len = {len(pressures)}')
+                GlobalConf.logger.error(f'Pressures cannot be set, expected {len(self.channels)} values, got {len(pressures)}')
                 return
             for channel, gauge in self.gauges.items():
                 gauge.pressure_widget.setPressure(pressures[channel])
@@ -465,8 +500,11 @@ class PressureLucidControl(PressureSource):
         """
 
         if self.connection is not None:
-            # a pressure of 0 means that there is no reading, it is stored as NULL, so it is a gap in the history
-            db.insertPressure({PressureTable.gaugeADC(channel): gauge.pressure_widget.pressure or None for channel, gauge in self.gauges.items()})
+            # a pressure of 0 (no reading) is stored as NULL, a gap in the history
+            pressures = {}
+            for channel, gauge in self.gauges.items():
+                pressures[PressureTable.gaugeADC(channel)] = gauge.pressure_widget.pressure or None
+            db.insertPressure(pressures)
 
 
 class PressureRS485(PressureSource):
@@ -495,24 +533,37 @@ class PressureRS485(PressureSource):
         self.readings: dict[int, tuple[float | None, bool | None]] = {}
 
     @property
-    def threaded_connection(self):
+    def threaded_connection(self) -> ThreadedConnection:
+        """Threaded connection of the RS485 bus"""
         return self._threaded_connection
 
     @threaded_connection.setter
-    def threaded_connection(self, threaded_connection):
+    def threaded_connection(self, threaded_connection: ThreadedConnection):
+        """Sets the threaded connection of the RS485 bus"""
         self._threaded_connection = threaded_connection
 
     def createConnection(self, comport: str) -> ThyracontRS485Connection:
+        """
+        Returns the (not opened) connection to the RS485 bus
+
+        :param comport: comport to connect to
+        """
+
         return ThyracontRS485Connection(comport)
 
     def createThreadedConnection(self) -> ThreadedThyracontRS485Connection:
+        """Returns the threaded connection of the opened RS485 bus"""
         return ThreadedThyracontRS485Connection(self.connection, self.connectionLost)
 
     def readPressures(self):
+        """Requests the pressures and the Degas states of all gauges"""
+
         if not self.gauges or self.update_pending:
             return
 
         def setReadings(readings: dict[int, tuple[float | None, bool | None]] | Exception):
+            """Shows the readings of the gauges"""
+
             self.update_pending = False
             if not isinstance(readings, dict):
                 return
@@ -529,7 +580,7 @@ class PressureRS485(PressureSource):
         self.threaded_connection.callback(setReadings, self.threaded_connection.getReadings(list(self.gauges)))
 
     def updateDegasButtons(self):
-        """Updates the Degas buttons: Degas can only be started below the pressure limit of the gauge and stopped at any time"""
+        """Updates the Degas buttons: Degas can be started below the pressure limit and stopped at any time"""
 
         limit = ThyracontRS485Connection.degas_pressure_limit
         for address, gauge in self.gauges.items():
@@ -561,10 +612,22 @@ class PressureRS485(PressureSource):
         name = self.gauges[address].name
 
         def degasSet(result: Exception | None):
+            """Shows an error or logs the change"""
+
             if isinstance(result, Exception):
-                showMessageBox(None, QMessageBox.Icon.Warning, 'Degas not changed!', f'The gauge "{name}" did not change Degas!', str(result))
+                showMessageBox(
+                    None,
+                    QMessageBox.Icon.Warning,
+                    'Degas not changed!',
+                    f'The gauge "{name}" did not change Degas!',
+                    str(result)
+                )
                 return
-            EventLog.log(self.name, 'degas_stop' if degas else 'degas_start', f'Degas of "{name}" {"stopped" if degas else "started"} by the user', pressure if pressure is not None else 0)
+
+            event_type = 'degas_stop' if degas else 'degas_start'
+            action = 'stopped' if degas else 'started'
+            value = pressure if pressure is not None else 0
+            EventLog.log(self.name, event_type, f'Degas of "{name}" {action} by the user', value)
 
         if degas:
             self.threaded_connection.callback(degasSet, self.threaded_connection.setDegas(False, address))
@@ -582,10 +645,12 @@ class PressureRS485(PressureSource):
         if answer != QMessageBox.StandardButton.Yes:
             return
 
-        # the connection checks the pressure of the gauge again and refuses to start if it is too high
+        # the connection checks the pressure again and refuses to start if it is too high
         self.threaded_connection.callback(degasSet, self.threaded_connection.setDegas(True, address))
 
     def reset(self):
+        """Resets everything to default"""
+
         self.readings = {}
         self.update_pending = False
         super().reset()
@@ -603,7 +668,7 @@ class PressureRS485(PressureSource):
         :param db: database class
         """
 
-        # a gauge without an answer is stored as NULL, so it is a gap in the history and not a pressure of 0
+        # a gauge without an answer is stored as NULL, a gap in the history
         pressures = {PressureTable.gaugeRS485(address): pressure for address, (pressure, _) in self.readings.items()}
         if self.connection is not None and any(pressure is not None for pressure in pressures.values()):
             db.insertPressure(pressures)
@@ -662,7 +727,11 @@ class PressureAddGaugeDialog(QDialog):
 
         rs485 = self.isRS485()
         self.label_key.setText('Address (rotary switch)' if rs485 else 'Channel')
-        self.combobox_key.reinitialize(entries=[str(address) for address in self.addresses] if rs485 else [str(channel + 1) for channel in self.channels])
+        if rs485:
+            entries = [str(address) for address in self.addresses]
+        else:
+            entries = [str(channel + 1) for channel in self.channels]
+        self.combobox_key.reinitialize(entries=entries)
         self.label_type.setVisible(not rs485)
         self.combobox_type.setVisible(not rs485)
 
@@ -675,14 +744,14 @@ class PressureAddGaugeDialog(QDialog):
 
 class PressureVBoxLayout(QVBoxLayout):
     """
-    All pressure gauges in one panel: the gauges on the LucidControl ADC and on the RS485 bus. Gauges can be added, renamed and
-    removed in the GUI. The gauges are arranged in as many columns as needed to see all of them without scrolling.
+    All pressure gauges in one panel: the gauges on the LucidControl ADC and on the RS485 bus.
+    Gauges can be added, renamed and removed, they are arranged in as many columns as needed to avoid scrolling.
     The EBIS pressure interlock uses the gauges of the LucidControl ADC (<getPressure>, <secondsSinceLastUpdate>).
     """
 
-    # emitted if a gauge was added, renamed or removed: old name, new name (empty if it was not renamed)
+    # gauge added, renamed or removed: old name, new name (empty if not renamed)
     gauges_changed = pyqtSignal(str, str)
-    # emitted with the name of a gauge whose small graph was clicked (the main window shows its history)
+    # small graph of a gauge was clicked: name of the gauge
     history_requested = pyqtSignal(str)
 
     max_columns = 4
@@ -724,7 +793,7 @@ class PressureVBoxLayout(QVBoxLayout):
         self.gauge_buttons_hbox.addWidget(self.button_add)
 
         self.button_scan = QPushButton('Scan RS485')
-        self.button_scan.setToolTip('Searches all addresses of the RS485 bus (takes a few seconds) and adds the gauges that are not in the list yet')
+        self.button_scan.setToolTip('Searches all addresses of the RS485 bus (takes a few seconds) and adds new gauges')
         self.button_scan.clicked.connect(self.scan)
         self.gauge_buttons_hbox.addWidget(self.button_scan)
 
@@ -754,8 +823,8 @@ class PressureVBoxLayout(QVBoxLayout):
 
     def loadHistory(self, db: DB):
         """
-        Fills the graphs of the last minute with the pressures of the database (if there are any), so they are not empty
-        after a start. Errors are only logged, the database is only read.
+        Fills the graphs of the last minute with the pressures of the database, so they are not empty after a start.
+        Errors are only logged, the database is only read.
 
         :param db: database class
         """
@@ -782,10 +851,12 @@ class PressureVBoxLayout(QVBoxLayout):
         self.title_layout.body_scroll.viewport().installEventFilter(self)
         self.title_layout.updateBodyMinimumWidth()
 
-    def eventFilter(self, watched, event) -> bool:
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         """Arranges the gauges if the height of the panel changed"""
 
-        if event.type() == QEvent.Type.Resize and self.title_layout is not None and watched is self.title_layout.body_scroll.viewport():
+        if event.type() != QEvent.Type.Resize or self.title_layout is None:
+            return False
+        if watched is self.title_layout.body_scroll.viewport():
             self.fitColumns()
         return False
 
@@ -801,7 +872,8 @@ class PressureVBoxLayout(QVBoxLayout):
         spacing = max(self.gauges_grid.verticalSpacing(), 0)
         gauge_height = max(gauge.sizeHint().height() for gauge in gauges) + spacing
         margins = self.contentsMargins()
-        available = height - self.connection_group_box.sizeHint().height() - self.spacing() - margins.top() - margins.bottom()
+        used = self.connection_group_box.sizeHint().height() + self.spacing() + margins.top() + margins.bottom()
+        available = height - used
 
         columns = 1
         while columns < self.max_columns and ceil(len(gauges) / columns) * gauge_height > available:
@@ -876,7 +948,8 @@ class PressureVBoxLayout(QVBoxLayout):
         )
         gauge.key_text = PressureTable.gaugeADC(channel)
         gauge.history.clicked.connect(lambda: self.history_requested.emit(gauge.name))
-        gauge.combobox_type = ComboBox(entries=list(pressure_gauge_types), default=list(pressure_gauge_types).index(gauge_type))
+        types = list(pressure_gauge_types)
+        gauge.combobox_type = ComboBox(entries=types, default=types.index(gauge_type))
         gauge.combobox_type.setToolTip('Type of the gauge, used to convert the voltage of the channel to the pressure')
         gauge.combobox_type.currentIndexChanged.connect(lambda: self.gaugeTypeChanged(channel))
         # the width does not depend on the longest type, the list still shows the full names
@@ -933,7 +1006,7 @@ class PressureVBoxLayout(QVBoxLayout):
 
     def _validName(self, name: str, gauge: PressureGaugeBox | None = None) -> bool:
         """
-        Returns if the name can be used (shows a message box otherwise). The names are unique over all gauges.
+        Returns if the name can be used (shows a message box otherwise), the names are unique over all gauges
 
         :param name: new name
         :param gauge: gauge that gets the name, if it already exists
@@ -942,7 +1015,12 @@ class PressureVBoxLayout(QVBoxLayout):
         if not name:
             return False
         if name in [other.name for other in self.allGauges() if other is not gauge]:
-            showMessageBox(None, QMessageBox.Icon.Warning, 'Name already used!', f'There is already a gauge with the name "{name}". Please use a different name.')
+            showMessageBox(
+                None,
+                QMessageBox.Icon.Warning,
+                'Name already used!',
+                f'There is already a gauge with the name "{name}". Please use a different name.'
+            )
             return False
         return True
 
@@ -954,7 +1032,10 @@ class PressureVBoxLayout(QVBoxLayout):
         :param new_name: new name of a renamed gauge
         """
 
-        GlobalConf.updatePressureGauges({channel: (gauge.name, gauge.combobox_type.getValue(text=True)) for channel, gauge in self.lucid_control.gauges.items()})
+        lucid_control_gauges = {}
+        for channel, gauge in self.lucid_control.gauges.items():
+            lucid_control_gauges[channel] = (gauge.name, gauge.combobox_type.getValue(text=True))
+        GlobalConf.updatePressureGauges(lucid_control_gauges)
         GlobalConf.updatePressureRS485Gauges({address: gauge.name for address, gauge in self.rs485.gauges.items()})
         self.gauges_changed.emit(old_name, new_name)
 
@@ -964,7 +1045,12 @@ class PressureVBoxLayout(QVBoxLayout):
         channels = [channel for channel in PressureLucidControl.channels if channel not in self.lucid_control.gauges]
         addresses = [address for address in PressureRS485.addresses if address not in self.rs485.gauges]
         if not channels and not addresses:
-            showMessageBox(None, QMessageBox.Icon.Information, 'All used!', 'All channels of the ADC and all addresses of the bus are already used.')
+            showMessageBox(
+                None,
+                QMessageBox.Icon.Information,
+                'All used!',
+                'All channels of the ADC and all addresses of the bus are already used.'
+            )
             return
 
         dialog = PressureAddGaugeDialog(channels, addresses)
@@ -992,7 +1078,8 @@ class PressureVBoxLayout(QVBoxLayout):
         """
 
         gauge = source.gauges[key]
-        name, ok = QInputDialog.getText(None, 'Rename gauge', f'New name of "{gauge.name}" ({gauge.key_text}):', text=gauge.name)
+        label = f'New name of "{gauge.name}" ({gauge.key_text}):'
+        name, ok = QInputDialog.getText(None, 'Rename gauge', label, text=gauge.name)
         name = name.strip()
         if not ok or name == gauge.name or not self._validName(name, gauge):
             return
@@ -1003,7 +1090,7 @@ class PressureVBoxLayout(QVBoxLayout):
 
     def removeGauge(self, source: PressureSource, key: int):
         """
-        Removes a gauge after asking. Its data stays in the database and is used again if a gauge with this channel/address is added
+        Removes a gauge after asking, its data stays in the database (used again if the channel/address is added)
 
         :param source: source of the gauge
         :param key: channel of the ADC or address of the bus
@@ -1011,7 +1098,8 @@ class PressureVBoxLayout(QVBoxLayout):
 
         gauge = source.gauges[key]
 
-        if source is self.lucid_control and self.interlock_gauge_function is not None and self.interlock_gauge_function() == gauge.name:
+        used_by_interlock = self.interlock_gauge_function is not None and self.interlock_gauge_function() == gauge.name
+        if source is self.lucid_control and used_by_interlock:
             showMessageBox(
                 None,
                 QMessageBox.Icon.Warning,
@@ -1020,7 +1108,11 @@ class PressureVBoxLayout(QVBoxLayout):
             )
             return
 
-        answer = QMessageBox.question(None, 'Remove gauge', f'Stop showing and logging "{gauge.name}" ({gauge.key_text})?\nThe logged data stays in the database.')
+        answer = QMessageBox.question(
+            None,
+            'Remove gauge',
+            f'Stop showing and logging "{gauge.name}" ({gauge.key_text})?\nThe logged data stays in the database.'
+        )
         if answer != QMessageBox.StandardButton.Yes:
             return
 
@@ -1078,6 +1170,8 @@ class PressureVBoxLayout(QVBoxLayout):
         self.status_scan.setText('Scanning...')
 
         def setGauges(gauges: dict[int, str] | Exception):
+            """Adds the gauges that are not in the list yet"""
+
             self.button_scan.setEnabled(True)
             if not isinstance(gauges, dict):
                 self.status_scan.setText('Scan failed')
@@ -1107,7 +1201,7 @@ class PressureVBoxLayout(QVBoxLayout):
         return [name for name, _ in PressureLucidControl.gaugeConfiguration().values()]
 
     def secondsSinceLastUpdate(self) -> float | None:
-        """Returns the seconds since the last successful reading of the ADC, None if there was no reading since connecting"""
+        """Returns the seconds since the last successful reading of the ADC, None if there was no reading yet"""
         return self.lucid_control.secondsSinceLastUpdate()
 
     def getPressure(self, gauge_name: str) -> float:
@@ -1133,13 +1227,15 @@ class PressureVBoxLayout(QVBoxLayout):
 
     def databaseGauges(self, stored_gauges: Iterable[str]) -> list[tuple[str, str, str, str | None]]:
         """
-        Returns the gauges in the panel and in the database as (table name, id of gauge, text of gauge, current name or None if it is not shown)
+        Returns the gauges in the panel and in the database as
+        (table name, id of gauge, text of gauge, current name or None if it is not shown)
 
         :param stored_gauges: ids of the gauges in the database
         """
 
         names = {gauge.key_text: gauge.name for gauge in self.allGauges()}
-        return [(PressureTable.name, key, key, names.get(key)) for key in sorted({*names, *stored_gauges}, key=PressureTable.gaugeSortKey)]
+        keys = sorted({*names, *stored_gauges}, key=PressureTable.gaugeSortKey)
+        return [(PressureTable.name, key, key, names.get(key)) for key in keys]
 
     def setGaugeNames(self, names: dict[tuple[str, str], str]):
         """
