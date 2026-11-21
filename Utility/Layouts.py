@@ -17,14 +17,14 @@ import numpy as np
 from PyQt6.QtCore import Qt, pyqtSignal, QByteArray, QSize, QRect, QRectF, QPoint, QPointF, QObject, QEvent, QTimer, QDateTime
 from PyQt6.QtGui import (
     QIcon, QPainter, QPixmap, QColor, QBrush, QLinearGradient, QPainterPath, QAction, QFont, QFontMetrics, QTextCursor,
-    QPen, QTextFormat, QPalette
+    QPen, QTextFormat, QPalette, QValidator, QCloseEvent, QPaintEvent, QMouseEvent, QEnterEvent, QResizeEvent
 )
 from PyQt6.QtWidgets import (
     QHBoxLayout, QLabel, QWidget, QVBoxLayout, QSpinBox, QDoubleSpinBox, QCheckBox, QComboBox, QLineEdit, QPushButton,
     QListWidget, QListWidgetItem, QApplication, QStyleOption, QTableWidget, QTableWidgetItem, QAbstractItemView,
     QGridLayout, QLCDNumber, QFrame, QTextEdit, QMenuBar, QMessageBox, QInputDialog, QMenu, QColorDialog, QDialog,
     QGroupBox, QDateTimeEdit, QCalendarWidget, QDial, QHeaderView, QPlainTextEdit, QScrollArea, QSizePolicy, QStyle,
-    QStyleOptionButton, QStylePainter, QToolButton
+    QStyleOptionButton, QStylePainter, QToolButton, QLayout
 )
 from PyQt6.QtSvgWidgets import QSvgWidget
 from PyQt6.QtSvg import QSvgRenderer
@@ -150,12 +150,17 @@ class PopoutWidget(QDialog):
         self.vbox_title_layout.body_scroll.setParent(self)
         self.vbox_layout.addWidget(self.vbox_title_layout.body_scroll)
 
-        # as large as the content, but not larger than the screen (scrollbars appear if needed)
+        # as large as the content, but at most 90 % of the screen
         content_size = self.vbox_title_layout.body_widget.sizeHint() + QSize(40, 40)
-        screen = (self.vbox_title_layout.parent.screen() if self.vbox_title_layout.parent is not None else QApplication.primaryScreen()).availableGeometry()
-        self.resize(min(content_size.width(), int(screen.width() * 0.9)), min(content_size.height(), int(screen.height() * 0.9)))
+        if self.vbox_title_layout.parent is not None:
+            screen = self.vbox_title_layout.parent.screen().availableGeometry()
+        else:
+            screen = QApplication.primaryScreen().availableGeometry()
+        width = min(content_size.width(), int(screen.width() * 0.9))
+        height = min(content_size.height(), int(screen.height() * 0.9))
+        self.resize(width, height)
 
-    def closeEvent(self, event):
+    def closeEvent(self, event: QCloseEvent):
         """Called when close button is pressed"""
         self.vbox_title_layout.restoreMainWidget()
         event.accept()
@@ -173,6 +178,8 @@ class NoButtonFocusFilter(QObject):
     """
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        """Removes the focus from every QPushButton when it is polished"""
+
         if event.type() == QEvent.Type.Polish and isinstance(obj, QPushButton):
             window = obj.window()
             if not isinstance(window, QDialog) or isinstance(window, PopoutWidget):
@@ -190,21 +197,21 @@ class VBoxTitleLayout(QVBoxLayout):
     :param title_style: style of title line
     :param title_style_busy: style of title line in busy mode
     :param busy_symbol: symbol when busy
+    :param popout_enable: show a button to pop out the panel into its own window
     :param spacing: spacing of widgets
     :param add_stretch: if bool: addStretch(1) after title if True, else do nothing
                         if integer: addSpacing(addStretch) after title
-    :param scroll_horizontal: if the body can be scrolled horizontally (False: the panel is never narrower than its content,
-                              e.g. the pressures are always fully visible in width)
+    :param scroll_horizontal: if False, the panel is never narrower than its content
     :param fit_content: the panel is never wider than its content
     """
 
-    # all layouts that can be popped out (to store/restore popped out panels)
+    # all layouts that can be popped out (to store and restore popped out panels)
     popout_instances: list[VBoxTitleLayout] = []
 
     def __init__(
         self,
         title: str,
-        parent=None,
+        parent: QWidget | None = None,
         title_style: str = Styles.title_style_sheet,
         title_style_busy: str = Styles.title_style_sheet,
         busy_symbol: str = '⧖',
@@ -252,7 +259,7 @@ class VBoxTitleLayout(QVBoxLayout):
 
         self.body_widget = QGroupBox(self.parent)
 
-        # the body is inside a scroll area: scrollbars only appear if the panel does not fit on the screen
+        # scrollbars only appear if the panel does not fit on the screen
         self.body_scroll = QScrollArea(self.parent)
         self.body_scroll.setWidgetResizable(True)
         self.body_scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -272,15 +279,16 @@ class VBoxTitleLayout(QVBoxLayout):
         self.addWidget(self.body_replacement_widget)
         self.body_replacement_widget.setVisible(False)
 
-    def setBodyLayout(self, layout):
+    def setBodyLayout(self, layout: QLayout):
         """Sets the layout of the body"""
+
         self.body_widget.setLayout(layout)
         if self.fit_content:
             self.body_widget.installEventFilter(self)
         self.body_scroll.verticalScrollBar().rangeChanged.connect(lambda: self.updateBodyMinimumWidth())
         self.updateBodyMinimumWidth()
 
-    def eventFilter(self, watched, event) -> bool:
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         """Keeps the width of the panel up to date if the content of the body changes its width"""
 
         if watched is self.body_widget and event.type() == QEvent.Type.LayoutRequest:
@@ -303,12 +311,14 @@ class VBoxTitleLayout(QVBoxLayout):
         """Returns the height of the panel that is needed for its content"""
 
         margins = self.contentsMargins()
-        return self.header_layout.sizeHint().height() + self.spacing() + self.body_widget.sizeHint().height() + 2 * self.body_scroll.frameWidth() + margins.top() + margins.bottom()
+        header_height = self.header_layout.sizeHint().height() + self.spacing()
+        body_height = self.body_widget.sizeHint().height() + 2 * self.body_scroll.frameWidth()
+        return header_height + body_height + margins.top() + margins.bottom()
 
     def updateBodyMinimumWidth(self):
         """Updates the minimum and maximum width of the panel, needed if the content of the body changes its width"""
+
         if not self.scroll_horizontal:
-            # the panel cannot get narrower than the body (plus a vertical scrollbar if needed), nothing is cut off at the side
             self.body_scroll.setMinimumWidth(self.body_widget.minimumSizeHint().width() + self.scrollbarWidth())
         if self.fit_content and self.parentWidget() is not None:
             self.parentWidget().setMaximumWidth(self.contentWidth())
@@ -475,6 +485,7 @@ class InputHBoxLayout(QHBoxLayout):
 
     :param label: text of label for widget
     :param widget: widget to be displayed
+    :param tooltip: (optional) tooltip of label and widget
     :param split: (optional) percentage split between label and widget
     :param disabled: (optional) enable/disable input
     :param hidden: (optional) hide input and label
@@ -487,11 +498,11 @@ class InputHBoxLayout(QHBoxLayout):
         label: str,
         widget: QWidget | None,
         *args,
-        tooltip: str = None,
+        tooltip: str | None = None,
         split: int = 50,
         disabled: bool = False,
         hidden: bool = False,
-        checkbox: bool = None,
+        checkbox: bool | None = None,
         checkbox_connected: bool = True,
         **kwargs
     ):
@@ -613,6 +624,7 @@ class SpinBox(QSpinBox):
     :param default: default value to start with and reset
     :param step_size: (optional) step size for increasing/decreasing
     :param input_range: (optional) valid input range
+    :param scroll: (optional) if scrolling changes the value
     :param buttons: (optional) if buttons for increasing/decreasing should be displayed
     """
 
@@ -620,8 +632,8 @@ class SpinBox(QSpinBox):
         self,
         *args,
         default: float | int = 0,
-        step_size: int = None,
-        input_range: tuple[float, float] = None,
+        step_size: int | None = None,
+        input_range: tuple[float, float] | None = None,
         scroll: bool = False,
         buttons: bool = False,
         **kwargs
@@ -659,6 +671,7 @@ class DoubleSpinBox(QDoubleSpinBox):
     :param default: default value to start with and reset
     :param step_size: (optional) step size for increasing/decreasing
     :param input_range: (optional) valid input range
+    :param scroll: (optional) if scrolling changes the value
     :param decimals: (optional) number of decimal places
     :param buttons: (optional) if buttons for increasing/decreasing should be displayed
     :param readonly: (optional) read only allowed - automatically disables buttons
@@ -669,10 +682,10 @@ class DoubleSpinBox(QDoubleSpinBox):
         self,
         *args,
         default: float = 0,
-        step_size: float = None,
-        input_range: tuple[float, float] = None,
+        step_size: float | None = None,
+        input_range: tuple[float, float] | None = None,
         scroll: bool = False,
-        decimals: int = None,
+        decimals: int | None = None,
         buttons: bool = False,
         readonly: bool = False,
         click_copy: bool = False,
@@ -732,27 +745,34 @@ class DoubleSpinBox(QDoubleSpinBox):
 
 class IPv4Edit(QWidget):
     """
-    Four fields (0-255) for an IPv4 address, like the IP dialog of the laser. text()/setText() use "a.b.c.d", so it can
-    replace a QLineEdit (e.g. in the settings dialog).
+    Four fields (0-255) for an IPv4 address. Has text() and setText() like a QLineEdit
 
     :param ip: starting address as tuple of 4 ints or "a.b.c.d"
     """
 
-    def __init__(self, ip: tuple[int, int, int, int] | str = (0, 0, 0, 0), *args, **kwargs):
+    def __init__(
+        self,
+        ip: tuple[int, int, int, int] | str = (0, 0, 0, 0),
+        *args,
+        **kwargs
+    ):
         super().__init__(*args, **kwargs)
-        layout = QHBoxLayout()
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(2)
-        self.setLayout(layout)
+
+        self.main_layout = QHBoxLayout()
+        self.main_layout.setContentsMargins(0, 0, 0, 0)
+        self.main_layout.setSpacing(2)
+        self.setLayout(self.main_layout)
+
         self.fields: list[SpinBox] = []
-        for index in range(4):
-            if index:
-                layout.addWidget(QLabel('.'))
+        for i in range(4):
+            if i:
+                self.main_layout.addWidget(QLabel('.'))
             field = SpinBox(default=0, input_range=(0, 255))
             field.setMinimumWidth(40)
             self.fields.append(field)
-            layout.addWidget(field)
-        layout.addStretch(1)
+            self.main_layout.addWidget(field)
+        self.main_layout.addStretch(1)
+
         self.setIP(ip)
 
     def ip(self) -> tuple[int, int, int, int]:
@@ -760,28 +780,38 @@ class IPv4Edit(QWidget):
         return tuple(field.value() for field in self.fields)
 
     def setIP(self, ip: tuple[int, int, int, int] | str):
-        """Sets the address (tuple or "a.b.c.d", invalid text is ignored)"""
+        """
+        Sets the address, invalid text is ignored
+
+        :param ip: address as tuple of 4 ints or "a.b.c.d"
+        """
 
         if isinstance(ip, str):
             try:
                 ip = tuple(int(part) for part in ip.replace(',', '.').split('.'))
             except ValueError:
                 return
+
         if len(ip) != 4:
             return
+
         for field, part in zip(self.fields, ip):
             field.setValue(int(part))
 
     def text(self) -> str:
+        """Returns the address as "a.b.c.d\""""
         return '.'.join(str(part) for part in self.ip())
 
     def setText(self, text: str):
+        """Sets the address from "a.b.c.d\""""
         self.setIP(text)
 
     def setPlaceholderText(self, text: str):
-        """Compatibility with QLineEdit (no placeholder)"""
+        """Does nothing, only exists to be used like a QLineEdit"""
 
     def setToolTip(self, tooltip: str):
+        """Sets the tooltip of all fields"""
+
         super().setToolTip(tooltip)
         for field in self.fields:
             field.setToolTip(tooltip)
@@ -789,8 +819,7 @@ class IPv4Edit(QWidget):
 
 class ScientificDoubleSpinBox(QDoubleSpinBox):
     """
-    Extension of QDoubleSpinBox for values in scientific notation (e.g. pressures like 1.5E-8).
-    Input like "1.5e-8", "1.5E-8" or "0.000000015" is accepted. Stepping (if enabled) multiplies/divides the mantissa by one step.
+    Extension of QDoubleSpinBox for values in scientific notation (e.g. pressures like 1.5E-8)
 
     :param default: default value to start with and reset
     :param input_range: (optional) valid input range
@@ -803,7 +832,7 @@ class ScientificDoubleSpinBox(QDoubleSpinBox):
         self,
         *args,
         default: float = 0,
-        input_range: tuple[float, float] = None,
+        input_range: tuple[float, float] | None = None,
         significant_digits: int = 2,
         buttons: bool = False,
         scroll: bool = False,
@@ -816,7 +845,7 @@ class ScientificDoubleSpinBox(QDoubleSpinBox):
         self.default = default
         self.significant_digits = significant_digits
 
-        # QDoubleSpinBox rounds internally to its decimals, so allow (nearly) all
+        # QDoubleSpinBox rounds the value to its decimals
         self.setDecimals(323)
 
         if input_range is not None:
@@ -840,21 +869,20 @@ class ScientificDoubleSpinBox(QDoubleSpinBox):
 
     def valueFromText(self, text: str) -> float:
         """Converts text into value"""
+
         try:
             return float(text.strip().replace(',', '.'))
         except ValueError:
             return self.value()
 
-    def validate(self, text: str, position: int):
-        """Validates the input"""
-
-        from PyQt6.QtGui import QValidator
+    def validate(self, text: str, position: int) -> tuple[QValidator.State, str, int]:
+        """Validates the input, accepts e.g. "1.5e-8", "1.5E-8" or "0.000000015\""""
 
         stripped = text.strip().replace(',', '.')
         try:
             value = float(stripped)
         except ValueError:
-            # allow partial input like "1.", "1e", "1e-"
+            # partial input like "1.", "1e", "1e-"
             if stripped == '' or all(char in '0123456789.eE+-' for char in stripped):
                 return QValidator.State.Intermediate, text, position
             return QValidator.State.Invalid, text, position
@@ -864,7 +892,8 @@ class ScientificDoubleSpinBox(QDoubleSpinBox):
         return QValidator.State.Intermediate, text, position
 
     def fixup(self, text: str) -> str:
-        """Called if input is not acceptable when editing is finished: clamp to range"""
+        """Clamps the input to the range when editing is finished"""
+
         try:
             value = float(text.strip().replace(',', '.'))
         except ValueError:
@@ -904,8 +933,8 @@ class LineEdit(QLineEdit):
         self,
         *args,
         default: str = '',
-        placeholder: str = None,
-        max_length: int = None,
+        placeholder: str | None = None,
+        max_length: int | None = None,
         readonly: bool = False,
         click_copy: bool = False,
         **kwargs
@@ -932,8 +961,9 @@ class LineEdit(QLineEdit):
         """Resets itself to its default value"""
         self.setText(self.default)
 
-    def mousePressEvent(self, event):
-        """On mouse press event"""
+    def mousePressEvent(self, event: QMouseEvent):
+        """Copies the text into the clipboard if click_copy is set"""
+
         if self.click_copy:
             QApplication.clipboard().setText(self.text())
         super().mousePressEvent(event)
@@ -957,12 +987,12 @@ class ComboBox(QComboBox):
         self,
         *args,
         default: int = 0,
-        entries: list[str] = None,
-        tooltips: list[str] = None,
-        entries_save: list = None,
-        numbering: int = None,
+        entries: list[str] | None = None,
+        tooltips: list[str] | None = None,
+        entries_save: list | None = None,
+        numbering: int | None = None,
         label_default: bool = False,
-        disabled_list: list[int] = None,
+        disabled_list: list[int] | None = None,
         scroll: bool = False,
         **kwargs
     ):
@@ -1000,12 +1030,12 @@ class ComboBox(QComboBox):
     def reinitialize(
         self,
         default: int = 0,
-        entries: list[str] = None,
-        tooltips: list[str] = None,
-        entries_save: list = None,
-        numbering: int = None,
+        entries: list[str] | None = None,
+        tooltips: list[str] | None = None,
+        entries_save: list | None = None,
+        numbering: int | None = None,
         label_default: bool = False,
-        disabled_list: list[int] = None,
+        disabled_list: list[int] | None = None,
         scroll: bool = False
     ):
         """
@@ -1056,12 +1086,13 @@ class ComboBox(QComboBox):
         """Resets itself to its default value"""
         self.setCurrentIndex(self.default)
 
-    def getValue(self, text: bool = False, save: bool = False):
+    def getValue(self, text: bool = False, save: bool = False) -> int | str | object:
         """
         Returns value of widget
 
         :param text: return text of selected choice
         :param save: return save element of selected choice
+        :return: index of the selected choice, its text or its save element
         """
 
         current_index = self.currentIndex()
@@ -1075,25 +1106,26 @@ class ComboBox(QComboBox):
             return self.entries_save[current_index]
         return current_index
 
-    def setValue(self, value, from_entries_save: bool = False):
+    def setValue(self, value: int | object, from_entries_save: bool = False):
         """
         Sets value of widget
 
-        :param value: value to be set
+        :param value: index to be set or element of entries_save
         :param from_entries_save: value is element of entries_save list
         """
 
         if from_entries_save:
             value = self.entries_save.index(value)
-        return self.setCurrentIndex(value)
+        self.setCurrentIndex(value)
 
-    def getDefaultSave(self):
+    def getDefaultSave(self) -> object | None:
         """Returns default from entry_save"""
+
         if self.default in range(len(self.entries_save)):
             return self.entries_save[self.default]
         return None
 
-    def updateDisabledList(self, disabled_list: list[int] = None):
+    def updateDisabledList(self, disabled_list: list[int] | None = None):
         """
         Update the disabled list
 
@@ -1122,9 +1154,9 @@ class FilePath(QWidget):
 
     def __init__(
         self,
-        placeholder: str = None,
-        function: Callable = None,
-        icon: QIcon = None,
+        placeholder: str | None = None,
+        function: Callable | None = None,
+        icon: QIcon | None = None,
         **kwargs
     ):
         super().__init__(**kwargs)
@@ -1231,11 +1263,11 @@ class ClockDial(QDial):
         """Sets the value"""
         super().setValue(int(value + self.max_value / 2) % self.max_value)
 
-    def value(self):
+    def value(self) -> int:
         """Gets the value"""
         return int(super().value() + self.max_value / 2) % self.max_value
 
-    def paintEvent(self, event):
+    def paintEvent(self, event: QPaintEvent):
         """Custom paint event to draw the labels around the QDial"""
 
         painter_notches = QPainter(self)
@@ -1295,8 +1327,8 @@ class Clock(QWidget):
 
     :param am_pm: select between am and pm OR have a 24 hour clock
     :param seconds_flag: show seconds
-    :clock_size: size of ClockDial Widget
-    :timestamp: time to be displayed
+    :param clock_size: size of ClockDial Widget
+    :param timestamp: time to be displayed
     """
 
     def __init__(
@@ -1384,7 +1416,7 @@ class Clock(QWidget):
             timestamp = datetime.now()
         self.setTime(timestamp)
 
-    def _amClicked(self, state):
+    def _amClicked(self, state: bool):
         """AM button is clicked"""
 
         self.am_button.setChecked(state)
@@ -1430,8 +1462,8 @@ class DateTimeWidget(QWidget):
 
     :param am_pm: select between am and pm OR have a 24 hour clock
     :param seconds_flag: show seconds
-    :clock_size: size of ClockDial Widget
-    :timestamp: time to be displayed
+    :param clock_size: size of ClockDial Widget
+    :param timestamp: time to be displayed
     """
 
     def __init__(
@@ -1509,8 +1541,8 @@ class DateTimeDialog(QDialog):
     :param title: title of widget
     :param am_pm: select between am and pm OR have a 24 hour clock
     :param seconds_flag: show seconds
-    :clock_size: size of ClockDial Widget
-    :timestamp: time to be displayed
+    :param clock_size: size of ClockDial Widget
+    :param timestamp: time to be displayed
     """
 
     def __init__(
@@ -1554,6 +1586,7 @@ class DateTimeDialog(QDialog):
         self.exec()
 
     def _okButton(self):
+        """Takes the selected time and closes the dialog"""
         self.timestamp = self.date_time_widget.getTime()
         self.accept()
 
@@ -1565,13 +1598,13 @@ class DateTimeEdit(QWidget):
     :param popup_title: title displayed on popup
     :param am_pm: select between am and pm OR have a 24 hour clock
     :param seconds_flag: show seconds
-    :clock_size: size of ClockDial Widget
-    :timestamp: time to be displayed
-    :now_button: show now button
-    :presets: show a menu button with presets (now, an hour ago, a day ago, ...)
+    :param clock_size: size of ClockDial Widget
+    :param timestamp: time to be displayed
+    :param now_button: show now button
+    :param presets: show a menu button with presets (now, an hour ago, a day ago, ...)
     """
 
-    # text of the preset -> function(now: QDateTime) -> QDateTime
+    # text of the preset: function of the current time
     preset_times = {
         'Now': lambda now: now,
         'An hour ago': lambda now: now.addSecs(-3600),
@@ -1724,6 +1757,7 @@ class IndicatorLed(QWidget):
     def setValue(self, state: bool):
         """
         Sets its state
+
         :param state: new state
         """
 
@@ -1748,7 +1782,7 @@ class IndicatorLed(QWidget):
 
         return self.sizeHint()
 
-    def paintEvent(self, event):
+    def paintEvent(self, event: QPaintEvent):
         """Paints widget"""
 
         option = QStyleOption()
@@ -1773,13 +1807,13 @@ class IndicatorLed(QWidget):
         self.renderer.load(QByteArray(svg.encode('utf8')))
         self.renderer.render(painter, bounds)
 
-    def mousePressEvent(self, event):
+    def mousePressEvent(self, event: QMouseEvent):
         """When mouse is pressed"""
 
         self.pressed = True
         super().mousePressEvent(event)
 
-    def mouseReleaseEvent(self, event):
+    def mouseReleaseEvent(self, event: QMouseEvent):
         """When mouse is released"""
 
         if self.pressed:
@@ -1792,8 +1826,8 @@ class IndicatorLed(QWidget):
 
 class IconButton(QPushButton):
     """
-    Button that only shows an icon: the icon is exactly in the center and the button is as narrow as it is high. The icon
-    is not left to the style, because the Windows 11 style draws it at a fixed distance from the left edge.
+    Square button with only an icon, which is drawn exactly in the center
+    (the Windows 11 style draws the icon at a fixed distance from the left edge)
     """
 
     def __init__(self, *args, **kwargs):
@@ -1806,7 +1840,7 @@ class IconButton(QPushButton):
         height = super().sizeHint().height()
         return QSize(height, height)
 
-    def paintEvent(self, event):
+    def paintEvent(self, event: QPaintEvent):
         """Paints the button without its icon and then the icon in the center"""
 
         option = QStyleOptionButton()
@@ -1816,7 +1850,7 @@ class IconButton(QPushButton):
         painter = QStylePainter(self)
         painter.drawControl(QStyle.ControlElement.CE_PushButton, option)
 
-        # in device pixels: the free space has to be even, otherwise one side is a pixel wider (e.g. with 150 % display scale)
+        # even free space in device pixels, otherwise one side is a pixel wider (e.g. 150 % scale)
         ratio = self.devicePixelRatioF()
         width = ceil(self.width() * ratio)
         height = ceil(self.height() * ratio)
@@ -1833,7 +1867,7 @@ class IconButton(QPushButton):
 
 
 class ConnectButton(IconButton):
-    """Button to connect to / disconnect from a device, only shows an icon: plug if it would connect, unplug if it would disconnect"""
+    """Icon button to connect (plug) or disconnect (unplug) a device"""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -1851,8 +1885,8 @@ class ConnectButton(IconButton):
 
 class LedButton(IndicatorLed):
     """
-    Indicator led that is also the on/off button of something: <clicked> asks for the change, the state is only shown
-    with <setValue> (normally the state read back from the device). The ring shows that it can be clicked.
+    Indicator led with a ring that is also an on/off button. <clicked> asks for the change,
+    <setValue> shows the state (normally the state read back from the device)
     """
 
     def __init__(self, *args, **kwargs):
@@ -1860,16 +1894,15 @@ class LedButton(IndicatorLed):
         self.setFixedSize(22, 22)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
-        # the ring is also highlighted if the mouse is over a widget that belongs to the led (e.g. its label)
         self.highlighted = False
 
     def setHighlighted(self, highlighted: bool):
-        """Highlights the ring (mouse over its label)"""
+        """Highlights the ring, e.g. if the mouse is over its label"""
 
         self.highlighted = highlighted
         self.update()
 
-    def paintEvent(self, event):
+    def paintEvent(self, event: QPaintEvent):
         """Paints the led and its ring"""
 
         super().paintEvent(event)
@@ -1884,8 +1917,8 @@ class LedButton(IndicatorLed):
         painter.setPen(QPen(color, 1.5))
         painter.drawEllipse(ring)
 
-    def mouseReleaseEvent(self, event):
-        """When mouse is released: only a click with the left button that ends on the led counts"""
+    def mouseReleaseEvent(self, event: QMouseEvent):
+        """Only a click with the left button that ends on the led counts"""
 
         if event.button() != Qt.MouseButton.LeftButton or not self.rect().contains(event.position().toPoint()):
             self.pressed = False
@@ -1894,9 +1927,8 @@ class LedButton(IndicatorLed):
 
 class IndicatorLedButton(QWidget):
     """
-    On/off switch: led with a label in the same line to the right. Looks like the <LedButton> (ring that is highlighted
-    when the mouse is over the led or the label, pointing hand cursor); a click on the led or the label toggles the
-    state and emits <clicked>.
+    On/off switch: <LedButton> with a label to the right. A click on the led or the label toggles the state and
+    emits <clicked>
 
     :param label: label for the indicator
     :param initial_state: initial state (default: False)
@@ -1904,14 +1936,20 @@ class IndicatorLedButton(QWidget):
 
     clicked = pyqtSignal()
 
-    def __init__(self, label: str, *args, initial_state: bool = False, **kwargs):
+    def __init__(
+        self,
+        label: str,
+        *args,
+        initial_state: bool = False,
+        **kwargs
+    ):
         super().__init__(*args, **kwargs)
 
         self.hbox_layout = QHBoxLayout()
         self.hbox_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
         self.setLayout(self.hbox_layout)
 
-        # the clicks are handled here (the led ignores them), so the label is clickable too
+        # clicks are handled here, so the label is clickable too
         self.indicator_led = LedButton(**kwargs, state=initial_state)
         self.hbox_layout.addWidget(self.indicator_led)
 
@@ -1926,19 +1964,19 @@ class IndicatorLedButton(QWidget):
         """Returns its state"""
         return self.indicator_led.value()
 
-    def enterEvent(self, event):
-        """Mouse over the widget: ring highlighted"""
+    def enterEvent(self, event: QEnterEvent):
+        """Highlights the ring while the mouse is over the widget"""
 
         self.indicator_led.setHighlighted(True)
         super().enterEvent(event)
 
-    def leaveEvent(self, event):
-        """Mouse left the widget: ring normal"""
+    def leaveEvent(self, event: QEvent):
+        """Removes the highlight of the ring"""
 
         self.indicator_led.setHighlighted(False)
         super().leaveEvent(event)
 
-    def mousePressEvent(self, event):
+    def mousePressEvent(self, event: QMouseEvent):
         """Press with the left button on the led or the label"""
 
         if event.button() == Qt.MouseButton.LeftButton:
@@ -1947,7 +1985,7 @@ class IndicatorLedButton(QWidget):
         else:
             super().mousePressEvent(event)
 
-    def mouseReleaseEvent(self, event):
+    def mouseReleaseEvent(self, event: QMouseEvent):
         """A click with the left button that ends on the widget toggles the state"""
 
         if event.button() == Qt.MouseButton.LeftButton and self.pressed:
@@ -1995,7 +2033,7 @@ class PressureWidget(QWidget):
         self.pressure_label = QLabel('', self)
         self.main_layout.addWidget(self.pressure_label, alignment=Qt.AlignmentFlag.AlignHCenter)
 
-        # optional small graph of the last minute, every pressure that is set is added to it
+        # optional small graph of the last minute
         self.history: PressureSparkline | None = None
 
         self.setPressure(self.pressure)
@@ -2032,11 +2070,12 @@ class PressureWidget(QWidget):
             exponent = int(pressure_string_split[1])
             label_text = f'{pressure_string_split[0]} x 10<sup>{exponent}</sup> mbar'
 
-            percentage = 1 - (log10(pressure) - self.input_range_exponents[0]) / (self.input_range_exponents[1] - self.input_range_exponents[0])
+            exponent_low, exponent_high = self.input_range_exponents
+            percentage = 1 - (log10(pressure) - exponent_low) / (exponent_high - exponent_low)
             percentage = max(percentage, 0)
             percentage = min(percentage, 1)
 
-            # the big digit is always the magnitude of the exponent, a positive exponent (>= 10 mbar) is shown in red
+            # the digit is the magnitude of the exponent, positive exponents (>= 10 mbar) in red
             stack_widget_value = abs(exponent)
             digit_color = Colors.color_red if exponent > 0 else None
             if pressure >= self.input_range[0]:
@@ -2054,32 +2093,35 @@ class PressureWidget(QWidget):
 
 class PressureSparkline(QWidget):
     """
-    Small graph of the pressure of the last minute without axes and labels, only to see roughly how it evolved: fixed time
-    axis (now - 60 s .. now, moves with the time also without new readings), logarithmic pressure axis scaled to the
-    values (at least <min_decades>, so noise does not look like a big change). Missing readings (0/None) are gaps.
-    The tooltip shows the minimum and maximum. It takes the free width it gets, its size hint is small, so it does not
-    make its layout wider. The line is orange while the pressure rises (trend of the shown minute above
-    DefaultParams.pressure_trend_rise %/min) and green while it falls (below -DefaultParams.pressure_trend_fall %/min),
-    both can be switched off with DefaultParams.pressure_trend_color.
-    A click emits <clicked> (the panel opens the History tab with this gauge).
+    Small logarithmic graph of the pressure of the last minute without axes and labels.
+    The line is orange while the pressure rises and green while it falls (DefaultParams.pressure_trend_...),
+    missing readings are gaps. A click emits <clicked>.
 
     :param window: shown time span in s
+    :param parent: parent widget
     """
 
+    # smallest shown range in decades, so noise does not look like a big change
     min_decades = 0.2
-    # the trend is only calculated from this many readings on
     min_trend_values = 5
+    click_hint = '\nClick: History tab with this gauge (last hour)'
 
     clicked = pyqtSignal()
 
-    # one timer repaints all graphs, so the time axis moves on
+    # one timer repaints all graphs, so the time axis moves on without new readings
     _instances: WeakSet = WeakSet()
     _timer: QTimer | None = None
 
-    def __init__(self, window: float = 60., parent: QWidget | None = None):
+    def __init__(
+        self,
+        window: float = 60.,
+        parent: QWidget | None = None
+    ):
         super().__init__(parent)
+
         self.window = window
         self.values: deque[tuple[float, float]] = deque()
+
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setMinimumWidth(24)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -2101,13 +2143,15 @@ class PressureSparkline(QWidget):
                 sparkline.update()
 
     def sizeHint(self) -> QSize:
+        """Small size hint, so the graph does not make its layout wider"""
         return QSize(40, max(self.minimumHeight(), 16))
 
     def minimumSizeHint(self) -> QSize:
+        """Returns minimum size hint"""
         return QSize(24, max(self.minimumHeight(), 8))
 
     @staticmethod
-    def _valid(pressure) -> float:
+    def _valid(pressure: float | None) -> float:
         """Returns the pressure or nan if it is no reading"""
 
         try:
@@ -2155,47 +2199,34 @@ class PressureSparkline(QWidget):
         start = time() - self.window
         return [(timestamp, pressure) for timestamp, pressure in self.values if timestamp >= start]
 
-    click_hint = '\nClick: History tab with this gauge (last hour)'
-
     def trend(self) -> float | None:
         """
-        Change of the pressure in % per minute: straight line through log10(pressure) over the time of the shown
-        readings (robust against single noisy readings). None if there are too few readings.
+        Change of the pressure in % per minute from a straight line through log10(pressure) of the shown readings
+
+        :return: trend or None if there are too few readings
         """
 
         values = [(timestamp, log10(pressure)) for timestamp, pressure in self.visibleValues() if pressure == pressure]
         if len(values) < self.min_trend_values:
             return None
+
         times = np.array([value[0] for value in values])
         logs = np.array([value[1] for value in values])
         if times[-1] - times[0] < self.window / 4:
             return None
+
         slope = np.polyfit(times - times[0], logs, 1)[0]
         return (10 ** (slope * 60) - 1) * 100
 
-    def rising(self) -> bool:
-        """True if the line is drawn in orange (trend above DefaultParams.pressure_trend_rise, if enabled)"""
+    @staticmethod
+    def trendState(trend: float | None) -> str:
+        """
+        Returns 'rising', 'falling' or ''
 
-        if not DefaultParams.pressure_trend_color:
-            return False
-        trend = self.trend()
-        return trend is not None and trend > DefaultParams.pressure_trend_rise
+        :param trend: trend in % per minute
+        """
 
-    def falling(self) -> bool:
-        """True if the line is drawn in green (trend below -DefaultParams.pressure_trend_fall, if enabled)"""
-
-        if not DefaultParams.pressure_trend_color:
-            return False
-        trend = self.trend()
-        return trend is not None and trend < -DefaultParams.pressure_trend_fall
-
-    def trendState(self) -> str:
-        """'rising', 'falling' or '' (one trend calculation for the color and the tooltip)"""
-
-        if not DefaultParams.pressure_trend_color:
-            return ''
-        trend = self.trend()
-        if trend is None:
+        if not DefaultParams.pressure_trend_color or trend is None:
             return ''
         if trend > DefaultParams.pressure_trend_rise:
             return 'rising'
@@ -2204,25 +2235,35 @@ class PressureSparkline(QWidget):
         return ''
 
     def _updateToolTip(self):
+        """Shows minimum, maximum, last reading and trend in the tooltip"""
+
         pressures = [pressure for _, pressure in self.visibleValues() if pressure == pressure]
         if not pressures:
             self.setToolTip(f'Pressure of the last minute (logarithmic, no readings){self.click_hint}')
             return
+
         trend = self.trend()
-        trend_text = f', trend {trend:+.1f} %/min' if trend is not None else ''
+        trend_text = ''
+        if trend is not None:
+            trend_text = f', trend {trend:+.1f} %/min'
+            if state := self.trendState(trend):
+                trend_text += f' ({state})'
+
         self.setToolTip(
             f'Pressure of the last minute (logarithmic): min {min(pressures):.2E} mbar, max {max(pressures):.2E} mbar, '
-            f'last {pressures[-1]:.2E} mbar{trend_text}{f" ({state})" if (state := self.trendState()) else ""}{self.click_hint}'
+            f'last {pressures[-1]:.2E} mbar{trend_text}{self.click_hint}'
         )
 
-    def mouseReleaseEvent(self, event):
+    def mouseReleaseEvent(self, event: QMouseEvent):
         """A click with the left button emits <clicked>"""
 
         if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
             self.clicked.emit()
         super().mouseReleaseEvent(event)
 
-    def paintEvent(self, event):
+    def paintEvent(self, event: QPaintEvent):
+        """Paints frame, line and the latest reading as dot"""
+
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
@@ -2247,12 +2288,20 @@ class PressureSparkline(QWidget):
         area = rect.adjusted(3, 3, -3, -3)
 
         def point(timestamp: float, pressure: float) -> QPointF:
+            """Position of a reading in the graph"""
+
             x = area.left() + (timestamp - (now - self.window)) / self.window * area.width()
             y = area.bottom() - (log10(pressure) - low) / (high - low) * area.height()
             return QPointF(x, y)
 
-        # orange while the pressure rises, green while it falls
-        line = QColor({'rising': Colors.color_orange, 'falling': Colors.color_green}.get(self.trendState(), Colors.color_blue_light))
+        state = self.trendState(self.trend())
+        if state == 'rising':
+            line = QColor(Colors.color_orange)
+        elif state == 'falling':
+            line = QColor(Colors.color_green)
+        else:
+            line = QColor(Colors.color_blue_light)
+
         painter.setPen(QPen(line, 1.5))
         path = QPainterPath()
         drawing = False
@@ -2269,7 +2318,7 @@ class PressureSparkline(QWidget):
                 drawing = True
         painter.drawPath(path)
 
-        # the latest reading as dot (also visible if there is only one reading)
+        # latest reading as dot, also visible if there is only one reading
         if last is not None:
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QBrush(line))
@@ -2279,34 +2328,47 @@ class PressureSparkline(QWidget):
 
 class ConnectionStatusLabel(QLabel):
     """
-    Status text of a connection row that is only shown if it says more than the LED (e.g. "Connecting...", "No driver"):
-    "Connected" and "Not connected" hide the label, so the row looks like the rows of the Control tab
-    (Connection, LED, port, connect, refresh). text() still returns the last status.
+    Status text of a connection row, only shown if it says more than the LED (e.g. "Connecting...", "No driver").
+    text() still returns the last status
+
+    :param text: initial status
     """
 
     hidden_texts = ('Connected', 'Not connected', '')
 
-    def __init__(self, text: str = 'Not connected', *args, **kwargs):
+    def __init__(
+        self,
+        text: str = 'Not connected',
+        *args,
+        **kwargs
+    ):
         super().__init__(text, *args, **kwargs)
         self.setText(text)
 
     def setText(self, text: str):
-        """Sets the status, hidden for Connected/Not connected"""
+        """Sets the status, hidden for "Connected" and "Not connected\""""
+
         super().setText(text)
         self.setVisible(text not in self.hidden_texts)
 
 
 class ReadingAgeLabel(QLabel):
     """
-    Label that shows the age of the last reading of a device (watchdog display).
-    Turns orange if the reading is older than <warn_time> and red if it is older than <error_time>.
+    Age of the last reading of a device, orange if older than <warn_time>, red if older than <error_time>
 
     :param warn_time: age in seconds from which the label is shown in orange
     :param error_time: age in seconds from which the label is shown in red
     """
 
-    def __init__(self, *args, warn_time: float = 3, error_time: float = 10, **kwargs):
+    def __init__(
+        self,
+        *args,
+        warn_time: float = 3,
+        error_time: float = 10,
+        **kwargs
+    ):
         super().__init__(*args, **kwargs)
+
         self.warn_time = warn_time
         self.error_time = error_time
         self.setToolTip('Time since the last successful reading of the device (watchdog, orange/red if too old)')
@@ -2348,6 +2410,7 @@ class StackWidget(QLCDNumber):
     :param antialiased: antialiasing enabled
     :param size: size of widget
     :param border_radius: radius of borders
+    :param spacing: spacing between the layers
     :param color_top: top color
     :param color_bottom: bottom color
     :param color_grayed: grayed out color
@@ -2389,7 +2452,6 @@ class StackWidget(QLCDNumber):
         self.changePercentage(percentage_grey)
 
         self.setAutoFillBackground(True)
-        # palette with the default digit color (restored by setDigitColor(None))
         self.default_palette = QPalette(self.palette())
         self.digit_color: QColor | None = None
 
@@ -2450,7 +2512,7 @@ class StackWidget(QLCDNumber):
         self.color_middle = linearInterpolateColor(self.color_top, self.color_bottom, percentage_grey)
         self.percentage_grey = percentage_grey
 
-    def paintEvent(self, event):
+    def paintEvent(self, event: QPaintEvent):
         """
         Called when Widget is drawn
 
@@ -2485,7 +2547,7 @@ class StackWidget(QLCDNumber):
 
 class DisplayLabel(QLabel):
     """
-    Graphical widget that extends the QLabel to display a value and color it how far the current value is away from the target value
+    Extends the QLabel to display a value, colored by how far it is away from the target value
 
     :param value: current value
     :param target_value: target value
@@ -2605,8 +2667,7 @@ class DisplayLabel(QLabel):
         elif self.description:
             super().setToolTip(self.description)
 
-        # QLabel.setText only repaints the contents rect (and nothing if the text is unchanged), but the colored background
-        # also covers the margins: repaint everything, otherwise the margins keep the old color
+        # setText only repaints the text area, the colored margins would keep the old color
         self.update()
 
     def setValue(self, value: float):
@@ -2666,7 +2727,7 @@ class DisplayLabel(QLabel):
             self.enable_prefix = enable_prefix
         self._writeOwnText()
 
-    def paintEvent(self, event):
+    def paintEvent(self, event: QPaintEvent):
         """
         Called when Widget is drawn
 
@@ -2705,9 +2766,15 @@ class LatexLabel(QSvgWidget):
 
     :param text: text to display
     :param font_size: font size to display
+    :param font_color: font color
     """
 
-    def __init__(self, text: str = '', font_size: float | None = None, font_color: str = 'black'):
+    def __init__(
+        self,
+        text: str = '',
+        font_size: float | None = None,
+        font_color: str = 'black'
+    ):
         super().__init__()
 
         self.text = text
@@ -2728,7 +2795,7 @@ class LatexLabel(QSvgWidget):
         self.font_size = font_size
         self._writeText()
 
-    def setFontColor(self, font_color: float):
+    def setFontColor(self, font_color: str):
         """Sets font color"""
         self.font_color = font_color
         self._writeText()
@@ -3064,7 +3131,7 @@ class DeleteWidgetListItem(QWidget):
         self,
         path_str: str,
         *args,
-        data: dict = None,
+        data: dict | None = None,
         default_background_color: str = '#ffffff',
         checkbox_visible: bool = False,
         **kwargs
@@ -3198,7 +3265,7 @@ class StackedVBoxLayout(QVBoxLayout):
                     decimals=4,
                     click_copy=click_copy
                 )
-                spinbox.setToolTip(f'{description}' + (' - click to copy' if click_copy else ''))
+                spinbox.setToolTip(f'{description} - click to copy' if click_copy else description)
                 self.mapping[pos] = spinbox
                 hbox.addWidget(spinbox)
 
@@ -3417,7 +3484,7 @@ class TextEdit(QWidget):
     def __init__(
         self,
         menu: bool = True,
-        image_directory: str = None,
+        image_directory: str | None = None,
         save_button: bool = True,
         load_button: bool = True,
         file_extensions: list[str] | None = None,
@@ -3624,7 +3691,7 @@ class TextEdit(QWidget):
         if color.isValid():
             self.text_editor.setTextColor(color)
 
-    def showContextMenu(self, position):
+    def showContextMenu(self, position: QPoint):
         """Shows a context menu"""
 
         cursor = self.text_editor.textCursor()
@@ -3638,6 +3705,8 @@ class TextEdit(QWidget):
         menu.exec(self.text_editor.viewport().mapToGlobal(position))
 
     def resizeImage(self):
+        """Asks for a new width and height of the image under the cursor"""
+
         cursor = self.text_editor.textCursor()
         cursor.select(QTextCursor.SelectionType.WordUnderCursor)
         html = cursor.selection().toHtml()
@@ -3691,11 +3760,11 @@ class LineNumberArea(QWidget):
         super().__init__(editor)
         self.editor = editor
 
-    def sizeHint(self):
+    def sizeHint(self) -> QSize:
         """Returns size of line number area"""
         return QSize(self.editor.lineNumberAreaWidth(), 0)
 
-    def paintEvent(self, event):
+    def paintEvent(self, event: QPaintEvent):
         """Called when a paint event happens"""
         self.editor.lineNumberAreaPaintEvent(event)
 
@@ -3716,7 +3785,7 @@ class FileEditor(QPlainTextEdit):
 
     def __init__(
         self,
-        parent = None,
+        parent: QWidget | None = None,
         line_numbering: bool = True,
         readonly: bool = True,
         mono: bool = True,
@@ -3733,7 +3802,7 @@ class FileEditor(QPlainTextEdit):
 
         self.pen_color = palette.color(QPalette.ColorRole.Text)
 
-        # None: a light tint of the background (readable in light and dark mode), see highlightColor()
+        # None: tint of the background, see highlightColor()
         self.color_highlight = QColor(color_highlight) if color_highlight is not None else None
 
         if color_line_number is None:
@@ -3762,7 +3831,7 @@ class FileEditor(QPlainTextEdit):
         """Updates the offset of the line numbers"""
         self.offset = offset
 
-    def lineNumberAreaWidth(self):
+    def lineNumberAreaWidth(self) -> int:
         """Returns the width of the line number area"""
         digits = len(str(self.blockCount() + self.offset))
         space = 5 + self.fontMetrics().horizontalAdvance('9') * digits
@@ -3775,7 +3844,7 @@ class FileEditor(QPlainTextEdit):
 
         self.setViewportMargins(self.lineNumberAreaWidth() + 5, 0, 0, 0)
 
-    def updateLineNumberArea(self, rect, dy):
+    def updateLineNumberArea(self, rect: QRect, dy: int):
         """Updates line number area"""
         if dy:
             self.line_number_area.scroll(0, dy)
@@ -3785,14 +3854,14 @@ class FileEditor(QPlainTextEdit):
         if rect.contains(self.viewport().rect()):
             self.updateLineNumberAreaWidth()
 
-    def resizeEvent(self, event):
+    def resizeEvent(self, event: QResizeEvent):
         """On resize"""
         super().resizeEvent(event)
 
         cr = self.contentsRect()
         self.line_number_area.setGeometry(QRect(cr.left(), cr.top(), self.lineNumberAreaWidth(), cr.height()))
 
-    def lineNumberAreaPaintEvent(self, event):
+    def lineNumberAreaPaintEvent(self, event: QPaintEvent):
         """Called when a paint event happens"""
         if not self.line_numbering:
             return
@@ -3827,13 +3896,16 @@ class FileEditor(QPlainTextEdit):
     def highlightColor(self) -> QColor:
         """
         Color of the highlighted line: the given color, or 20 % of the highlight color mixed into the background,
-        so the text keeps its contrast in light and dark mode (the palette is read every time, the theme may change)
+        so the text stays readable in light and dark mode
         """
 
         if self.color_highlight is not None:
             return self.color_highlight
+
         palette = self.palette()
-        return linearInterpolateColor(palette.color(QPalette.ColorRole.Base), palette.color(QPalette.ColorRole.Highlight), 0.2)
+        background = palette.color(QPalette.ColorRole.Base)
+        highlight = palette.color(QPalette.ColorRole.Highlight)
+        return linearInterpolateColor(background, highlight, 0.2)
 
     def highlightCurrentLine(self):
         """Highlight current line"""
@@ -4162,7 +4234,7 @@ class TOFCanvas(Canvas):
         else:
             self.graph_curve_fit.setData(x=[], y=[])
 
-    def updateLimits(self, plot_widget: pg.PlotWidget = None, view_range: list[list[float, float]] = None):
+    def updateLimits(self, plot_widget: pg.PlotWidget | None = None, view_range: list[list[float, float]] | None = None):
         """
         Updates the y limit of the plot depending on the selected x range
 
@@ -4239,6 +4311,7 @@ def niceTicks(low: float, high: float, minimum: int = 2) -> tuple[float, list[fl
     span = high - low
     if not (isfinite(low) and isfinite(high)) or span <= 0:
         return 0., []
+
     maximum_step = span / minimum
     exponent = np.floor(np.log10(maximum_step))
     step = 10. ** exponent
@@ -4246,6 +4319,7 @@ def niceTicks(low: float, high: float, minimum: int = 2) -> tuple[float, list[fl
         if factor * 10. ** exponent <= maximum_step:
             step = factor * 10. ** exponent
             break
+
     first = np.ceil(low / step) * step
     values = [value for value in np.arange(first, high + step * 1e-9, step) if low <= value <= high]
     return step, values
@@ -4253,20 +4327,20 @@ def niceTicks(low: float, high: float, minimum: int = 2) -> tuple[float, list[fl
 
 class ValueAxisItem(pg.AxisItem):
     """
-    Value axis that always shows at least <minimum_ticks> labeled ticks: pyqtgraph shows only decades and 2..9 x decade on a
-    logarithmic axis, so if the visible range is less than such a step, there is no label at all. Then (and in the rare
-    linear case) round values in between are added and labeled with as many digits as needed.
+    Value axis that always shows at least <minimum_ticks> labeled ticks
+    (pyqtgraph shows no label on a logarithmic axis zoomed into less than a 2..9 x decade step)
     """
 
     minimum_ticks = 2
 
-    def tickValues(self, minVal: float, maxVal: float, size: float):
+    def tickValues(self, minVal: float, maxVal: float, size: float) -> list[tuple[float | None, list[float]]]:
         """Ticks of pyqtgraph, plus round values in between if fewer than <minimum_ticks> are visible"""
 
         ticks = super().tickValues(minVal, maxVal, size)
         low, high = sorted((minVal, maxVal))
         if not (isfinite(low) and isfinite(high)) or high <= low:
             return ticks
+
         existing = [value for _, values in ticks for value in values if low <= value <= high]
         if len(existing) >= self.minimum_ticks:
             return ticks
@@ -4279,14 +4353,15 @@ class ValueAxisItem(pg.AxisItem):
             spacing = None
         else:
             spacing, values = niceTicks(low, high, self.minimum_ticks)
+
         tolerance = (high - low) * 1e-6
         values = [value for value in values if not any(abs(value - other) <= tolerance for other in existing)]
         if values:
             ticks = list(ticks) + [(spacing, values)]
         return ticks
 
-    def logTickStrings(self, values: list[float], scale: float, spacing: float):
-        """Like pyqtgraph (e.g. 2·10⁻⁸), but with as many digits as needed for the added ticks (e.g. 2.35·10⁻⁸)"""
+    def logTickStrings(self, values: list[float], scale: float, spacing: float) -> list[str]:
+        """Like pyqtgraph (e.g. 2·10⁻⁸), but with as many digits as needed (e.g. 2.35·10⁻⁸)"""
 
         real_values = 10 ** np.array(values).astype(float) * np.array(scale)
         digits = 1
@@ -4298,7 +4373,6 @@ class ValueAxisItem(pg.AxisItem):
         superscripts = str.maketrans('0123456789-', '⁰¹²³⁴⁵⁶⁷⁸⁹⁻')
         labels = []
         for value in real_values:
-            # same notation as pyqtgraph (%g), only with more digits
             text = f'{value:.{digits}g}'
             if 'e' in text:
                 mantissa, exponent = text.split('e')
@@ -4326,8 +4400,9 @@ class TimeAxisItem(pg.AxisItem):
         self.fmt = fmt
         self.setHeight(self.height() * (self.fmt.count('\n') + 1))
 
-    def tickStrings(self, values, scale, spacing):
+    def tickStrings(self, values: list[float], scale: float, spacing: float) -> list[str]:
         """Convert UNIX timestamps into given format"""
+
         ticks = []
 
         for value in values:

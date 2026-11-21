@@ -73,7 +73,7 @@ from Connection.Monaco import MonacoConnection
 ## Structure
 - Write it out if it appears 2-3 times; a helper or a loop only beyond that or for really identical logic
 - No generic frameworks or spec tables for a single use
-- Big modules are split by topic
+- A file with one topic stays one file, also if it is big (e.g. all widgets in `Utility/Layouts.py`)
 - Allowed: `dataclass`, `Enum`, nested callback functions, comprehensions, lambdas, `match`, `:=`
 
 ## Constants and settings
