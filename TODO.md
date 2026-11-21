@@ -19,7 +19,7 @@
 ## Clean-up (coding style, branch `cleanup`)
 - [x] Coding rules in `CODING_STYLE.md`, TODOs in `TODO.md`
 - [x] `Utility/Layouts.py` (stays one file)
-- [ ] Config / `DefaultParams`
+- [x] Config / `DefaultParams`
 - [ ] Database (`DB/db.py`, `DB/backup.py`)
 - [ ] Pressure (RS-485 gauges, pressure fit, gauge names, legacy pressure)
 - [ ] EBIS and interlock

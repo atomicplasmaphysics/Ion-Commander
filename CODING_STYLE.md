@@ -50,11 +50,16 @@ self.connection_grid.addWidgets(
 
 ## Imports
 Standard library and third-party packages first, two blank lines, then the project packages in the order
-`Config`, `DB`, `Socket`, `Utility`, `Connection`. One line per module, not wrapped.
+`Config`, `DB`, `Socket`, `Utility`, `Connection`. One line per module; lots of imports from one module are
+wrapped in brackets over several lines.
 
 ```python
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QGroupBox
+from PyQt6.QtGui import (
+    QIcon, QPainter, QPixmap, QColor, QBrush, QLinearGradient, QPainterPath, QAction, QFont, QFontMetrics, QTextCursor,
+    QPen, QTextFormat, QPalette
+)
 
 
 from Config.GlobalConf import GlobalConf, DefaultParams

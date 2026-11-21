@@ -10,14 +10,15 @@ class LoggerSettings(QSettings):
     Class that extends the QSettings with logging messages
     """
 
-    def __init__(self, *args, logger: logging.Logger = None, **kwargs):
+    def __init__(self, *args, logger: logging.Logger | None = None, **kwargs):
         super().__init__(*args, **kwargs)
         if logger is None:
             logger = logging
         self.logger = logger
 
-    def value(self, key, **kwargs):
+    def value(self, key: str, **kwargs) -> object:
         """Get value of key"""
+
         if key not in self.allKeys():
             default = kwargs.get('defaultValue')
             default_text = '' if default is None else f', using "{default}" as default value'
@@ -34,15 +35,15 @@ class DefaultParams:
     update_timer_time = 1000
     ramp_timer_time = 10000
 
-    # reconnect parameters (time between attempts in ms after a lost connection)
+    # reconnect parameters (ms between attempts after a lost connection)
     reconnect_interval_time = 5000
     reconnect_interval_time_laser = 15000
-    # the GUI watchdog logs if the GUI thread was blocked longer than this (s, 0: off), see Utility/GuiWatchdog.py
+
+    # watchdog parameters (s, 0: off): blocked GUI thread is logged, hanging device call is reconnected
     gui_block_warning = 0.5
-    # a device call without answer (and without error) for longer than this is a hanging device: reconnected (s, 0: off)
     device_hang_time = 60.
 
-    # PSU parameters (input ranges of the fields: voltages in V, current limits in mA, ramp speed in %/s of the nominal voltage)
+    # PSU parameters (voltages in V, current limits in mA, ramp speed in %/s of the nominal voltage)
     psu_voltage_deviation = 5
     psu_voltage_maximum = 6000
     psu_voltage_decimals = 1
@@ -53,7 +54,7 @@ class DefaultParams:
     psu_time_ramp_default = 15
     psu_time_ramp_maximum = 600
 
-    # EBIS parameters (input ranges of the fields: voltages in V, current limits in mA, heating in A, ramp speed in %/s)
+    # EBIS parameters (voltages in V, current limits in mA, heating in A, ramp speed in %/s)
     ebis_voltage_deviation = 5
     ebis_voltage_maximum = 10000
     ebis_voltage_decimals = 1
@@ -67,11 +68,9 @@ class DefaultParams:
     ebis_heating_ramp_maximum = 10.
     ebis_interlock_current_maximum = 3.
     ebis_ramp_speed_maximum = 20.
-    # channels of the EBIS panel (the allowed potential differences between them are set in the preferences)
     ebis_channel_names = ['Cathode', 'Drift Tube 1', 'Drift Tube 2', 'Drift Tube 3', 'Repeller']
 
-    # pressure panel: line of the small graphs (last minute) in orange while the pressure rises by more than this and in
-    # green while it falls by more than pressure_trend_fall (%/min)
+    # pressure parameters: small graphs orange while rising, green while falling faster than this (%/min)
     pressure_trend_color = True
     pressure_trend_rise = 10.
     pressure_trend_fall = 10.
@@ -124,7 +123,7 @@ class DefaultParams:
     cs_encoding = 'utf-8'
     cs_max_connections = 10
 
-    # CoboldPC parameters (measurement naming: {name}, {date}, {time}, {datetime}, {counter} / {counter:03d})
+    # CoboldPC parameters (naming: {name}, {date}, {time}, {datetime}, {counter:03d})
     cobold_folder_pattern = '{date}_{name}'
     cobold_file_pattern = '{name}_{datetime}_{counter:03d}'
     cobold_new_command = 'new hardware,{lmf},ANALYSIS'
@@ -133,7 +132,6 @@ class DefaultParams:
 
     # Camera parameters
     camera_folder = 'Images'
-    # interval of the live view in ms (only one image is requested at a time, so this is the maximum rate)
     camera_live_interval = 30
 
     # Script parameters
@@ -141,8 +139,7 @@ class DefaultParams:
     script_extension = 'lsd'
     script_encoding = 'utf-8'
 
-    # parameters that can be changed in the settings dialog (stored in QSettings, applied at startup)
-    # name: (group, description, unit, minimum, maximum)
+    # parameters of the preferences dialog: (group, description, unit, minimum, maximum)
     editable = {
         'update_timer_time': ('General', 'Update interval of the devices and of the logging', 'ms', 100, 60000),
         'ramp_timer_time': ('General', 'Update interval of the PSU voltage ramp', 'ms', 100, 600000),
@@ -208,13 +205,14 @@ class DefaultParams:
     original = {}
 
     @classmethod
-    def convert(cls, name: str, value):
+    def convert(cls, name: str, value: object) -> object:
         """
-        Converts a value (e.g. a string from QSettings) to the type of the default value and checks the range.
-        Raises ValueError if it is not valid.
+        Converts a value (e.g. a string from QSettings) to the type of the default value and checks the range
 
         :param name: name of parameter
         :param value: new value
+        :return: converted value
+        :raises ValueError: if the value is not valid
         """
 
         default = cls.original.get(name, getattr(cls, name))
@@ -242,8 +240,8 @@ class DefaultParams:
         return converted
 
     @classmethod
-    def toString(cls, value) -> str:
-        """Converts a value to a string for the settings/dialog"""
+    def toString(cls, value: object) -> str:
+        """Converts a value to a string for the settings and the dialog"""
 
         if isinstance(value, tuple):
             return '.'.join(str(part) for part in value)
@@ -274,7 +272,7 @@ class DefaultParams:
                 logging.getLogger('Ion Commander').error(f'Stored parameter is invalid and ignored: {error}')
 
     @classmethod
-    def saveOverride(cls, settings: QSettings, name: str, value, group: str = 'default_params'):
+    def saveOverride(cls, settings: QSettings, name: str, value: object, group: str = 'default_params'):
         """
         Stores one value and uses it immediately (e.g. a calibration), the other stored values stay
 
@@ -319,8 +317,8 @@ class GlobalConf:
     # title
     title = 'Ion Commander'
 
-    # version (single source of truth - update only here)
-    version = '0.1.152'
+    # version (only set here)
+    version = '0.1.153'
 
     # logger
     logger = logging.getLogger(title)
@@ -347,12 +345,13 @@ class GlobalConf:
     connection_laser_port_name = 'connection_laser_port'
     connection_power_meter_port_name = 'connection_power_meter_port'
     connection_camera_name = 'connection_camera'
-    # options of the beam file of the camera panel (every n-th image, raw images)
-    camera_beam_every_name = 'camera_beam_every'
-    camera_beam_images_name = 'camera_beam_images'
     connection_electrometer_name = 'connection_electrometer'
     connection_delay_stage_name = 'connection_delay_stage'
     cobold_measurement_folder_name = 'cobold_measurement_folder'
+
+    # beam file of the camera panel
+    camera_beam_every_name = 'camera_beam_every'
+    camera_beam_images_name = 'camera_beam_images'
 
     # pressure gauges on the ADC and on the RS485 bus
     pressure_gauges_name = 'pressure_gauges'
@@ -367,10 +366,10 @@ class GlobalConf:
     ebis_heating_ramp_name = 'ebis_heating_ramp'
     ebis_interlock_gauge_name = 'ebis_interlock_gauge'
 
-    # names of the channels of PSU/EBIS given by the user (group/<device>/<index>), defaults in the panels
+    # channel names of PSU/EBIS given by the user (group/<device>/<index>)
     channel_names_group_name = 'channel_names'
-    # channel numbers of the CommandServer -> names in the panels, e.g. {'PSU': {0: 'MCP Front/Back', ...}}; filled by the
-    # PSU/EBIS panels, used by the script editor while typing a channel argument
+
+    # {device: {channel number of the CommandServer: name}}, filled by the panels, used by the script editor
     device_channels: dict[str, dict[int, str]] = {}
 
     # EBIS allowed potential differences between the channels
@@ -405,8 +404,9 @@ class GlobalConf:
     def getWindowSizeCenter() -> tuple[int, int, int, int]:
         """
         Returns (width, height, center_x, center_y) of window.
-        Returns (GlobalConf.window_maximized_value, GlobalConf.window_maximized_value) for width and height if should be maximized.
+        Width and height are GlobalConf.window_maximized_value if the window should be maximized.
         """
+
         width = GlobalConf.settings.value(GlobalConf.window_width_name, defaultValue=GlobalConf.window_maximized_value, type=int)
         height = GlobalConf.settings.value(GlobalConf.window_height_name, defaultValue=GlobalConf.window_maximized_value, type=int)
         center_x = GlobalConf.settings.value(GlobalConf.window_center_x_name, defaultValue=0, type=int)
@@ -433,15 +433,15 @@ class GlobalConf:
 
     @staticmethod
     def updateConnections(
-        psu: str = None,
-        ebis: str = None,
-        pressure: str = None,
-        laser: tuple[int, int, int, int, int] | list[int] = None,
-        power_meter: str = None,
-        camera: str = None,
-        electrometer: str = None,
-        pressure_rs485: str = None,
-        delay_stage: str = None
+        psu: str | None = None,
+        ebis: str | None = None,
+        pressure: str | None = None,
+        laser: tuple[int, int, int, int, int] | list[int] | None = None,
+        power_meter: str | None = None,
+        camera: str | None = None,
+        electrometer: str | None = None,
+        pressure_rs485: str | None = None,
+        delay_stage: str | None = None
     ):
         """
         Updates and saves settings object with connection parameters
@@ -449,9 +449,11 @@ class GlobalConf:
         :param psu: port of PSU
         :param ebis: port of EBIS
         :param pressure: port of pressure ADC
-        :param pressure_rs485: port of the RS485 adapter of the pressure gauges
         :param laser: tuple of (laser_ip1, laser_ip2, laser_ip3, laser_ip4, laser_port)
         :param power_meter: resource name of power meter
+        :param camera: id of the camera
+        :param electrometer: port of the electrometer
+        :param pressure_rs485: port of the RS485 adapter of the pressure gauges
         :param delay_stage: port of the delay stage
         """
 
@@ -539,13 +541,17 @@ class GlobalConf:
 
     @staticmethod
     def getPressureGauges() -> dict[int, tuple[str, str]] | None:
-        """Returns the pressure gauges on the ADC as {channel: (name, type of gauge)} sorted by channel, None if they were never changed or are invalid"""
+        """
+        Returns the pressure gauges on the ADC as {channel: (name, type of gauge)} sorted by channel,
+        None if they were never changed or are invalid
+        """
 
         stored = GlobalConf.settings.value(GlobalConf.pressure_gauges_name, defaultValue='', type=str)
         if not stored:
             return None
         try:
-            return dict(sorted((int(channel), (str(name), str(gauge_type))) for channel, (name, gauge_type) in loads(stored).items()))
+            gauges = [(int(channel), (str(name), str(gauge_type))) for channel, (name, gauge_type) in loads(stored).items()]
+            return dict(sorted(gauges))
         except (ValueError, TypeError, AttributeError) as error:
             GlobalConf.logger.error(f'Stored pressure gauges are invalid and ignored: {error}')
             return None
@@ -567,14 +573,15 @@ class GlobalConf:
     def getPressureRS485Gauges() -> dict[int, str]:
         """Returns the pressure gauges on the RS485 bus as {address: name} sorted by address, invalid entries are ignored"""
 
-        GlobalConf.settings.beginGroup(GlobalConf.pressure_rs485_gauges_group_name)
+        group = GlobalConf.pressure_rs485_gauges_group_name
+        GlobalConf.settings.beginGroup(group)
         keys = GlobalConf.settings.childKeys()
         GlobalConf.settings.endGroup()
 
         gauges = {}
         for key in keys:
             if key.isdigit() and 1 <= int(key) <= 16:
-                gauges[int(key)] = GlobalConf.settings.value(f'{GlobalConf.pressure_rs485_gauges_group_name}/{key}', defaultValue=f'Gauge {key}', type=str)
+                gauges[int(key)] = GlobalConf.settings.value(f'{group}/{key}', defaultValue=f'Gauge {key}', type=str)
         return dict(sorted(gauges.items()))
 
     @staticmethod
@@ -588,7 +595,8 @@ class GlobalConf:
         GlobalConf.settings.remove(GlobalConf.popout_group_name)
         for title, geometry in popouts.items():
             if geometry is not None:
-                GlobalConf.settings.setValue(f'{GlobalConf.popout_group_name}/{title}', ','.join(str(value) for value in geometry))
+                value = ','.join(str(part) for part in geometry)
+                GlobalConf.settings.setValue(f'{GlobalConf.popout_group_name}/{title}', value)
         GlobalConf.settings.sync()
 
     @staticmethod
@@ -610,7 +618,7 @@ class GlobalConf:
         return popouts
 
     @staticmethod
-    def updateEBISInterlock(limits: dict[str, float] = None, gauge: str = None):
+    def updateEBISInterlock(limits: dict[str, float] | None = None, gauge: str | None = None):
         """
         Updates and saves settings object with the EBIS pressure interlock parameters
 
@@ -628,14 +636,15 @@ class GlobalConf:
 
     @staticmethod
     def getEBISInterlock() -> tuple[dict[str, float], str]:
-        """Returns (dictionary of stored interlock limits, name of pressure gauge); missing limits are not in the dictionary"""
+        """Returns (dictionary of stored interlock limits, name of pressure gauge), missing limits are not in the dictionary"""
 
+        group = GlobalConf.ebis_interlock_group_name
         limits = {}
-        GlobalConf.settings.beginGroup(GlobalConf.ebis_interlock_group_name)
+        GlobalConf.settings.beginGroup(group)
         keys = GlobalConf.settings.childKeys()
         GlobalConf.settings.endGroup()
         for key in keys:
-            limits[key] = GlobalConf.settings.value(f'{GlobalConf.ebis_interlock_group_name}/{key}', defaultValue=-1, type=float)
+            limits[key] = GlobalConf.settings.value(f'{group}/{key}', defaultValue=-1, type=float)
 
         gauge = GlobalConf.settings.value(GlobalConf.ebis_interlock_gauge_name, defaultValue='', type=str)
         return limits, gauge
@@ -651,7 +660,8 @@ class GlobalConf:
 
         names = []
         for index, default in enumerate(defaults):
-            name = GlobalConf.settings.value(f'{GlobalConf.channel_names_group_name}/{device}/{index}', defaultValue='', type=str).strip()
+            key = f'{GlobalConf.channel_names_group_name}/{device}/{index}'
+            name = GlobalConf.settings.value(key, defaultValue='', type=str).strip()
             names.append(name or default)
         return names
 
@@ -673,39 +683,45 @@ class GlobalConf:
         GlobalConf.settings.sync()
 
     @staticmethod
-    def updateEBISDifferences(enabled: bool = None, limits: dict[tuple[int, int], float] = None):
+    def updateEBISDifferences(enabled: bool | None = None, limits: dict[tuple[int, int], float] | None = None):
         """
         Updates and saves the allowed potential differences between the EBIS channels
 
         :param enabled: check the differences when a voltage is set
-        :param limits: {(channel a, channel b): maximum absolute difference in V} with a < b, missing pairs are not checked
+        :param limits: {(channel a, channel b): maximum absolute difference in V}, missing pairs are not checked
         """
 
         if enabled is not None:
             GlobalConf.settings.setValue(GlobalConf.ebis_differences_enabled_name, bool(enabled))
         if limits is not None:
-            GlobalConf.settings.remove(GlobalConf.ebis_differences_group_name)
+            group = GlobalConf.ebis_differences_group_name
+            GlobalConf.settings.remove(group)
             for (channel_a, channel_b), limit in limits.items():
-                GlobalConf.settings.setValue(f'{GlobalConf.ebis_differences_group_name}/{min(channel_a, channel_b)}_{max(channel_a, channel_b)}', float(limit))
+                key = f'{group}/{min(channel_a, channel_b)}_{max(channel_a, channel_b)}'
+                GlobalConf.settings.setValue(key, float(limit))
 
         GlobalConf.settings.sync()
 
     @staticmethod
     def getEBISDifferences() -> tuple[bool, dict[tuple[int, int], float]]:
-        """Returns (check enabled, {(channel a, channel b): maximum absolute difference in V} with a < b), invalid entries are ignored"""
+        """
+        Returns (check enabled, {(channel a, channel b): maximum absolute difference in V} with a < b),
+        invalid entries are ignored
+        """
 
         enabled = True
         if GlobalConf.settings.contains(GlobalConf.ebis_differences_enabled_name):
             enabled = GlobalConf.settings.value(GlobalConf.ebis_differences_enabled_name, defaultValue=True, type=bool)
 
+        group = GlobalConf.ebis_differences_group_name
         limits = {}
-        GlobalConf.settings.beginGroup(GlobalConf.ebis_differences_group_name)
+        GlobalConf.settings.beginGroup(group)
         keys = GlobalConf.settings.childKeys()
         GlobalConf.settings.endGroup()
         for key in keys:
             try:
                 channel_a, channel_b = (int(part) for part in key.split('_'))
-                limit = GlobalConf.settings.value(f'{GlobalConf.ebis_differences_group_name}/{key}', defaultValue=-1, type=float)
+                limit = GlobalConf.settings.value(f'{group}/{key}', defaultValue=-1, type=float)
             except (TypeError, ValueError):
                 continue
             if limit >= 0 and channel_a != channel_b:
@@ -735,5 +751,5 @@ class GlobalConf:
         return GlobalConf.settings.value(GlobalConf.simulation_paths_parameter_name, defaultValue=[], type=list)
 
 
-# apply the values of the settings dialog before any other module uses DefaultParams (e.g. as default arguments)
+# apply the preferences before other modules use DefaultParams (e.g. as default arguments)
 DefaultParams.loadOverrides(GlobalConf.settings, GlobalConf.default_params_group_name)
