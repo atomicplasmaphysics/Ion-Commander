@@ -72,7 +72,8 @@ from Connection.Monaco import MonacoConnection
 ```
 
 ## Strings and numbers
-- Single quotes, f-strings
+- Strings in single quotes ('text'), docstrings in double quotes ("""Text"""), f-strings
+- Double quotes only if the string contains a single quote or inside an f-string (`f'{info["rows"]}'`)
 - Exponents as `1E-4`
 
 ## Structure
