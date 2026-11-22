@@ -9,7 +9,10 @@ from DB.db import DB
 
 from Socket.CommandServer import DeviceMonacoWrapper
 
-from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, LedButton, ErrorTable, DoubleSpinBox, SpinBox, ComboBox, DisplayLabel, SpinBoxRange, ReadingAgeLabel
+from Utility.Layouts import (
+    ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, LedButton, ErrorTable, DoubleSpinBox, SpinBox, ComboBox,
+    DisplayLabel, SpinBoxRange, ReadingAgeLabel
+)
 from Utility.AutoReconnect import AutoReconnect, EventLog
 from Utility.Dialogs import IPDialog, showMessageBox
 from Utility.Functions import getPrefix, getSignificantDigits, getIntIfInt
@@ -23,6 +26,8 @@ from Windows.LaserHistory import LaserHistoryDialog, sessionsSummary
 
 
 class LaserVBoxLayout(QVBoxLayout):
+    """Panel of the Coherent Monaco laser: connection, status, chiller, faults and settings"""
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
@@ -37,15 +42,15 @@ class LaserVBoxLayout(QVBoxLayout):
 
         self.active_message_box = False
 
-        # automatic reconnect after a lost connection (longer interval, since a failing attempt blocks up to the timeout)
+        # automatic reconnect after a lost connection (longer interval, a failing attempt blocks up to the timeout)
         self.last_port: tuple[tuple[int, int, int, int], int] | None = None
         self.auto_reconnect = AutoReconnect('Laser', self.reconnect, interval=DefaultParams.reconnect_interval_time_laser)
         self.combobox_message_box_warning = True
 
-        # active fault/warning codes of the last reading {code: (type, description)}, to log new and cleared ones as events
+        # active fault and warning codes of the last reading {code: (type, description)}, to log changes as events
         self.active_faults: dict[int, tuple[str, str]] = {}
         self.active_warnings: dict[int, tuple[str, str]] = {}
-        # last known key switch, shutter, pulsing and system state, to log their changes as events (empty after connecting)
+        # last known key switch, shutter, pulsing and system state, to log changes as events (empty after connecting)
         self.laser_states: dict[str, object] = {}
         # the connections of the laser (?SESSIONS) are read every <sessions_every> updates
         self.sessions_every = 10
@@ -179,12 +184,24 @@ class LaserVBoxLayout(QVBoxLayout):
         self.label_chiller_temperature = QLabel('Temp.')
         self.indicator_chiller_temperature = IndicatorLed()
         self.indicator_chiller_temperature.setToolTip('Green if the chiller temperature is within the limits')
-        self.status_chiller_temperature = DisplayLabel(value=0, target_value=0, deviation=0.5, unit='°C', alignment_flag=Qt.AlignmentFlag.AlignLeft)
+        self.status_chiller_temperature = DisplayLabel(
+            value=0,
+            target_value=0,
+            deviation=0.5,
+            unit='°C',
+            alignment_flag=Qt.AlignmentFlag.AlignLeft
+        )
         self.status_chiller_temperature.setToolTip('Chiller temperature')
 
         # Baseplate Temperature
         self.label_baseplate_temperature = QLabel('Baseplate')
-        self.status_baseplate_temperature = DisplayLabel(value=0, target_value=0, deviation=0.5, unit='°C', alignment_flag=Qt.AlignmentFlag.AlignLeft)
+        self.status_baseplate_temperature = DisplayLabel(
+            value=0,
+            target_value=0,
+            deviation=0.5,
+            unit='°C',
+            alignment_flag=Qt.AlignmentFlag.AlignLeft
+        )
         self.status_baseplate_temperature.setToolTip('Temperature of the laser baseplate')
 
         self.chiller_grid.addWidgets(
@@ -200,17 +217,29 @@ class LaserVBoxLayout(QVBoxLayout):
         self.label_chiller_flow = QLabel('Flow')
         self.indicator_chiller_flow = IndicatorLed()
         self.indicator_chiller_flow.setToolTip('Green if the chiller flow is within the limits')
-        self.status_chiller_flow = DisplayLabel(value=0, target_value=0, deviation=0.3, unit='lpm', decimals=1, alignment_flag=Qt.AlignmentFlag.AlignLeft)
+        self.status_chiller_flow = DisplayLabel(
+            value=0,
+            target_value=0,
+            deviation=0.3,
+            unit='lpm',
+            decimals=1,
+            alignment_flag=Qt.AlignmentFlag.AlignLeft
+        )
         self.status_chiller_flow.setToolTip('Chiller flow in liters per minute')
 
         # Chiller Pressure
         self.label_chiller_pressure = QLabel('Pressure')
         self.indicator_chiller_pressure = IndicatorLed()
         self.indicator_chiller_pressure.setToolTip('Green if the chiller pressure is within the limits')
-        # ?CHP has no unit in the Monaco manual (1297688, table 7-2). The laser reports 20 with the limits 3 (?CHPL) and
-        # 35 (?CHPH): bar is impossible for the coolant loop of the Termotek/SMC chiller (pumps of a few bar), psi fits
-        # (20 psi = 1.4 bar), so it is shown in psi. There is no set point: green in the middle, red at the limits of the laser.
-        self.status_chiller_pressure = DisplayLabel(value=0, target_value=0, deviation=5, unit='psi', decimals=1, alignment_flag=Qt.AlignmentFlag.AlignLeft)
+        # ?CHP has no unit in the manual (1297688, table 7-2): 20 with the limits 3 and 35 only fits psi (1.4 bar)
+        self.status_chiller_pressure = DisplayLabel(
+            value=0,
+            target_value=0,
+            deviation=5,
+            unit='psi',
+            decimals=1,
+            alignment_flag=Qt.AlignmentFlag.AlignLeft
+        )
         self.status_chiller_pressure.setToolTip('Chiller pressure (?CHP, most likely psi: the unit is not given in the Monaco manual), green within the limits of the laser (?CHPL/?CHPH)')
 
         self.chiller_grid.addWidgets(
@@ -226,7 +255,14 @@ class LaserVBoxLayout(QVBoxLayout):
         self.label_chiller_service = QLabel('Service')
         self.indicator_chiller_service = IndicatorLed()
         self.indicator_chiller_service.setToolTip('Green if the chiller service is not due')
-        self.status_chiller_service = DisplayLabel(value=0, target_value=182, deviation=182, unit='days', decimals=0, alignment_flag=Qt.AlignmentFlag.AlignLeft)
+        self.status_chiller_service = DisplayLabel(
+            value=0,
+            target_value=182,
+            deviation=182,
+            unit='days',
+            decimals=0,
+            alignment_flag=Qt.AlignmentFlag.AlignLeft
+        )
         self.status_chiller_service.setToolTip('Days until the next chiller service')
         self.button_clear_chiller_service = QPushButton('Serviced')
         self.button_clear_chiller_service.setToolTip('Confirm that the chiller was serviced (coolant changed) - resets the service timer')
@@ -272,11 +308,7 @@ class LaserVBoxLayout(QVBoxLayout):
         self.indicator_sessions = IndicatorLed(on_color=Colors.color_red, off_color=Colors.color_green)
         self.indicator_sessions.setToolTip('Red if another connection than this program has the control of the laser')
         self.status_sessions = QLabel('')
-        self.status_sessions.setToolTip(
-            f'Active connections of the laser (?SESSIONS, read every {self.sessions_every} updates).\n'
-            'Only one connection has the control: a stale session (e.g. USB of the Coherent software) with the control\n'
-            'can block commands of this program.'
-        )
+        self.status_sessions.setToolTip(f'Active connections of the laser (?SESSIONS, read every {self.sessions_every} updates).\nOnly one connection has the control: a stale session (e.g. USB of the Coherent software) with the control\ncan block commands of this program.')
         self.faults_grid.addWidgets(
             self.button_history,
             self.indicator_sessions,
@@ -308,7 +340,12 @@ class LaserVBoxLayout(QVBoxLayout):
         )
 
         # Repetition Rate Settings
-        self.spinbox_repetition_rate = DoubleSpinBox(default=100, step_size=0.00001, input_range=SpinBoxRange.ZERO_INF, buttons=False)
+        self.spinbox_repetition_rate = DoubleSpinBox(
+            default=100,
+            step_size=0.00001,
+            input_range=SpinBoxRange.ZERO_INF,
+            buttons=False
+        )
         self.spinbox_repetition_rate.setToolTip('Wanted output repetition rate (is set via the repetition rate divisor)')
         self.spinbox_repetition_rate.editingFinished.connect(self.checkOutputFrequency)
         self.combobox_repetition_rate_unit = ComboBox(
@@ -335,11 +372,35 @@ class LaserVBoxLayout(QVBoxLayout):
             QLabel('Measured')
         )
 
-        self.status_repetition_rate_set = DisplayLabel(value=0, target_value=0, deviation=1, deviation_percent=True, unit='Hz', enable_prefix=True, alignment_flag=Qt.AlignmentFlag.AlignLeft)
+        self.status_repetition_rate_set = DisplayLabel(
+            value=0,
+            target_value=0,
+            deviation=1,
+            deviation_percent=True,
+            unit='Hz',
+            enable_prefix=True,
+            alignment_flag=Qt.AlignmentFlag.AlignLeft
+        )
         self.status_repetition_rate_set.setToolTip('Output repetition rate set in the laser')
-        self.status_repetition_rate_divisor = DisplayLabel(value=0, target_value=-1, color_bad=Colors.app_background_event, deviation=1, decimals=0, tooltip=False, alignment_flag=Qt.AlignmentFlag.AlignLeft)
+        self.status_repetition_rate_divisor = DisplayLabel(
+            value=0,
+            target_value=-1,
+            color_bad=Colors.app_background_event,
+            deviation=1,
+            decimals=0,
+            tooltip=False,
+            alignment_flag=Qt.AlignmentFlag.AlignLeft
+        )
         self.status_repetition_rate_divisor.setToolTip('Repetition rate divisor (amplifier repetition rate / output repetition rate)')
-        self.status_repetition_rate_measured = DisplayLabel(value=0, target_value=0, deviation=1, deviation_percent=True, unit='Hz', enable_prefix=True, alignment_flag=Qt.AlignmentFlag.AlignLeft)
+        self.status_repetition_rate_measured = DisplayLabel(
+            value=0,
+            target_value=0,
+            deviation=1,
+            deviation_percent=True,
+            unit='Hz',
+            enable_prefix=True,
+            alignment_flag=Qt.AlignmentFlag.AlignLeft
+        )
         self.status_repetition_rate_measured.setToolTip('Measured output repetition rate')
 
         self.settings_grid.addWidgets(
@@ -350,10 +411,24 @@ class LaserVBoxLayout(QVBoxLayout):
         )
 
         # RF Level Settings
-        self.spinbox_settings_rflevel = DoubleSpinBox(default=0, step_size=0.1, input_range=(0, 100), decimals=1, buttons=False)
+        self.spinbox_settings_rflevel = DoubleSpinBox(
+            default=0,
+            step_size=0.1,
+            input_range=(0, 100),
+            decimals=1,
+            buttons=False
+        )
         self.spinbox_settings_rflevel.setToolTip('RF level in % (output power, press enter to apply)')
         self.spinbox_settings_rflevel.editingFinished.connect(self.setRFLevel)
-        self.status_settings_rflevel = DisplayLabel(value=0, target_value=0, deviation=0.1, decimals=1, unit='%', enable_prefix=False, alignment_flag=Qt.AlignmentFlag.AlignLeft)
+        self.status_settings_rflevel = DisplayLabel(
+            value=0,
+            target_value=0,
+            deviation=0.1,
+            decimals=1,
+            unit='%',
+            enable_prefix=False,
+            alignment_flag=Qt.AlignmentFlag.AlignLeft
+        )
         self.status_settings_rflevel.setToolTip('RF level set in the laser')
         self.settings_grid.addWidgets(
             QLabel('RF Level [%]'),
@@ -365,7 +440,15 @@ class LaserVBoxLayout(QVBoxLayout):
         self.spinbox_settings_pulsewidth = SpinBox(default=276, step_size=1, input_range=(276, 10000), buttons=False)
         self.spinbox_settings_pulsewidth.setToolTip('Pulse width in fs (press enter to apply)')
         self.spinbox_settings_pulsewidth.editingFinished.connect(self.setPulseLength)
-        self.status_settings_pulsewidth = DisplayLabel(value=0, target_value=0, deviation=1, decimals=0, unit='fs', enable_prefix=False, alignment_flag=Qt.AlignmentFlag.AlignLeft)
+        self.status_settings_pulsewidth = DisplayLabel(
+            value=0,
+            target_value=0,
+            deviation=1,
+            decimals=0,
+            unit='fs',
+            enable_prefix=False,
+            alignment_flag=Qt.AlignmentFlag.AlignLeft
+        )
         self.status_settings_pulsewidth.setToolTip('Pulse width set in the laser')
         self.settings_grid.addWidgets(
             QLabel('Pulse Width [fs]'),
@@ -389,12 +472,17 @@ class LaserVBoxLayout(QVBoxLayout):
     def updateLoop(self):
         """Called by timer; Updates actual voltages"""
 
-        self.status_reading_age.setAge(self.device_wrapper.threaded_connection.secondsSinceLastResult(), self.indicator_connection.value())
+        self.status_reading_age.setAge(
+            self.device_wrapper.threaded_connection.secondsSinceLastResult(),
+            self.indicator_connection.value()
+        )
 
         if not self.checkConnection(False):
             return
 
         def keyOn(state: int):
+            """Shows the state of the key switch"""
+
             if not isinstance(state, int) or state == -1:
                 GlobalConf.logger.error(f'State for Key must be <int> and not -1, got {type(state)} with value "{state}"')
                 return
@@ -410,6 +498,8 @@ class LaserVBoxLayout(QVBoxLayout):
         )
 
         def shutterOn(state: int):
+            """Shows if the shutter is open"""
+
             if not isinstance(state, int) or state == -1:
                 GlobalConf.logger.error(f'State for Shutter must be <int> and not -1, got {type(state)} with value "{state}"')
                 return
@@ -425,6 +515,8 @@ class LaserVBoxLayout(QVBoxLayout):
         )
 
         def pulsingOn(state: int):
+            """Shows if the laser is pulsing"""
+
             if not isinstance(state, int) or state == -1:
                 GlobalConf.logger.error(f'State for Pulsing must be <int> and not -1, got {type(state)} with value "{state}"')
                 return
@@ -440,6 +532,8 @@ class LaserVBoxLayout(QVBoxLayout):
         )
 
         def systemStatus(l_info: tuple[str, bool, int]):
+            """Shows the system state"""
+
             if not isinstance(l_info, tuple) or len(l_info) != 3:
                 GlobalConf.logger.error(f'State of System must be <tuple> with length 3, got {type(l_info)} with value "{l_info}')
                 return
@@ -456,6 +550,8 @@ class LaserVBoxLayout(QVBoxLayout):
         )
 
         def chillerTemperature(temperature: float):
+            """Shows the chiller temperature"""
+
             if (not isinstance(temperature, float) and not isinstance(temperature, int)) or temperature == -1:
                 GlobalConf.logger.error(f'Chiller temperature must be <float> and not -1, got {type(temperature)} with value "{temperature}"')
                 return
@@ -469,6 +565,8 @@ class LaserVBoxLayout(QVBoxLayout):
         )
 
         def chillerSetPoint(temperature: float):
+            """Shows the set point of the chiller temperature"""
+
             if (not isinstance(temperature, float) and not isinstance(temperature, int)) or temperature == -1:
                 GlobalConf.logger.error(f'Chiller temperature must be <float> and not -1, got {type(temperature)} with value "{temperature}"')
                 return
@@ -481,6 +579,8 @@ class LaserVBoxLayout(QVBoxLayout):
         )
 
         def baseplateTemperature(temperature: float):
+            """Shows the baseplate temperature"""
+
             if (not isinstance(temperature, float) and not isinstance(temperature, int)) or temperature == -1:
                 GlobalConf.logger.error(f'Baseplate temperature must be <float> and not -1, got {type(temperature)} with value "{temperature}"')
                 return
@@ -493,6 +593,8 @@ class LaserVBoxLayout(QVBoxLayout):
         )
 
         def chillerFlow(flow: float):
+            """Shows the chiller flow"""
+
             if (not isinstance(flow, float) and not isinstance(flow, int)) or flow == -1:
                 GlobalConf.logger.error(f'Chiller flow must be <float> and not -1, got {type(flow)} with value "{flow}"')
                 return
@@ -507,18 +609,17 @@ class LaserVBoxLayout(QVBoxLayout):
         )
         
         def chillerPressure(pressure: float):
+            """Shows the chiller pressure in psi"""
+
             if (not isinstance(pressure, float) and not isinstance(pressure, int)) or pressure == -1:
                 GlobalConf.logger.error(f'Chiller pressure must be <float> and not -1, got {type(pressure)} with value "{pressure}"')
                 return
 
-            # no set point: green in the middle of the limits of the laser, red at the limits (deviation = half of the range)
+            # no set point: green in the middle of the limits, red at the limits
             self.status_chiller_pressure.setDeviation(max(0., (self.chiller_pressure_high - self.chiller_pressure_low) / 2))
             self.status_chiller_pressure.setTargetValue((self.chiller_pressure_high + self.chiller_pressure_low) / 2)
             self.status_chiller_pressure.setValue(pressure)
-            self.status_chiller_pressure.setToolTip(
-                f'Chiller pressure {pressure:g} psi = {pressure * 0.0689476:.2f} bar (?CHP, the unit is not given in the Monaco manual, '
-                f'psi fits the values), limits of the laser {self.chiller_pressure_low:g} to {self.chiller_pressure_high:g}'
-            )
+            self.status_chiller_pressure.setToolTip(f'Chiller pressure {pressure:g} psi = {pressure * 0.0689476:.2f} bar (?CHP, the unit is not given in the Monaco manual, psi fits the values), limits of the laser {self.chiller_pressure_low:g} to {self.chiller_pressure_high:g}')
             self.indicator_chiller_pressure.setValue(self.chiller_pressure_low <= pressure <= self.chiller_pressure_high)
 
         self.device_wrapper.threaded_connection.callback(
@@ -527,6 +628,8 @@ class LaserVBoxLayout(QVBoxLayout):
         )
 
         def chillerService(hours: float):
+            """Shows the remaining time until the chiller service"""
+
             if (not isinstance(hours, float) and not isinstance(hours, int)) or hours == -1:
                 GlobalConf.logger.error(f'Chiller service time must be <float> and not -1, got {type(hours)} with value "{hours}"')
                 return
@@ -540,6 +643,8 @@ class LaserVBoxLayout(QVBoxLayout):
         )
 
         def faultsTable(faults: tuple[dict[int, tuple[str, str]], dict[int, tuple[str, str]]]):
+            """Shows the active faults and warnings"""
+
             if not isinstance(faults, tuple) or not len(faults) == 2:
                 GlobalConf.logger.error(f'Faults must be tuple of two <dict>, got {type(faults)}')
                 return
@@ -573,15 +678,19 @@ class LaserVBoxLayout(QVBoxLayout):
 
         # connections of the laser (not at every update)
         if self.sessions_counter % self.sessions_every == 0:
-            self.device_wrapper.threaded_connection.callback(self.showSessions, self.device_wrapper.threaded_connection.sessionsGet())
+            self.device_wrapper.threaded_connection.callback(
+                self.showSessions,
+                self.device_wrapper.threaded_connection.sessionsGet()
+            )
         self.sessions_counter += 1
 
         def settings(params: tuple[float, int, int, int]):
-            # params:
-            #   MRR: amplifier repetition rate in kHz
-            #   PW: pulse width in femtoseconds
-            #   RRD: repetition rate divisor
-            #   SB: number of seeder bursts
+            """
+            Shows the settings of the amplifier
+
+            :param params: (MRR: amplifier repetition rate in kHz, PW: pulse width in fs, RRD: repetition rate divisor,
+                           SB: number of seeder bursts)
+            """
 
             if not isinstance(params, tuple) or len(params) != 4:
                 GlobalConf.logger.error(f'Settings parameter must be <tuple> with length 4, got {type(params)} with value "{params}"')
@@ -602,6 +711,8 @@ class LaserVBoxLayout(QVBoxLayout):
         )
 
         def outputFrequency(frequency: float):
+            """Shows the measured output frequency"""
+
             if (not isinstance(frequency, float) and not isinstance(frequency, int)) or frequency == -1:
                 GlobalConf.logger.error(f'Output frequency must be <float> and not -1, got {type(frequency)} with value "{frequency}"')
                 return
@@ -614,6 +725,8 @@ class LaserVBoxLayout(QVBoxLayout):
         )
 
         def rfLevel(level: float):
+            """Shows the RF level"""
+
             if (not isinstance(level, float) and not isinstance(level, int)) or level == -1:
                 GlobalConf.logger.error(f'RF Level must be <float> and not -1, got {type(level)} with value "{level}"')
                 return
@@ -632,6 +745,8 @@ class LaserVBoxLayout(QVBoxLayout):
             return
 
         def setChillerTemperatureLow(temperature: float):
+            """Takes the lower limit of the chiller temperature from the laser"""
+
             if (not isinstance(temperature, float) and not isinstance(temperature, int)) or temperature == -1:
                 GlobalConf.logger.error(f'Chiller temperature low must be <float> and not -1, got {type(temperature)} with value "{temperature}"')
                 return
@@ -644,6 +759,8 @@ class LaserVBoxLayout(QVBoxLayout):
         )
 
         def setChillerTemperatureHigh(temperature: float):
+            """Takes the upper limit of the chiller temperature from the laser"""
+
             if (not isinstance(temperature, float) and not isinstance(temperature, int)) or temperature == -1:
                 GlobalConf.logger.error(f'Chiller temperature high must be <float> and not -1, got {type(temperature)} with value "{temperature}"')
                 return
@@ -656,6 +773,8 @@ class LaserVBoxLayout(QVBoxLayout):
         )
 
         def setChillerFlowLow(flow: float):
+            """Takes the lower limit of the chiller flow from the laser"""
+
             if (not isinstance(flow, float) and not isinstance(flow, int)) or flow == -1:
                 GlobalConf.logger.error(f'Chiller flow low must be <float> and not -1, got {type(flow)} with value "{flow}"')
                 return
@@ -668,6 +787,8 @@ class LaserVBoxLayout(QVBoxLayout):
         )
 
         def setChillerFlowHigh(flow: float):
+            """Takes the upper limit of the chiller flow from the laser"""
+
             if (not isinstance(flow, float) and not isinstance(flow, int)) or flow == -1:
                 GlobalConf.logger.error(f'Chiller flow high must be <float> and not -1, got {type(flow)} with value "{flow}"')
                 return
@@ -680,6 +801,8 @@ class LaserVBoxLayout(QVBoxLayout):
         )
         
         def setChillerPressureLow(pressure: float):
+            """Takes the lower limit of the chiller pressure from the laser"""
+
             if (not isinstance(pressure, float) and not isinstance(pressure, int)) or pressure == -1:
                 GlobalConf.logger.error(f'Chiller pressure low must be <float> and not -1, got {type(pressure)} with value "{pressure}"')
                 return
@@ -692,6 +815,8 @@ class LaserVBoxLayout(QVBoxLayout):
         )
 
         def setChillerPressureHigh(pressure: float):
+            """Takes the upper limit of the chiller pressure from the laser"""
+
             if (not isinstance(pressure, float) and not isinstance(pressure, int)) or pressure == -1:
                 GlobalConf.logger.error(f'Chiller pressure high must be <float> and not -1, got {type(pressure)} with value "{pressure}"')
                 return
@@ -704,6 +829,8 @@ class LaserVBoxLayout(QVBoxLayout):
         )
 
         def rfLevel(level: float):
+            """Shows the RF level"""
+
             if (not isinstance(level, float) and not isinstance(level, int)) or level == -1:
                 GlobalConf.logger.error(f'RF Level must be <float> and not -1, got {type(level)} with value "{level}"')
                 return
@@ -718,11 +845,12 @@ class LaserVBoxLayout(QVBoxLayout):
         )
 
         def settings(params: tuple[float, int, int, int]):
-            # params:
-            #   MRR: amplifier repetition rate in kHz
-            #   PW: pulse width in femtoseconds
-            #   RRD: repetition rate divisor
-            #   SB: number of seeder bursts
+            """
+            Shows the settings of the amplifier
+
+            :param params: (MRR: amplifier repetition rate in kHz, PW: pulse width in fs, RRD: repetition rate divisor,
+                           SB: number of seeder bursts)
+            """
 
             if not isinstance(params, tuple) or len(params) != 4:
                 GlobalConf.logger.error(f'Settings parameter must be <tuple> with length 4, got {type(params)} with value "{params}"')
@@ -873,7 +1001,7 @@ class LaserVBoxLayout(QVBoxLayout):
         GlobalConf.logger.info(f'Laser: {message}')
         EventLog.log('Laser', 'system_state', message, float(state) if isinstance(state, (int, float)) else 0.)
 
-    def showSessions(self, sessions):
+    def showSessions(self, sessions: list | Exception):
         """Shows the connections of the laser (?SESSIONS) in the faults group"""
 
         if not isinstance(sessions, list):
@@ -1105,7 +1233,13 @@ class LaserVBoxLayout(QVBoxLayout):
 
         return False
 
-    def connect(self, ip: tuple[int, int, int, int] = None, port: int = None, messagebox: bool = True, clear_faults: bool = True):
+    def connect(
+        self,
+        ip: tuple[int, int, int, int] | None = None,
+        port: int | None = None,
+        messagebox: bool = True,
+        clear_faults: bool = True
+    ):
         """
         Connects to laser with given IP address and port number. If those are not provided, the current values are used.
 
@@ -1141,11 +1275,14 @@ class LaserVBoxLayout(QVBoxLayout):
                 self.button_connection_settings.setEnabled(False)
                 self.button_connection.setConnected(True)
 
-                # clear faults to initialize fault table (the faults are logged before, they would be gone afterwards)
+                # clear faults to initialize fault table (logged before, they would be gone afterwards)
                 if clear_faults:
                     self.active_faults.clear()
                     self.active_warnings.clear()
-                    self.device_wrapper.threaded_connection.callback(self.logFaults, self.device_wrapper.threaded_connection.fwGetInfo())
+                    self.device_wrapper.threaded_connection.callback(
+                        self.logFaults,
+                        self.device_wrapper.threaded_connection.fwGetInfo()
+                    )
                     self.device_wrapper.threaded_connection.fackSet()
 
             # e.g. ConnectionRefusedError, socket.timeout, socket.gaierror (wrong host), EOFError, invalid answers

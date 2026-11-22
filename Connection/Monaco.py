@@ -1,5 +1,5 @@
 import re
-from time import monotonic
+from time import monotonic, sleep
 from typing import NamedTuple
 from datetime import datetime
 
@@ -107,10 +107,7 @@ def parseTimezones(response: str) -> list[str]:
     return timezones
 
 
-TIMESTAMP_PATTERN = re.compile(
-    r'^\s*(?P<date>\d{4}-\d{1,2}-\d{1,2})[ T]+(?P<hour>\d{1,2}):(?P<minute>\d{2})'
-    r'(?:[.:](?P<second>\d{2})(?:\.(?P<fraction>\d+))?)?\s*(?P<text>.*)$'
-)
+TIMESTAMP_PATTERN = re.compile(r'^\s*(?P<date>\d{4}-\d{1,2}-\d{1,2})[ T]+(?P<hour>\d{1,2}):(?P<minute>\d{2})(?:[.:](?P<second>\d{2})(?:\.(?P<fraction>\d+))?)?\s*(?P<text>.*)$')
 
 
 def parseTimestamp(line: str) -> tuple[datetime, str] | None:
@@ -250,12 +247,7 @@ def parseHelp(response: str) -> list[MonacoCommand]:
     :param response: response of the laser
     """
 
-    pattern = re.compile(
-        r'^(?P<command>\??[^\s?]\S*)\s+(?P<access>[A-Z]+)'
-        r'(?:\s+(?P<type>INT|FLT|STR|I64|U64|BOOL)\b)?'
-        r'(?:\s+(?P<minimum>-?\d+(?:\.\d+)?)\s+(?P<maximum>-?\d+(?:\.\d+)?))?'
-        r'\s*(?P<description>.*)$'
-    )
+    pattern = re.compile(r'^(?P<command>\??[^\s?]\S*)\s+(?P<access>[A-Z]+)(?:\s+(?P<type>INT|FLT|STR|I64|U64|BOOL)\b)?(?:\s+(?P<minimum>-?\d+(?:\.\d+)?)\s+(?P<maximum>-?\d+(?:\.\d+)?))?\s*(?P<description>.*)$')
 
     commands = []
     for line in response.replace('\r', '').split('\n'):
@@ -308,7 +300,7 @@ def parseKeyValues(response: str) -> dict[str, str]:
     return values
 
 
-def tryConvertToFloat(inp, fallback: float = -1) -> float:
+def tryConvertToFloat(inp: object, fallback: float = -1) -> float:
     """
     Tries to convert given input into a float; if not successful, the fallback is used
 
@@ -401,7 +393,7 @@ class MonacoConnection(TelnetConnection):
         """Queries command and returns result as integer. If integer conversion fails, -1 will be returned."""
         return int(self._queryAndReturnFloat(cmd))
 
-    def __exit__(self, exception_type, exception_value, exception_traceback):
+    def __exit__(self, exception_type: type | None, exception_value: Exception | None, exception_traceback: object):
         """Close Monaco connection"""
         self.close()
         super().__exit__(exception_type, exception_value, exception_traceback)
@@ -410,12 +402,13 @@ class MonacoConnection(TelnetConnection):
         """Closes Monaco connection"""
         self.write('EXIT')
 
-    def __enter__(self):
+    def __enter__(self) -> 'MonacoConnection':
         """Enters Monaco connection"""
         return self.open()
 
-    def open(self):
+    def open(self) -> 'MonacoConnection':
         """Enters Monaco connection"""
+
         super().open()
         self.readInit()
         return self
@@ -1529,7 +1522,7 @@ def main(host: str = '169.254.21.151', port: int = 23):
 
 
 def toggleLaserAndReadStatus():
-    from time import sleep
+    """SWITCHES THE LASER on or off and prints its state changes (never run it without the OK of the lab)"""
 
     with MonacoConnection(host='169.254.21.151', port=23) as monaco:
         _, state, _ = monaco.lGetInfo()
@@ -1545,6 +1538,8 @@ def toggleLaserAndReadStatus():
 
 
 def readOutValues():
+    """Prints the answers of all query functions (only reads)"""
+
     with MonacoConnection(host='169.254.21.151', port=23) as monaco:
         for func in dir(monaco):
             if not func.endswith('Get'):

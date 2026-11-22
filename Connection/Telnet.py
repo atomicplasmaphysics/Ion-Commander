@@ -38,12 +38,13 @@ class TelnetConnection:
 
         self.socket: socket.socket | None = None
 
-    def __enter__(self):
+    def __enter__(self) -> 'TelnetConnection':
         """Enter telnet socket connection"""
         return self.open()
 
-    def open(self):
+    def open(self) -> 'TelnetConnection':
         """Enter telnet socket connection"""
+
         if self.socket is None:
             if self.host != 'virtual':
                 self.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -51,7 +52,7 @@ class TelnetConnection:
                 try:
                     self.socket.connect((self.host, self.port))
                 except TELNET_ERRORS:
-                    # do not keep a socket that is not connected, otherwise the next open() would not connect again
+                    # a socket that is not connected would prevent the next open() from connecting
                     self.socket.close()
                     self.socket = None
                     raise
@@ -60,7 +61,7 @@ class TelnetConnection:
 
         return self
 
-    def __exit__(self, exception_type, exception_value, exception_traceback):
+    def __exit__(self, exception_type: type | None, exception_value: Exception | None, exception_traceback: object):
         """Close telnet connection"""
         self.close()
 
@@ -101,7 +102,7 @@ class TelnetConnection:
         while True:
             data = self.socket.recv(1)
             if not data:
-                # recv returns nothing if the other side closed the connection - without this check it would loop forever
+                # recv returns nothing if the other side closed the connection
                 raise ConnectionResetError(f'Connection closed by {self.host}:{self.port}')
             new_char = data.decode(self.encoding)
             if new_char != '\n':
@@ -136,6 +137,8 @@ class TelnetConnection:
 
 
 def main():
+    """Interactive session with the virtual device"""
+
     with TelnetConnection('virtual') as telnet:
         print(telnet.read(2048))
         while True:

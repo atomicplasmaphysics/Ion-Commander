@@ -3461,7 +3461,12 @@ class FilesList(QListWidget):
         """
         self.setCurrentItem(item)
         name = item.data(100)
-        confirm = QMessageBox.question(self, 'Confirm Delete', f'Delete "{name}"?', QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        confirm = QMessageBox.question(
+            self,
+            'Confirm Delete',
+            f'Delete "{name}"?',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
         if confirm == QMessageBox.StandardButton.Yes:
             os_remove(path.join(self.folder, name))
             self.listFiles()

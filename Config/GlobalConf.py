@@ -319,7 +319,7 @@ class GlobalConf:
     title = 'Ion Commander'
 
     # version (only set here)
-    version = '0.1.162'
+    version = '0.1.163'
 
     # logger
     logger = logging.getLogger(title)
@@ -408,8 +408,16 @@ class GlobalConf:
         Width and height are GlobalConf.window_maximized_value if the window should be maximized.
         """
 
-        width = GlobalConf.settings.value(GlobalConf.window_width_name, defaultValue=GlobalConf.window_maximized_value, type=int)
-        height = GlobalConf.settings.value(GlobalConf.window_height_name, defaultValue=GlobalConf.window_maximized_value, type=int)
+        width = GlobalConf.settings.value(
+            GlobalConf.window_width_name,
+            defaultValue=GlobalConf.window_maximized_value,
+            type=int
+        )
+        height = GlobalConf.settings.value(
+            GlobalConf.window_height_name,
+            defaultValue=GlobalConf.window_maximized_value,
+            type=int
+        )
         center_x = GlobalConf.settings.value(GlobalConf.window_center_x_name, defaultValue=0, type=int)
         center_y = GlobalConf.settings.value(GlobalConf.window_center_y_name, defaultValue=0, type=int)
 

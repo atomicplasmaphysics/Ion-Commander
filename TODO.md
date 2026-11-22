@@ -24,7 +24,7 @@
 - [x] Pressure (RS-485 gauges, pressure fit, gauge names, legacy pressure)
 - [x] EBIS and interlock
 - [x] PSU, channel rows, potential differences
-- [ ] Laser and Monaco
+- [x] Laser and Monaco
 - [ ] Delay stage and calibration
 - [ ] Electrometer, power meter, camera
 - [ ] ScriptServer, script editor, Scripts tab
