@@ -25,9 +25,7 @@ from Utility.Dialogs import showMessageBox
 from Utility.ChannelRows import askChannelName, nominalMaxima, VoltageChannelRow, CurrentLimitRow
 from Utility.Interlock import PressureInterlock, InterlockLimits, InterlockResult
 from Utility.Icons import getIcon
-from Utility.PotentialDifferences import (
-    checkDifferences, askDifferenceViolation, DifferenceAnswer, PotentialDifferenceTable, PotentialDifferenceDialog
-)
+from Utility.PotentialDifferences import checkDifferences, askDifferenceViolation, DifferenceAnswer, PotentialDifferenceTable, PotentialDifferenceDialog
 
 from Connection.USBPorts import getComports
 from Connection.ISEG import ISEGConnection
@@ -713,7 +711,7 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
             self.difference_warning_active = True
             try:
                 answer = askDifferenceViolation(self.parentWidget(), self.channel_names, violations)
-                if answer == DifferenceAnswer.edit_limits:
+                if answer == DifferenceAnswer.EDIT_LIMITS:
                     dialog = PotentialDifferenceDialog(self.parentWidget(), self.channel_names, enabled, limits)
                     if dialog.exec() and dialog.result_values is not None:
                         self.storeDifferences(*dialog.result_values)
@@ -721,13 +719,13 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
             finally:
                 self.difference_warning_active = False
 
-            if answer == DifferenceAnswer.set_anyway:
+            if answer == DifferenceAnswer.SET_ANYWAY:
                 exceeded = []
                 for violation in violations:
                     exceeded.append(f'{self.channel_names[violation.other]} {violation.difference:g} V > {violation.limit:g} V')
                 GlobalConf.logger.warning(f'EBIS: {self.channel_names[channel]} set to {voltage} V although the allowed potential difference is exceeded: {", ".join(exceeded)}')
                 return True
-            if answer == DifferenceAnswer.abort:
+            if answer == DifferenceAnswer.ABORT:
                 return False
 
     def publishChannelNames(self):

@@ -15,7 +15,10 @@ from DB.db import DB
 
 from Socket.CommandServer import DeviceISEGWrapper
 
-from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, DisplayLabel, SpinBox, ComboBox, ReadingAgeLabel
+from Utility.Layouts import (
+    ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, DisplayLabel, SpinBox, ComboBox,
+    ReadingAgeLabel
+)
 from Utility.AutoReconnect import AutoReconnect
 from Utility.BackgroundConnect import BackgroundConnect
 from Utility.Dialogs import showMessageBox
@@ -28,6 +31,8 @@ from Connection.Threaded import ThreadedISEGConnection, ThreadedDummyConnection
 
 
 class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
+    """Panel of the ISEG crate power supply: potentials, current limits and a slow software voltage ramp"""
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
@@ -46,9 +51,8 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
 
         self.active_message_box = False
 
-        # automatic reconnect after a lost connection
+        # automatic reconnect after a lost connection, opened in the background
         self.last_port = ''
-        # the serial port and the identification (echo detection) are opened in the background
         self.initBackgroundConnect()
         self.auto_reconnect = AutoReconnect('PSU', self.reconnect)
 
@@ -107,13 +111,16 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.ramp_speed_hbox.setAlignment(Qt.AlignmentFlag.AlignLeft)
         self.control_vbox.addLayout(self.ramp_speed_hbox)
 
-        # Speed (:CONF:RAMP:VOLT of the ISEG crate in % of the nominal voltage per second, e.g. 1 %/s = 60 V/s for 6 kV)
+        # Speed (:CONF:RAMP:VOLT of the ISEG crate in % of the nominal voltage per second)
         self.label_ramp_speed = QLabel('Ramp speed [%/s]')
-        self.spinbox_advanced_settings_ramp = DoubleSpinBox(default=0, step_size=0.01, input_range=(0, DefaultParams.psu_ramp_speed_maximum), decimals=3, buttons=False)
-        self.spinbox_advanced_settings_ramp.setToolTip(
-            'Voltage ramp speed of the ISEG crate in % of the nominal voltage per second (applies to all channels, press enter to apply),\n'
-            f'e.g. 1 %/s = 10 V/s for a 1 kV channel (range 0 ... {DefaultParams.psu_ramp_speed_maximum:g} %/s)'
+        self.spinbox_advanced_settings_ramp = DoubleSpinBox(
+            default=0,
+            step_size=0.01,
+            input_range=(0, DefaultParams.psu_ramp_speed_maximum),
+            decimals=3,
+            buttons=False
         )
+        self.spinbox_advanced_settings_ramp.setToolTip(f'Voltage ramp speed of the ISEG crate in % of the nominal voltage per second (applies to all channels, press enter to apply),\ne.g. 1 %/s = 10 V/s for a 1 kV channel (range 0 ... {DefaultParams.psu_ramp_speed_maximum:g} %/s)')
         self.spinbox_advanced_settings_ramp.editingFinished.connect(lambda: self.setRampSpeed(self.spinbox_advanced_settings_ramp.value()))
         self.ramp_speed_hbox.addWidget(self.label_ramp_speed)
         self.ramp_speed_hbox.addWidget(self.spinbox_advanced_settings_ramp)
@@ -136,14 +143,12 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
             (QLabel('Limit [mA]'), 2)
         )
 
-        # one row per channel (the channel of the row is the channel of the device and of scripts), the names can be
-        # changed by double-clicking them
-        self.default_channel_names = ['MCP Front/Back', 'Anode', 'Cathode LSD', 'Focus LSD']
-        self.channel_names = GlobalConf.getChannelNames('PSU', self.default_channel_names)
-        self.limit_rows = [
-            CurrentLimitRow(name, channel, self.setCurrentLimit, input_range=(DefaultParams.psu_current_limit_minimum, DefaultParams.psu_current_limit_maximum))
-            for channel, name in enumerate(self.channel_names)
-        ]
+        # one row per channel (channel of the device and of scripts), the names can be changed by double-clicking them
+        self.channel_names = GlobalConf.getChannelNames('PSU', DefaultParams.psu_channel_names)
+        limit_range = (DefaultParams.psu_current_limit_minimum, DefaultParams.psu_current_limit_maximum)
+        self.limit_rows = []
+        for channel, name in enumerate(self.channel_names):
+            self.limit_rows.append(CurrentLimitRow(name, channel, self.setCurrentLimit, input_range=limit_range))
         self.channel_rows = [
             VoltageChannelRow(
                 self.control_grid,
@@ -177,7 +182,12 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
 
         # Time
         self.label_ramp_time = QLabel('Time [min]')
-        self.spinbox_ramp_time = SpinBox(default=self.time_ramp_default, step_size=1, input_range=(0, DefaultParams.psu_time_ramp_maximum), buttons=False)
+        self.spinbox_ramp_time = SpinBox(
+            default=self.time_ramp_default,
+            step_size=1,
+            input_range=(0, DefaultParams.psu_time_ramp_maximum),
+            buttons=False
+        )
         self.spinbox_ramp_time.setToolTip('Duration of the software voltage ramp in minutes')
         self.ramp_grid.addWidgets(
             self.label_ramp_time,
@@ -224,7 +234,7 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
             self.button_ramp
         )
 
-        # grouped items (the device callbacks work with these lists)
+        # grouped lists for the device callbacks
         self.all_channels_selector = '0-3'
         self.indicators = [row.indicator for row in self.channel_rows]
         self.status_voltages = [row.status_voltage for row in self.channel_rows]
@@ -243,14 +253,17 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
     def updateLoop(self):
         """Called by timer; Updates actual voltages"""
 
-        self.status_reading_age.setAge(self.device_wrapper.threaded_connection.secondsSinceLastResult(), self.indicator_connection.value())
+        reading_age = self.device_wrapper.threaded_connection.secondsSinceLastResult()
+        self.status_reading_age.setAge(reading_age, self.indicator_connection.value())
 
         if not self.checkConnection(False):
             return
 
         def checkVoltageOn(states: list[float]):
+            """Shows which outputs are on"""
+
             if len(states) != len(self.indicators) != len(self.status_voltages):
-                GlobalConf.logger.error(f'High voltage indicators cannot be set, non matching length: expected len = {len(self.indicators)}, got len = {len(states)}')
+                GlobalConf.logger.error(f'High voltage indicators cannot be set, expected {len(self.indicators)} values, got {len(states)}')
                 return
 
             for indicator, status_voltage, state in zip(self.indicators, self.status_voltages, states):
@@ -266,12 +279,14 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
         )
 
         def measureVoltage(voltages: list[float]):
+            """Shows the measured voltages"""
+
             if len(voltages) != len(self.status_voltages):
-                GlobalConf.logger.error(f'Measured voltages cannot be set, non matching length: expected len = {len(self.status_voltages)}, got len = {len(voltages)}')
+                GlobalConf.logger.error(f'Measured voltages cannot be set, expected {len(self.status_voltages)} values, got {len(voltages)}')
                 return
 
-            if any([0 if isinstance(voltage, float) else 1 for voltage in voltages]):
-                GlobalConf.logger.error(f'Measured voltages cannot be set, types of currents are: {[type(voltage) for voltage in voltages]}, expected only <float>s')
+            if not all(isinstance(voltage, float) for voltage in voltages):
+                GlobalConf.logger.error(f'Measured voltages cannot be set, types of voltages are: {[type(voltage) for voltage in voltages]}, expected only <float>s')
                 return
 
             for status_voltage, voltage in zip(self.status_voltages, voltages):
@@ -283,15 +298,18 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
         )
 
         def measureCurrent(currents: list[float]):
-            if len(currents) != len(self.status_currents) != len(self.indicator_limits) != len(self.spinbox_limit_currents):
-                GlobalConf.logger.error(f'Measured currents cannot be set, non matching length: expected len = {len(self.status_currents)}, got len = {len(currents)}')
+            """Shows the measured currents and if a current limit is reached"""
+
+            if len(currents) != len(self.status_currents):
+                GlobalConf.logger.error(f'Measured currents cannot be set, expected {len(self.status_currents)} values, got {len(currents)}')
                 return
 
-            if any([0 if isinstance(current, float) else 1 for current in currents]):
+            if not all(isinstance(current, float) for current in currents):
                 GlobalConf.logger.error(f'Measured currents cannot be set, types of currents are: {[type(current) for current in currents]}, expected only <float>s')
                 return
 
-            for status_current, indicator_limit, spinbox_limit_current, current in zip(self.status_currents, self.indicator_limits, self.spinbox_limit_currents, currents):
+            rows = zip(self.status_currents, self.indicator_limits, self.spinbox_limit_currents, currents)
+            for status_current, indicator_limit, spinbox_limit_current, current in rows:
                 status_current.setValue(current)
                 indicator_limit.setValue(current >= spinbox_limit_current.value() / 1000)
 
@@ -301,8 +319,10 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
         )
 
         def checkPolarity(polarities: list[bool]):
+            """Shows the polarities of the channels"""
+
             if len(polarities) != len(self.button_polarities):
-                GlobalConf.logger.error(f'Measured polarities cannot be set, non matching length: expected len = {len(self.button_polarities)}, got len = {len(polarities)}')
+                GlobalConf.logger.error(f'Measured polarities cannot be set, expected {len(self.button_polarities)} values, got {len(polarities)}')
                 return
 
             for button_polarity, polarity in zip(self.button_polarities, polarities):
@@ -321,8 +341,10 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
 
         self.updateLoop()
 
-        # limit the input fields to the nominal values of the channels (before the set values are read)
+        # input fields limited to the nominal values of the channels (before the set values are read)
         def nominalVoltages(voltages: list[float]):
+            """Limits the voltage fields to the nominal voltages"""
+
             maxima = nominalMaxima(voltages, len(self.channel_rows), [self.voltage_maximum] * len(self.channel_rows))
             if maxima is None:
                 return
@@ -336,7 +358,10 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
         )
 
         def nominalCurrents(currents: list[float]):
-            maxima = nominalMaxima(currents, len(self.limit_rows), [DefaultParams.psu_current_limit_maximum] * len(self.limit_rows), 1000)
+            """Limits the current limit fields to the nominal currents"""
+
+            preferences = [DefaultParams.psu_current_limit_maximum] * len(self.limit_rows)
+            maxima = nominalMaxima(currents, len(self.limit_rows), preferences, 1000)
             if maxima is None:
                 return
             for row, maximum in zip(self.limit_rows, maxima):
@@ -348,8 +373,10 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
         )
 
         def readVoltage(voltages: list[float]):
+            """Shows the set voltages of the device"""
+
             if len(voltages) != len(self.spinbox_voltages) != len(self.status_voltages):
-                GlobalConf.logger.error(f'Set voltages cannot be set, non matching length: expected len = {len(self.spinbox_voltages)}, got len = {len(voltages)}')
+                GlobalConf.logger.error(f'Set voltages cannot be set, expected {len(self.spinbox_voltages)} values, got {len(voltages)}')
                 return
 
             for spinbox_voltage, status_voltage, voltage in zip(self.spinbox_voltages, self.status_voltages, voltages):
@@ -363,8 +390,10 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
         )
 
         def readCurrentLimit(currents: list[float]):
+            """Shows the current limits of the device in mA"""
+
             if len(currents) != len(self.spinbox_limit_currents):
-                GlobalConf.logger.error(f'Set currents cannot be set, non matching length: expected len = {len(self.spinbox_limit_currents)}, got len = {len(currents)}')
+                GlobalConf.logger.error(f'Set currents cannot be set, expected {len(self.spinbox_limit_currents)} values, got {len(currents)}')
                 return
 
             for (spinbox_limit_current, current) in zip(self.spinbox_limit_currents, currents):
@@ -439,7 +468,7 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
 
     def setPolarity(self, channel: int, polarity: bool):
         """
-        Sets output state to specified channel
+        Sets the polarity of a channel (only if its output is off)
 
         :param channel: channel to be set
         :param polarity: polarity (True: positive, False: negative) to be set
@@ -579,11 +608,12 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
     def renameChannel(self, channel: int):
         """Asks for a new name of a channel (double-click on its name), stored in the settings"""
 
-        name = askChannelName(self.parentWidget(), 'PSU', channel, self.channel_names[channel], self.default_channel_names[channel])
+        default = DefaultParams.psu_channel_names[channel]
+        name = askChannelName(self.parentWidget(), 'PSU', channel, self.channel_names[channel], default)
         if name is None:
             return
         GlobalConf.setChannelName('PSU', channel, name)
-        self.channel_names[channel] = name or self.default_channel_names[channel]
+        self.channel_names[channel] = name or default
         self.channel_rows[channel].setName(self.channel_names[channel])
         self.publishChannelNames()
         GlobalConf.logger.info(f'PSU: channel {channel} renamed to "{self.channel_names[channel]}"')
@@ -683,7 +713,8 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
 
         if time_remaining > 0:
             self.status_remaining_ramp.setValue(time_remaining / 60)
-            new_voltage = self.ramp_start_voltage - (self.ramp_start_voltage - self.spinbox_ramp_voltage.value()) * time_spent / time_available
+            voltage_change = self.ramp_start_voltage - self.spinbox_ramp_voltage.value()
+            new_voltage = self.ramp_start_voltage - voltage_change * time_spent / time_available
         else:
             new_voltage = self.spinbox_ramp_voltage.value()
             self.stopRampVoltage()

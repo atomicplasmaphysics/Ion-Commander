@@ -1,7 +1,7 @@
 from typing import Callable
 
 
-from PyQt6.QtWidgets import QLabel, QInputDialog
+from PyQt6.QtWidgets import QLabel, QInputDialog, QWidget
 
 
 from Config.GlobalConf import GlobalConf
@@ -67,24 +67,32 @@ class VoltageChannelRow:
         self.button_polarity: PolarityButton | None = None
         if set_polarity is not None:
             self.button_polarity = PolarityButton(connected_buttons=False)
-            self.button_polarity.setToolTip(f'Polarity of {name} (can only be changed if the output is off)')
             self.button_polarity.pressed.connect(lambda state: set_polarity(self.channel, state))
 
-        self.spinbox_voltage = DoubleSpinBox(default=0, step_size=voltage_step, input_range=(0, voltage_maximum), decimals=voltage_decimals, buttons=False)
-        self.spinbox_voltage.setToolTip(f'Set voltage of {name} in {voltage_unit} (press enter to apply)')
+        self.spinbox_voltage = DoubleSpinBox(
+            default=0,
+            step_size=voltage_step,
+            input_range=(0, voltage_maximum),
+            decimals=voltage_decimals,
+            buttons=False
+        )
         self.spinbox_voltage.editingFinished.connect(lambda: set_voltage(self.channel, self.spinbox_voltage.value()))
 
         self.status_voltage = DisplayLabel(value=0, unit=voltage_unit, target_value=0, deviation=voltage_deviation)
-        self.status_voltage.setToolTip(f'Measured voltage of {name} (red if it deviates more than {voltage_deviation} {voltage_unit} from the set voltage)')
 
         self.status_current: DisplayLabel | None = None
         if show_current:
             current_kwargs = {} if current_decimals is None else {'decimals': current_decimals}
-            self.status_current = DisplayLabel(value=0, unit='A', target_value=0, deviation=current_maximum, enable_prefix=current_prefix, **current_kwargs)
-            self.status_current.setToolTip(f'Measured current of {name}')
+            self.status_current = DisplayLabel(
+                value=0,
+                unit='A',
+                target_value=0,
+                deviation=current_maximum,
+                enable_prefix=current_prefix,
+                **current_kwargs
+            )
 
         self.indicator = LedButton()
-        self.indicator.setToolTip(f'Output of {name} is on (green) or off. Click to switch it on/off')
         self.indicator.clicked.connect(lambda: set_output(self.channel, not self.indicator.value()))
 
         widgets = [self.label]
@@ -176,7 +184,13 @@ class CurrentLimitRow:
         self.name = name
         self.channel = channel
 
-        self.spinbox_limit =DoubleSpinBox(default=input_range[0], step_size=0.001, input_range=input_range, decimals=3, buttons=False)
+        self.spinbox_limit = DoubleSpinBox(
+            default=input_range[0],
+            step_size=0.001,
+            input_range=input_range,
+            decimals=3,
+            buttons=False
+        )
         self.spinbox_limit.setToolTip(f'Current limit of {name} in mA (range {input_range[0]} ... {input_range[1]} mA)')
         self.spinbox_limit.editingFinished.connect(lambda: set_current_limit(self.channel, self.spinbox_limit.value()))
         self.indicator_limit = IndicatorLed(on_color=Colors.color_red)
@@ -190,13 +204,14 @@ class CurrentLimitRow:
         """
 
         self.spinbox_limit.setMaximum(maximum)
-        self.spinbox_limit.setToolTip(f'Current limit of {self.name} in mA (range {self.spinbox_limit.minimum():g} ... {maximum:g} mA)')
+        self.setName(self.name)
 
     def setName(self, name: str):
         """Changes the name of the channel in the tooltips"""
 
         self.name = name
-        self.spinbox_limit.setToolTip(f'Current limit of {name} in mA (range {self.spinbox_limit.minimum():g} ... {self.spinbox_limit.maximum():g} mA)')
+        minimum, maximum = self.spinbox_limit.minimum(), self.spinbox_limit.maximum()
+        self.spinbox_limit.setToolTip(f'Current limit of {name} in mA (range {minimum:g} ... {maximum:g} mA)')
         self.indicator_limit.setToolTip(f'Red if the measured current of {name} reached the limit')
 
     def updateCurrent(self, current: float):
@@ -215,7 +230,7 @@ class CurrentLimitRow:
         self.indicator_limit.setValue(False)
 
 
-def askChannelName(parent, device: str, number: int, current: str, default: str) -> str | None:
+def askChannelName(parent: QWidget | None, device: str, number: int, current: str, default: str) -> str | None:
     """
     Asks for a new name of a channel
 
@@ -236,10 +251,10 @@ def askChannelName(parent, device: str, number: int, current: str, default: str)
     return name.strip() if ok else None
 
 
-def nominalMaxima(nominals, count: int, maxima: list[float], factor: float = 1) -> list[float] | None:
+def nominalMaxima(nominals: list[float] | object, count: int, maxima: list[float], factor: float = 1) -> list[float] | None:
     """
-    Maxima of the input fields from the nominal values of the channels (:READ:VOLT:NOM?, :READ:CURR:NOM?): the smaller
-    one of the maximum from the preferences and the absolute nominal value (negative channels report negative values)
+    Maxima of the input fields from the nominal values of the channels (:READ:VOLT:NOM?, :READ:CURR:NOM?):
+    the smaller one of the preference and the absolute nominal value (negative channels report negative values)
 
     :param nominals: nominal values reported by the device (list, one per channel)
     :param count: expected number of channels
@@ -251,5 +266,11 @@ def nominalMaxima(nominals, count: int, maxima: list[float], factor: float = 1) 
     if not isinstance(nominals, list) or len(nominals) != count:
         GlobalConf.logger.error(f'Nominal values cannot be used, expected {count} values, got {nominals!r}')
         return None
-    # invalid answers (-1) or 0 keep the maximum of the preferences
-    return [min(maximum, abs(nominal) * factor) if abs(nominal) > 0 and nominal != -1 else maximum for nominal, maximum in zip(nominals, maxima)]
+    result = []
+    for nominal, maximum in zip(nominals, maxima):
+        # invalid answers (-1) or 0 keep the maximum of the preferences
+        if abs(nominal) > 0 and nominal != -1:
+            result.append(min(maximum, abs(nominal) * factor))
+        else:
+            result.append(maximum)
+    return result

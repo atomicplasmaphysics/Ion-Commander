@@ -53,6 +53,7 @@ class DefaultParams:
     psu_ramp_speed_maximum = 20.
     psu_time_ramp_default = 15
     psu_time_ramp_maximum = 600
+    psu_channel_names = ['MCP Front/Back', 'Anode', 'Cathode LSD', 'Focus LSD']
 
     # EBIS parameters (voltages in V, current limits in mA, heating in A, ramp speed in %/s)
     ebis_voltage_deviation = 5
@@ -318,7 +319,7 @@ class GlobalConf:
     title = 'Ion Commander'
 
     # version (only set here)
-    version = '0.1.161'
+    version = '0.1.162'
 
     # logger
     logger = logging.getLogger(title)

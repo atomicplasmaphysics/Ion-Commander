@@ -1,4 +1,5 @@
 from typing import NamedTuple
+from enum import Enum
 
 
 from PyQt6.QtCore import Qt, pyqtSignal
@@ -10,13 +11,23 @@ from PyQt6.QtWidgets import (
 
 
 class DifferenceViolation(NamedTuple):
-    """Potential difference between two channels that is larger than allowed"""
-    channel: int  # channel that is set
-    other: int  # other channel
-    potential: float  # new potential of the channel in V
-    other_potential: float  # potential of the other channel in V
-    difference: float  # absolute difference in V
-    limit: float  # allowed absolute difference in V
+    """
+    Potential difference between two channels that is larger than allowed
+
+    :param channel: channel that is set
+    :param other: other channel
+    :param potential: new potential of the channel in V
+    :param other_potential: potential of the other channel in V
+    :param difference: absolute difference in V
+    :param limit: allowed absolute difference in V
+    """
+
+    channel: int
+    other: int
+    potential: float
+    other_potential: float
+    difference: float
+    limit: float
 
 
 def differenceKey(channel_a: int, channel_b: int) -> tuple[int, int]:
@@ -24,7 +35,12 @@ def differenceKey(channel_a: int, channel_b: int) -> tuple[int, int]:
     return min(channel_a, channel_b), max(channel_a, channel_b)
 
 
-def checkDifferences(channel: int, potential: float, potentials: list[float], limits: dict[tuple[int, int], float]) -> list[DifferenceViolation]:
+def checkDifferences(
+    channel: int,
+    potential: float,
+    potentials: list[float],
+    limits: dict[tuple[int, int], float]
+) -> list[DifferenceViolation]:
     """
     Checks the potential differences of a channel to all other channels
 
@@ -56,14 +72,19 @@ def formatVoltage(voltage: float) -> str:
     return f'{voltage:.6g} V'
 
 
-class DifferenceAnswer:
+class DifferenceAnswer(Enum):
     """Answers of the warning dialog <askDifferenceViolation>"""
-    set_anyway = 'set'
-    abort = 'abort'
-    edit_limits = 'edit'
+
+    SET_ANYWAY = 'set'
+    ABORT = 'abort'
+    EDIT_LIMITS = 'edit'
 
 
-def askDifferenceViolation(parent, names: list[str], violations: list[DifferenceViolation]) -> str:
+def askDifferenceViolation(
+    parent: QWidget | None,
+    names: list[str],
+    violations: list[DifferenceViolation]
+) -> DifferenceAnswer:
     """
     Warning dialog if a voltage would exceed allowed potential differences: set anyway, abort or edit the limits
 
@@ -74,20 +95,15 @@ def askDifferenceViolation(parent, names: list[str], violations: list[Difference
     """
 
     channel = violations[0].channel
-    lines = [
-        f'<li>{names[violation.other]} ({formatVoltage(violation.other_potential)}): difference '
-        f'<b>{formatVoltage(violation.difference)}</b>, allowed {formatVoltage(violation.limit)}</li>'
-        for violation in violations
-    ]
+    lines = []
+    for violation in violations:
+        lines.append(f'<li>{names[violation.other]} ({formatVoltage(violation.other_potential)}): difference <b>{formatVoltage(violation.difference)}</b>, allowed {formatVoltage(violation.limit)}</li>')
 
     msg_box = QMessageBox(parent)
     msg_box.setIcon(QMessageBox.Icon.Warning)
     msg_box.setWindowTitle('Potential difference too large!')
     msg_box.setText(f'Setting <b>{names[channel]}</b> to <b>{formatVoltage(violations[0].potential)}</b> exceeds the allowed potential difference:')
-    msg_box.setInformativeText(
-        f'<ul>{"".join(lines)}</ul>'
-        'The voltage is only sent with "Set anyway". "Abort" restores the previous value.'
-    )
+    msg_box.setInformativeText(f'<ul>{"".join(lines)}</ul>The voltage is only sent with "Set anyway". "Abort" restores the previous value.')
     button_set = msg_box.addButton('Set anyway', QMessageBox.ButtonRole.AcceptRole)
     button_set.setToolTip('Send the voltage to the device although the difference is too large')
     button_edit = msg_box.addButton('Edit limits...', QMessageBox.ButtonRole.ActionRole)
@@ -100,10 +116,10 @@ def askDifferenceViolation(parent, names: list[str], violations: list[Difference
 
     clicked = msg_box.clickedButton()
     if clicked is button_set:
-        return DifferenceAnswer.set_anyway
+        return DifferenceAnswer.SET_ANYWAY
     if clicked is button_edit:
-        return DifferenceAnswer.edit_limits
-    return DifferenceAnswer.abort
+        return DifferenceAnswer.EDIT_LIMITS
+    return DifferenceAnswer.ABORT
 
 
 class PotentialDifferenceTable(QWidget):
@@ -121,7 +137,14 @@ class PotentialDifferenceTable(QWidget):
     # the check was switched on/off or a cell was edited by the user (not emitted by <setValues>)
     edited = pyqtSignal()
 
-    def __init__(self, names: list[str], enabled: bool, limits: dict[tuple[int, int], float], parent=None, applied: str = 'Applied immediately after saving.'):
+    def __init__(
+        self,
+        names: list[str],
+        enabled: bool,
+        limits: dict[tuple[int, int], float],
+        parent: QWidget | None = None,
+        applied: str = 'Applied immediately after saving.'
+    ):
         super().__init__(parent)
         self.names = list(names)
         # cells are filled by the program (no <edited>)
@@ -132,20 +155,13 @@ class PotentialDifferenceTable(QWidget):
         self.setLayout(self.main_layout)
 
         self.checkbox_enabled = QCheckBox('Check the potential differences when a voltage is set')
-        self.checkbox_enabled.setToolTip(
-            'On: setting a voltage that exceeds an allowed difference shows a warning (set anyway, abort or edit the limits).\n'
-            'Off: the table is ignored.'
-        )
+        self.checkbox_enabled.setToolTip('On: setting a voltage that exceeds an allowed difference shows a warning (set anyway, abort or edit the limits).\nOff: the table is ignored.')
         self.checkbox_enabled.setChecked(enabled)
         self.checkbox_enabled.toggled.connect(self.updateEnabled)
         self.checkbox_enabled.toggled.connect(lambda _: self.edited.emit())
         self.main_layout.addWidget(self.checkbox_enabled)
 
-        self.label_info = QLabel(
-            'Maximum absolute voltage difference between two channels in V (empty: no limit). '
-            'The set values are compared, a channel of a negative module (e.g. the cathode) counts as negative potential. '
-            + applied
-        )
+        self.label_info = QLabel(f'Maximum absolute voltage difference between two channels in V (empty: no limit). The set values are compared, a channel of a negative module (e.g. the cathode) counts as negative potential. {applied}')
         self.label_info.setWordWrap(True)
         self.main_layout.addWidget(self.label_info)
 
@@ -160,8 +176,10 @@ class PotentialDifferenceTable(QWidget):
         self.table.setToolTip('Maximum absolute voltage difference between the channel of the row and the channel of the column in V (empty: no limit)')
 
         # tint of the text color on the background: visible in the light and the dark theme
-        base, text = self.palette().color(QPalette.ColorRole.Base), self.palette().color(QPalette.ColorRole.Text)
-        disabled_brush = QBrush(QColor(*(round(0.8 * b + 0.2 * t) for b, t in zip(base.getRgb()[:3], text.getRgb()[:3]))))
+        base = self.palette().color(QPalette.ColorRole.Base).getRgb()[:3]
+        text = self.palette().color(QPalette.ColorRole.Text).getRgb()[:3]
+        tint = [round(0.8 * base_part + 0.2 * text_part) for base_part, text_part in zip(base, text)]
+        disabled_brush = QBrush(QColor(*tint))
         self.loading = True
         for row in range(count - 1):
             for column in range(count - 1):
@@ -236,6 +254,7 @@ class PotentialDifferenceTable(QWidget):
 
     def itemEdited(self, _item: QTableWidgetItem):
         """A cell was edited by the user"""
+
         if not self.loading:
             self.edited.emit()
 
@@ -294,7 +313,13 @@ class PotentialDifferenceDialog(QDialog):
     :param limits: {(channel a, channel b): maximum absolute difference in V}
     """
 
-    def __init__(self, parent, names: list[str], enabled: bool, limits: dict[tuple[int, int], float]):
+    def __init__(
+        self,
+        parent: QWidget | None,
+        names: list[str],
+        enabled: bool,
+        limits: dict[tuple[int, int], float]
+    ):
         super().__init__(parent)
         self.setWindowTitle('Allowed potential differences')
         self.setMinimumWidth(550)
@@ -302,7 +327,12 @@ class PotentialDifferenceDialog(QDialog):
         self.main_layout = QVBoxLayout()
         self.setLayout(self.main_layout)
 
-        self.table = PotentialDifferenceTable(names, enabled, limits, applied='Used immediately after "Save" (the same table is at the bottom of the EBIS panel).')
+        self.table = PotentialDifferenceTable(
+            names,
+            enabled,
+            limits,
+            applied='Used immediately after "Save" (the same table is at the bottom of the EBIS panel).'
+        )
         self.main_layout.addWidget(self.table)
 
         buttons_layout = QHBoxLayout()
@@ -326,7 +356,8 @@ class PotentialDifferenceDialog(QDialog):
 
         limits, errors = self.table.limits()
         if errors:
-            QMessageBox.warning(self, 'Invalid values!', 'Some values are invalid, nothing was saved:\n' + '\n'.join(errors))
+            error_text = '\n'.join(errors)
+            QMessageBox.warning(self, 'Invalid values!', f'Some values are invalid, nothing was saved:\n{error_text}')
             return
         self.result_values = (self.table.enabled(), limits)
         self.accept()
