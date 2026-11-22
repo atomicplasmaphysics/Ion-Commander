@@ -1,4 +1,5 @@
 from math import ceil
+from enum import Enum
 from time import monotonic, time
 from typing import Callable, Iterable
 
@@ -37,12 +38,36 @@ from Connection.Threaded import (
 )
 
 
-# types of gauges on the ADC: {name: (voltage to pressure function, input range as (maximum, minimum))}
-pressure_gauge_types = {
-    'Thyracont': (thyracontVoltageToPressure, (1E3, 5E-10)),
-    'TPG300 Pirani': (lambda voltage: tpg300VoltageToPressure(voltage, TPG300Type.Pirani), (1E3, 5E-3)),
-    'TPG300 Cold Cathode': (lambda voltage: tpg300VoltageToPressure(voltage, TPG300Type.ColdCathod), (1E-2, 5E-9)),
-}
+class PressureGaugeType(Enum):
+    """Types of gauges with an analog output on the ADC, the value is the name shown and stored in the settings"""
+
+    Thyracont = 'Thyracont'
+    TPG300Pirani = 'TPG300 Pirani'
+    TPG300ColdCathode = 'TPG300 Cold Cathode'
+
+    def voltageToPressure(self, voltage: float) -> float:
+        """
+        Converts the voltage of the analog output to the pressure
+
+        :param voltage: voltage in V
+        :return: pressure in mbar
+        """
+
+        if self is PressureGaugeType.TPG300Pirani:
+            return tpg300VoltageToPressure(voltage, TPG300Type.Pirani)
+        if self is PressureGaugeType.TPG300ColdCathode:
+            return tpg300VoltageToPressure(voltage, TPG300Type.ColdCathod)
+        return thyracontVoltageToPressure(voltage)
+
+    @property
+    def input_range(self) -> tuple[float, float]:
+        """Input range of the pressure widget as (maximum, minimum) in mbar"""
+
+        if self is PressureGaugeType.TPG300Pirani:
+            return 1E3, 5E-3
+        if self is PressureGaugeType.TPG300ColdCathode:
+            return 1E-2, 5E-9
+        return 1E3, 5E-10
 
 
 class PressureGaugeBox(QGroupBox):
@@ -400,10 +425,10 @@ class PressureLucidControl(PressureSource):
 
     # channel: (name, type of gauge), used until the gauges are changed in the GUI
     default_gauges = {
-        0: ('PITBUL', 'Thyracont'),
-        1: ('LSD', 'Thyracont'),
-        2: ('ESD', 'Thyracont'),
-        3: ('Pre-Vacuum', 'TPG300 Pirani'),
+        0: ('PITBUL', PressureGaugeType.Thyracont),
+        1: ('LSD', PressureGaugeType.Thyracont),
+        2: ('ESD', PressureGaugeType.Thyracont),
+        3: ('Pre-Vacuum', PressureGaugeType.TPG300Pirani),
     }
     channels = tuple(default_gauges)
 
@@ -416,7 +441,7 @@ class PressureLucidControl(PressureSource):
         )
 
         self.device_wrapper = DeviceMixedPressureWrapper()
-        self.gauge_types: dict[int, str] = {}
+        self.gauge_types: dict[int, PressureGaugeType] = {}
 
     @property
     def threaded_connection(self) -> ThreadedConnection:
@@ -429,16 +454,18 @@ class PressureLucidControl(PressureSource):
         self.device_wrapper.threaded_connection = threaded_connection
 
     @classmethod
-    def gaugeConfiguration(cls) -> dict[int, tuple[str, str]]:
+    def gaugeConfiguration(cls) -> dict[int, tuple[str, PressureGaugeType]]:
         """Returns the gauges as {channel: (name, type of gauge)}, invalid entries are ignored"""
 
         stored = GlobalConf.getPressureGauges()
         if stored is None:
             return dict(cls.default_gauges)
+
+        types = {gauge_type.value: gauge_type for gauge_type in PressureGaugeType}
         gauges = {}
-        for channel, gauge in stored.items():
-            if channel in cls.channels and gauge[1] in pressure_gauge_types:
-                gauges[channel] = gauge
+        for channel, (name, gauge_type) in stored.items():
+            if channel in cls.channels and gauge_type in types:
+                gauges[channel] = (name, types[gauge_type])
         return gauges
 
     def voltageFunction(self, channel: int) -> Callable[[float], float]:
@@ -448,7 +475,7 @@ class PressureLucidControl(PressureSource):
         :param channel: channel of the ADC
         """
 
-        return pressure_gauge_types[self.gauge_types.get(channel, 'Thyracont')][0]
+        return self.gauge_types.get(channel, PressureGaugeType.Thyracont).voltageToPressure
 
     def createConnection(self, comport: str) -> MixedPressureConnection:
         """
@@ -463,12 +490,12 @@ class PressureLucidControl(PressureSource):
         """Returns the threaded connection of the opened ADC"""
         return ThreadedMixedPressureConnection(self.connection, self.connectionLost)
 
-    def setGaugeType(self, channel: int, gauge_type: str):
+    def setGaugeType(self, channel: int, gauge_type: PressureGaugeType):
         """
         Sets the type of gauge of a channel, valid immediately
 
         :param channel: channel of the ADC
-        :param gauge_type: type of gauge, key of <pressure_gauge_types>
+        :param gauge_type: type of gauge
         """
 
         self.gauge_types[channel] = gauge_type
@@ -707,7 +734,10 @@ class PressureAddGaugeDialog(QDialog):
         self.main_layout.addRow('Name', self.line_name)
 
         self.label_type = QLabel('Type')
-        self.combobox_type = ComboBox(entries=list(pressure_gauge_types))
+        self.combobox_type = ComboBox(
+            entries=[gauge_type.value for gauge_type in PressureGaugeType],
+            entries_save=list(PressureGaugeType)
+        )
         self.main_layout.addRow(self.label_type, self.combobox_type)
 
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -930,13 +960,13 @@ class PressureVBoxLayout(QVBoxLayout):
         if self.title_layout is not None:
             self.title_layout.updateBodyMinimumWidth()
 
-    def _createLucidControlGauge(self, channel: int, name: str, gauge_type: str):
+    def _createLucidControlGauge(self, channel: int, name: str, gauge_type: PressureGaugeType):
         """
         Creates the group box of a gauge on the ADC, sorted by channel
 
         :param channel: channel of the ADC
         :param name: name of gauge
-        :param gauge_type: type of gauge, key of <pressure_gauge_types>
+        :param gauge_type: type of gauge
         """
 
         gauge = PressureGaugeBox(
@@ -948,8 +978,11 @@ class PressureVBoxLayout(QVBoxLayout):
         )
         gauge.key_text = PressureTable.gaugeADC(channel)
         gauge.history.clicked.connect(lambda: self.history_requested.emit(gauge.name))
-        types = list(pressure_gauge_types)
-        gauge.combobox_type = ComboBox(entries=types, default=types.index(gauge_type))
+        gauge.combobox_type = ComboBox(
+            entries=[gauge_type.value for gauge_type in PressureGaugeType],
+            entries_save=list(PressureGaugeType),
+            default=list(PressureGaugeType).index(gauge_type)
+        )
         gauge.combobox_type.setToolTip('Type of the gauge, used to convert the voltage of the channel to the pressure')
         gauge.combobox_type.currentIndexChanged.connect(lambda: self.gaugeTypeChanged(channel))
         # the width does not depend on the longest type, the list still shows the full names
@@ -962,7 +995,7 @@ class PressureVBoxLayout(QVBoxLayout):
         self.lucid_control.gauges[channel] = gauge
         self.lucid_control.gauges = dict(sorted(self.lucid_control.gauges.items()))
         self.lucid_control.setGaugeType(channel, gauge_type)
-        gauge.pressure_widget.setInputRange(pressure_gauge_types[gauge_type][1])
+        gauge.pressure_widget.setInputRange(gauge_type.input_range)
 
     def _createRS485Gauge(self, address: int, name: str):
         """
@@ -1034,7 +1067,7 @@ class PressureVBoxLayout(QVBoxLayout):
 
         lucid_control_gauges = {}
         for channel, gauge in self.lucid_control.gauges.items():
-            lucid_control_gauges[channel] = (gauge.name, gauge.combobox_type.getValue(text=True))
+            lucid_control_gauges[channel] = (gauge.name, gauge.combobox_type.getValue(save=True).value)
         GlobalConf.updatePressureGauges(lucid_control_gauges)
         GlobalConf.updatePressureRS485Gauges({address: gauge.name for address, gauge in self.rs485.gauges.items()})
         self.gauges_changed.emit(old_name, new_name)
@@ -1063,7 +1096,7 @@ class PressureVBoxLayout(QVBoxLayout):
         if dialog.isRS485():
             self._createRS485Gauge(dialog.key(), name)
         else:
-            self._createLucidControlGauge(dialog.key(), name, dialog.combobox_type.getValue(text=True))
+            self._createLucidControlGauge(dialog.key(), name, dialog.combobox_type.getValue(save=True))
         self.arrangeGauges()
         self._gaugesChanged()
         if self.title_layout is not None:
@@ -1134,7 +1167,7 @@ class PressureVBoxLayout(QVBoxLayout):
         """
 
         gauge = self.lucid_control.gauges[channel]
-        new_type = gauge.combobox_type.getValue(text=True)
+        new_type = gauge.combobox_type.getValue(save=True)
         old_type = self.lucid_control.gauge_types[channel]
         if new_type == old_type:
             return
@@ -1143,20 +1176,21 @@ class PressureVBoxLayout(QVBoxLayout):
             answer = QMessageBox.question(
                 None,
                 'Gauge is used by the interlock!',
-                f'"{gauge.name}" is used by the EBIS pressure interlock, a wrong type means wrong pressures for the interlock.\n\nChange the type to {new_type}?',
+                f'"{gauge.name}" is used by the EBIS pressure interlock, a wrong type means wrong pressures for the interlock.\n\nChange the type to {new_type.value}?',
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No
             )
             if answer != QMessageBox.StandardButton.Yes:
                 gauge.combobox_type.blockSignals(True)
-                gauge.combobox_type.setCurrentIndex(list(pressure_gauge_types).index(old_type))
+                gauge.combobox_type.setCurrentIndex(list(PressureGaugeType).index(old_type))
                 gauge.combobox_type.blockSignals(False)
                 return
 
         self.lucid_control.setGaugeType(channel, new_type)
-        gauge.pressure_widget.setInputRange(pressure_gauge_types[new_type][1])
-        GlobalConf.logger.info(f'Pressure: Type of "{gauge.name}" changed from {old_type} to {new_type}')
-        EventLog.log('Pressure', 'gauge_type_changed', f'Type of "{gauge.name}" changed from {old_type} to {new_type}')
+        gauge.pressure_widget.setInputRange(new_type.input_range)
+        text = f'Type of "{gauge.name}" changed from {old_type.value} to {new_type.value}'
+        GlobalConf.logger.info(f'Pressure: {text}')
+        EventLog.log('Pressure', 'gauge_type_changed', text)
         self._gaugesChanged()
 
     def scan(self):
