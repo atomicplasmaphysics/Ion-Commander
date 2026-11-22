@@ -15,14 +15,19 @@ from DB.db import DB
 
 from Socket.CommandServer import DeviceISEGWrapper
 
-from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, LedButton, DoubleSpinBox, DisplayLabel, ComboBox, ScientificDoubleSpinBox, ReadingAgeLabel
+from Utility.Layouts import (
+    ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, LedButton, DoubleSpinBox, DisplayLabel, ComboBox,
+    ScientificDoubleSpinBox, ReadingAgeLabel
+)
 from Utility.AutoReconnect import AutoReconnect
 from Utility.BackgroundConnect import BackgroundConnect
 from Utility.Dialogs import showMessageBox
 from Utility.ChannelRows import askChannelName, nominalMaxima, VoltageChannelRow, CurrentLimitRow
 from Utility.Interlock import PressureInterlock, InterlockLimits, InterlockResult
 from Utility.Icons import getIcon
-from Utility.PotentialDifferences import checkDifferences, askDifferenceViolation, DifferenceAnswer, PotentialDifferenceTable, PotentialDifferenceDialog
+from Utility.PotentialDifferences import (
+    checkDifferences, askDifferenceViolation, DifferenceAnswer, PotentialDifferenceTable, PotentialDifferenceDialog
+)
 
 from Connection.USBPorts import getComports
 from Connection.ISEG import ISEGConnection
@@ -32,6 +37,8 @@ from Windows.Pressure import PressureVBoxLayout
 
 
 class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
+    """Panel of the EBIS power supply (ISEG MICC): potentials, cathode heating, pressure interlock and potential differences"""
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
@@ -45,18 +52,17 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
 
         # applied set voltages (index = logical channel, 5 is the heating) for the check of the potential differences
         self.set_voltages = [0.] * 6
-        # sign of the potential of the channels (-1: negative module, e.g. the cathode), from the nominal voltages
+        # sign of the potential of the channels (-1: negative module, e.g. the cathode)
         self.channel_polarities = [1] * len(DefaultParams.ebis_channel_names)
-        # the warning of the potential differences is open (the spin box emits editingFinished again when it loses the focus)
+        # warning of the potential differences is open (the spin box emits editingFinished again on focus loss)
         self.difference_warning_active = False
 
-        # automatic reconnect after a lost connection
+        # automatic reconnect after a lost connection, opened in the background
         self.last_port = ''
-        # the serial port and the identification (echo detection) are opened in the background
         self.initBackgroundConnect()
         self.auto_reconnect = AutoReconnect('EBIS', self.reconnect)
 
-        # device wrapper, so the EBIS can be controlled via the CommandServer/Scripts (device name "EBIS")
+        # device wrapper for the CommandServer and scripts (device name "EBIS")
         self.device_wrapper = DeviceISEGWrapper()
         self.connection: None | ISEGConnection = None
         self.threaded_connection = ThreadedDummyConnection()
@@ -125,7 +131,7 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         # High Voltage
         self.label_high_voltage = QLabel('High Voltage')
         self.indicator_high_voltage = LedButton()
-        self.indicator_high_voltage.setToolTip('Green if the general high voltage of the EBIS power supply is enabled. Click to enable/disable it')
+        self.indicator_high_voltage.setToolTip('Green if the general high voltage of the EBIS power supply is enabled. Click to enable or disable it')
         self.indicator_high_voltage.clicked.connect(lambda: self.setGlobalOutput(not self.indicator_high_voltage.value()))
         self.status_high_voltage = QLabel('Disabled')
         self.highvoltage_hbox.addWidget(self.label_high_voltage)
@@ -135,11 +141,14 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
 
         # Speed (:CONF:RAMP:VOLT of the MICC in % of the nominal voltage per second)
         self.label_ramp_speed = QLabel('Ramp speed [%/s]')
-        self.spinbox_advanced_settings_ramp = DoubleSpinBox(default=0, step_size=0.01, input_range=(0, DefaultParams.ebis_ramp_speed_maximum), decimals=3, buttons=False)
-        self.spinbox_advanced_settings_ramp.setToolTip(
-            'Voltage ramp speed of the MICC in % of the nominal voltage per second (applies to all channels, press enter to apply),\n'
-            f'e.g. 1 %/s = 10 V/s for a 1 kV channel (range 0 ... {DefaultParams.ebis_ramp_speed_maximum:g} %/s)'
+        self.spinbox_advanced_settings_ramp = DoubleSpinBox(
+            default=0,
+            step_size=0.01,
+            input_range=(0, DefaultParams.ebis_ramp_speed_maximum),
+            decimals=3,
+            buttons=False
         )
+        self.spinbox_advanced_settings_ramp.setToolTip(f'Voltage ramp speed of the MICC in % of the nominal voltage per second (applies to all channels, press enter to apply),\ne.g. 1 %/s = 10 V/s for a 1 kV channel (range 0 ... {DefaultParams.ebis_ramp_speed_maximum:g} %/s)')
         self.spinbox_advanced_settings_ramp.editingFinished.connect(lambda: self.setRampSpeed(self.spinbox_advanced_settings_ramp.value()))
         self.highvoltage_hbox.addWidget(self.label_ramp_speed)
         self.highvoltage_hbox.addWidget(self.spinbox_advanced_settings_ramp)
@@ -161,22 +170,17 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
             (QLabel('Limit [mA]'), 2)
         )
 
-        # one row per channel (index = logical channel, see <channel_dict> for the physical channels), the names can be
-        # changed by double-clicking them
+        # one row per channel (index = logical channel), the names can be changed by double-clicking them
         self.channel_names = GlobalConf.getChannelNames('EBIS', DefaultParams.ebis_channel_names)
         # the cathode allows a higher current limit than the drift tubes and the repeller
-        self.limit_rows = [
-            CurrentLimitRow(
-                name,
-                channel,
-                self.setCurrentLimit,
-                input_range=(
-                    DefaultParams.ebis_current_limit_minimum,
-                    DefaultParams.ebis_cathode_current_limit_maximum if channel == 0 else DefaultParams.ebis_current_limit_maximum
-                )
-            )
-            for channel, name in enumerate(self.channel_names)
-        ]
+        self.limit_rows = []
+        for channel, name in enumerate(self.channel_names):
+            if channel == 0:
+                limit_maximum = DefaultParams.ebis_cathode_current_limit_maximum
+            else:
+                limit_maximum = DefaultParams.ebis_current_limit_maximum
+            limit_range = (DefaultParams.ebis_current_limit_minimum, limit_maximum)
+            self.limit_rows.append(CurrentLimitRow(name, channel, self.setCurrentLimit, input_range=limit_range))
         self.channel_rows = [
             VoltageChannelRow(
                 self.potential_grid,
@@ -232,7 +236,13 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         # Cathode Heating Current
         self.label_current_6 = QLabel('Current [A]')
         # TODO: enable button here, but it will be stuck on the editingFinished if the warning label overtakes!
-        self.spinbox_current_6 = DoubleSpinBox(default=0, step_size=0.01, input_range=(0, DefaultParams.ebis_heating_current_maximum), decimals=2, buttons=False)
+        self.spinbox_current_6 = DoubleSpinBox(
+            default=0,
+            step_size=0.01,
+            input_range=(0, DefaultParams.ebis_heating_current_maximum),
+            decimals=2,
+            buttons=False
+        )
         self.spinbox_current_6.setToolTip('Set current of the cathode heating in A (press enter to apply). Limited while the pressure interlock is tripped.')
         self.spinbox_current_6.editingFinished.connect(lambda: self.setCurrent(5, self.spinbox_current_6.value()))
         self.status_current_6 = DisplayLabel(value=0, unit='A', target_value=0, deviation=self.current_deviation, decimals=4)
@@ -252,10 +262,7 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
             decimals=2,
             buttons=False
         )
-        self.spinbox_heating_ramp.setToolTip(
-            'Speed of the heating current ramp in A/min when the current is increased (0: set immediately).\n'
-            'Lowering the current (and the pressure interlock) is always immediate.'
-        )
+        self.spinbox_heating_ramp.setToolTip('Speed of the heating current ramp in A/min when the current is increased (0: set immediately).\nLowering the current (and the pressure interlock) is always immediate.')
         self.spinbox_heating_ramp.editingFinished.connect(self.saveHeatingRamp)
         self.status_heating_ramp = QLabel('')
         self.status_heating_ramp.setToolTip('State of the heating current ramp')
@@ -279,10 +286,7 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
 
         # Pressure interlock
         self.pressure_group_box = QGroupBox('Pressure Interlock')
-        self.pressure_group_box.setToolTip(
-            'Lowers the cathode heating current if the pressure is too high or if there is no valid pressure reading.\n'
-            'A trip is latched until "Re-arm" is pressed.'
-        )
+        self.pressure_group_box.setToolTip('Lowers the cathode heating current if the pressure is too high or if there is no valid pressure reading.\nA trip is latched until "Re-arm" is pressed.')
         self.addWidget(self.pressure_group_box)
 
         self.pressure_vbox = QVBoxLayout()
@@ -344,14 +348,16 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.label_hard_pmax = QLabel('Hard limit [mbar]')
         self.spinbox_hard_pmax = ScientificDoubleSpinBox(default=limits.hard_pressure, input_range=(1E-11, 1E3))
         self.spinbox_hard_pmax.setMaximumWidth(85)
-        self.spinbox_hard_pmax.setToolTip(
-            'Hard limit: the first single pressure reading above this value lowers the heating current immediately\n'
-            'to the hard current on the right (e.g. 1E-7 mbar). Use the soft limit below for a lower pressure that may be\n'
-            'exceeded for a short time.'
-        )
+        self.spinbox_hard_pmax.setToolTip('Hard limit: the first single pressure reading above this value lowers the heating current immediately\nto the hard current on the right (e.g. 1E-7 mbar). Use the soft limit below for a lower pressure that may be\nexceeded for a short time.')
         self.spinbox_hard_pmax.editingFinished.connect(self.saveInterlockSettings)
         self.label_hard_current = QLabel('Current [A]')
-        self.spinbox_hard_current = DoubleSpinBox(default=limits.hard_current, step_size=0.1, input_range=(0, DefaultParams.ebis_interlock_current_maximum), decimals=2, buttons=False)
+        self.spinbox_hard_current = DoubleSpinBox(
+            default=limits.hard_current,
+            step_size=0.1,
+            input_range=(0, DefaultParams.ebis_interlock_current_maximum),
+            decimals=2,
+            buttons=False
+        )
         self.spinbox_hard_current.setToolTip('Heating current after a hard trip or if there is no valid pressure reading')
         self.spinbox_hard_current.editingFinished.connect(self.saveInterlockSettings)
         self.pressure_grid.addWidgets(
@@ -381,7 +387,13 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         )
         self.spinbox_soft_pmax.editingFinished.connect(self.saveInterlockSettings)
         self.label_soft_current = QLabel('Current [A]')
-        self.spinbox_soft_current = DoubleSpinBox(default=limits.soft_current, step_size=0.1, input_range=(0, DefaultParams.ebis_interlock_current_maximum), decimals=2, buttons=False)
+        self.spinbox_soft_current = DoubleSpinBox(
+            default=limits.soft_current,
+            step_size=0.1,
+            input_range=(0, DefaultParams.ebis_interlock_current_maximum),
+            decimals=2,
+            buttons=False
+        )
         self.spinbox_soft_current.setToolTip('Heating current after a soft trip (usually higher than the hard current: the cathode stays warm)')
         self.spinbox_soft_current.editingFinished.connect(self.saveInterlockSettings)
         self.pressure_grid.addWidgets(
@@ -394,12 +406,14 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
 
         # Soft pressure limit time
         self.label_soft_pmax_time = QLabel('Soft duration [s]')
-        self.spinbox_soft_time = DoubleSpinBox(default=limits.soft_time, step_size=1, input_range=(0, 1000), decimals=1, buttons=False)
-        self.spinbox_soft_time.setToolTip(
-            'Window of the soft limit in s: the median of the pressure readings of this duration is compared with the soft limit,\n'
-            'i.e. the pressure must be above the soft limit for more than half of this time to trip.\n'
-            'The check starts after a full window of readings (also after a reconnect or "Re-arm").'
+        self.spinbox_soft_time = DoubleSpinBox(
+            default=limits.soft_time,
+            step_size=1,
+            input_range=(0, 1000),
+            decimals=1,
+            buttons=False
         )
+        self.spinbox_soft_time.setToolTip('Window of the soft limit in s: the median of the pressure readings of this duration is compared with the soft limit,\ni.e. the pressure must be above the soft limit for more than half of this time to trip.\nThe check starts after a full window of readings (also after a reconnect or "Re-arm").')
         self.spinbox_soft_time.editingFinished.connect(self.saveInterlockSettings)
         self.pressure_grid.addWidgets(
             self.label_soft_pmax_time,
@@ -409,11 +423,14 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
 
         # Watchdog time
         self.label_watchdog_time = QLabel('No reading [s]')
-        self.spinbox_watchdog_time = DoubleSpinBox(default=limits.watchdog_time, step_size=1, input_range=(2, 600), decimals=1, buttons=False)
-        self.spinbox_watchdog_time.setToolTip(
-            'If there is no valid pressure reading for this time (gauge/ADC disconnected, pressure 0 or not updating),\n'
-            'the heating current is lowered to the hard limit current'
+        self.spinbox_watchdog_time = DoubleSpinBox(
+            default=limits.watchdog_time,
+            step_size=1,
+            input_range=(2, 600),
+            decimals=1,
+            buttons=False
         )
+        self.spinbox_watchdog_time.setToolTip('If there is no valid pressure reading for this time (gauge/ADC disconnected, pressure 0 or not updating),\nthe heating current is lowered to the hard limit current')
         self.spinbox_watchdog_time.editingFinished.connect(self.saveInterlockSettings)
         self.pressure_grid.addWidgets(
             self.label_watchdog_time,
@@ -421,17 +438,19 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
             self.spinbox_watchdog_time
         )
 
-        # Allowed potential differences between the channels (was in the preferences, applied immediately)
+        # Allowed potential differences between the channels
         self.differences_group_box = QGroupBox('Potential Differences')
-        self.differences_group_box.setToolTip(
-            'A voltage set in this panel that would exceed an allowed difference to another channel asks first\n'
-            '(set anyway, abort or edit the limits). Changes are stored and used immediately.'
-        )
+        self.differences_group_box.setToolTip('A voltage set in this panel that would exceed an allowed difference to another channel asks first\n(set anyway, abort or edit the limits). Changes are stored and used immediately.')
         self.addWidget(self.differences_group_box)
         self.differences_vbox = QVBoxLayout()
         self.differences_group_box.setLayout(self.differences_vbox)
         differences_enabled, difference_limits = GlobalConf.getEBISDifferences()
-        self.table_differences = PotentialDifferenceTable(self.channel_names, differences_enabled, difference_limits, applied='Stored and used immediately.')
+        self.table_differences = PotentialDifferenceTable(
+            self.channel_names,
+            differences_enabled,
+            difference_limits,
+            applied='Stored and used immediately.'
+        )
         self.table_differences.edited.connect(self.saveDifferences)
         self.differences_vbox.addWidget(self.table_differences)
         self.status_differences = QLabel('')
@@ -442,7 +461,7 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.all_channels_selector = [channel for _, channel in self.channel_dict.items()]
         self.publishChannelNames()
 
-        # grouped lists (the device callbacks work with these lists, index 5 is the cathode heating)
+        # grouped lists for the device callbacks, index 5 is the cathode heating
         self.spinbox_voltages = [row.spinbox_voltage for row in self.channel_rows]
         self.status_voltages = [row.status_voltage for row in self.channel_rows]
         self.status_currents = [row.status_current for row in self.channel_rows[:5]] + [self.status_current_6]
@@ -464,17 +483,21 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
 
     @threaded_connection.setter
     def threaded_connection(self, threaded_connection: ThreadedDummyConnection | ThreadedISEGConnection):
+        """Sets the threaded connection of the device wrapper"""
         self.device_wrapper.threaded_connection = threaded_connection
 
     def updateLoop(self):
         """Called by timer; Updates actual voltages"""
 
-        self.status_reading_age.setAge(self.threaded_connection.secondsSinceLastResult(), self.indicator_connection.value())
+        reading_age = self.threaded_connection.secondsSinceLastResult()
+        self.status_reading_age.setAge(reading_age, self.indicator_connection.value())
 
         if not self.checkConnection(False):
             return
 
         def checkHighVoltageOn(state: int):
+            """Shows if the general high voltage is enabled"""
+
             if not isinstance(state, int) or state == -1:
                 GlobalConf.logger.error(f'State must be int and not -1, got <{type(state)}> with value {state}')
                 return
@@ -486,8 +509,10 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.threaded_connection.callback(checkHighVoltageOn, self.threaded_connection.configureMiccGet())
 
         def checkVoltageOn(states: list[float]):
+            """Shows which outputs are on"""
+
             if len(states) != len(self.indicators_voltage) != len(self.status_voltages):
-                GlobalConf.logger.error(f'High voltage indicators cannot be set, non matching length: expected len = {len(self.indicators_voltage)}, got len = {len(states)}')
+                GlobalConf.logger.error(f'High voltage indicators cannot be set, expected {len(self.indicators_voltage)} values, got {len(states)}')
                 return
 
             for indicator, status_voltage, state in zip(self.indicators_voltage, self.status_voltages, states):
@@ -497,33 +522,47 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
                 if not state:
                     status_voltage.setTargetValue(0)
 
-        self.threaded_connection.callback(checkVoltageOn, self.threaded_connection.readVoltageOn(self.all_channels_selector))
+        self.threaded_connection.callback(
+            checkVoltageOn,
+            self.threaded_connection.readVoltageOn(self.all_channels_selector)
+        )
 
         def measureVoltage(voltages: list[float]):
+            """Shows the measured voltages"""
+
             if len(voltages) != len(self.status_voltages):
-                GlobalConf.logger.error(f'Measured voltages cannot be set, non matching length: expected len = {len(self.status_voltages)}, got len = {len(voltages)}')
+                GlobalConf.logger.error(f'Measured voltages cannot be set, expected {len(self.status_voltages)} values, got {len(voltages)}')
                 return
 
             for status_voltage, voltage in zip(self.status_voltages, voltages):
                 status_voltage.setValue(voltage)
 
-        self.threaded_connection.callback(measureVoltage, self.threaded_connection.measureVoltage(self.all_channels_selector))
+        self.threaded_connection.callback(
+            measureVoltage,
+            self.threaded_connection.measureVoltage(self.all_channels_selector)
+        )
 
         def measureCurrent(currents: list[float]):
+            """Shows the measured currents and if a current limit is reached"""
+
             if len(currents) != len(self.status_currents):
-                GlobalConf.logger.error(f'Measured currents cannot be set, non matching length: expected len = {len(self.status_currents)}, got len = {len(currents)}')
+                GlobalConf.logger.error(f'Measured currents cannot be set, expected {len(self.status_currents)} values, got {len(currents)}')
                 return
 
-            if any([0 if isinstance(current, float) else 1 for current in currents]):
+            if not all(isinstance(current, float) for current in currents):
                 GlobalConf.logger.error(f'Measured currents cannot be set, types of currents are: {[type(current) for current in currents]}, expected only <float>s')
                 return
 
-            for status_current, indicator_limit, spinbox_limit_current, current in zip(self.status_currents, self.indicator_current_limits, self.spinbox_limit_currents, currents):
+            rows = zip(self.status_currents, self.indicator_current_limits, self.spinbox_limit_currents, currents)
+            for status_current, indicator_limit, spinbox_limit_current, current in rows:
                 status_current.setValue(current)
                 if indicator_limit is not None and spinbox_limit_current is not None:
                     indicator_limit.setValue(current >= spinbox_limit_current.value() / 1000)
 
-        self.threaded_connection.callback(measureCurrent, self.threaded_connection.measureCurrent(self.all_channels_selector))
+        self.threaded_connection.callback(
+            measureCurrent,
+            self.threaded_connection.measureCurrent(self.all_channels_selector)
+        )
 
     def updateAllValues(self):
         """Updates all values"""
@@ -533,10 +572,10 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
 
         self.updateLoop()
 
-        # limit the input fields to the nominal values of the channels (before the set values are read),
-        # the last channel is the cathode heating (voltage row and heating current)
+        # input fields limited to the nominal values (before the set values are read), the last channel is the heating
         def nominalVoltages(voltages: list[float]):
-            # negative modules (cathode) report a negative nominal voltage: their potential is negative
+            """Limits the voltage fields to the nominal voltages, negative modules (cathode) have a negative potential"""
+
             if isinstance(voltages, list) and len(voltages) == len(self.channel_rows):
                 self.channel_polarities = [-1 if voltage < 0 else 1 for voltage in voltages[:len(self.channel_names)]]
             maxima = [self.voltage_maximum] * (len(self.channel_rows) - 1) + [DefaultParams.ebis_heating_voltage_maximum]
@@ -546,28 +585,36 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
             for row, maximum in zip(self.channel_rows, maxima):
                 row.setVoltageMaximum(maximum)
 
-        self.threaded_connection.callback(nominalVoltages, self.threaded_connection.readVoltageNominal(self.all_channels_selector))
+        self.threaded_connection.callback(
+            nominalVoltages,
+            self.threaded_connection.readVoltageNominal(self.all_channels_selector)
+        )
 
         def nominalCurrents(currents: list[float]):
+            """Limits the current limit fields and the heating current to the nominal currents"""
+
             if not isinstance(currents, list) or len(currents) != len(self.limit_rows) + 1:
                 GlobalConf.logger.error(f'Nominal currents cannot be used, got {currents!r}')
                 return
-            maxima = [DefaultParams.ebis_cathode_current_limit_maximum] + [DefaultParams.ebis_current_limit_maximum] * (len(self.limit_rows) - 1)
+            maxima = [DefaultParams.ebis_cathode_current_limit_maximum]
+            maxima += [DefaultParams.ebis_current_limit_maximum] * (len(self.limit_rows) - 1)
             maxima = nominalMaxima(currents[:-1], len(self.limit_rows), maxima, 1000)
             for row, maximum in zip(self.limit_rows, maxima):
                 row.setLimitMaximum(maximum)
             heating_maximum = nominalMaxima(currents[-1:], 1, [DefaultParams.ebis_heating_current_maximum])[0]
             self.spinbox_current_6.setMaximum(heating_maximum)
-            self.spinbox_current_6.setToolTip(
-                f'Set current of the cathode heating in A (press enter to apply, maximum {heating_maximum:g} A). '
-                'Limited while the pressure interlock is tripped.'
-            )
+            self.spinbox_current_6.setToolTip(f'Set current of the cathode heating in A (press enter to apply, maximum {heating_maximum:g} A). Limited while the pressure interlock is tripped.')
 
-        self.threaded_connection.callback(nominalCurrents, self.threaded_connection.readCurrentNominal(self.all_channels_selector))
+        self.threaded_connection.callback(
+            nominalCurrents,
+            self.threaded_connection.readCurrentNominal(self.all_channels_selector)
+        )
 
         def readVoltage(voltages: list[float]):
+            """Shows the set voltages of the device"""
+
             if len(voltages) != len(self.spinbox_voltages) != len(self.status_voltages):
-                GlobalConf.logger.error(f'Set voltages cannot be set, non matching length: expected len = {len(self.spinbox_voltages)}, got len = {len(voltages)}')
+                GlobalConf.logger.error(f'Set voltages cannot be set, expected {len(self.spinbox_voltages)} values, got {len(voltages)}')
                 return
 
             for spinbox_voltage, status_voltage, voltage in zip(self.spinbox_voltages, self.status_voltages, voltages):
@@ -578,6 +625,8 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.threaded_connection.callback(readVoltage, self.threaded_connection.readVoltage(self.all_channels_selector))
 
         def readCurrent(current: float):
+            """Shows the set heating current of the device"""
+
             if not isinstance(current, float):
                 GlobalConf.logger.error(f'Set current cannot be set: expected <float> type, got {type(current)}')
                 return
@@ -589,17 +638,25 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.threaded_connection.callback(readCurrent, self.threaded_connection.readCurrent(10))
 
         def readCurrentLimit(currents: list[float]):
+            """Shows the current limits of the device in mA"""
+
             if len(currents) != len(self.spinbox_limit_currents):
-                GlobalConf.logger.error(f'Set currents cannot be set, non matching length: expected len = {len(self.spinbox_limit_currents)}, got len = {len(currents)}')
+                GlobalConf.logger.error(f'Set currents cannot be set, expected {len(self.spinbox_limit_currents)} values, got {len(currents)}')
                 return
 
             for (spinbox_limit_current, current) in zip(self.spinbox_limit_currents, currents):
                 if spinbox_limit_current is not None:
                     spinbox_limit_current.setValue(current * 1000)
 
-        self.threaded_connection.callback(readCurrentLimit, self.threaded_connection.readCurrent(self.all_channels_selector))
+        self.threaded_connection.callback(
+            readCurrentLimit,
+            self.threaded_connection.readCurrent(self.all_channels_selector)
+        )
 
-        self.threaded_connection.callback(self.spinbox_advanced_settings_ramp.setValue, self.threaded_connection.configureRampVoltageGet())
+        self.threaded_connection.callback(
+            self.spinbox_advanced_settings_ramp.setValue,
+            self.threaded_connection.configureRampVoltageGet()
+        )
 
     def setVoltage(self, channel: int, voltage: float):
         """
@@ -648,7 +705,8 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
             if not enabled or not limits:
                 return True
 
-            violations = checkDifferences(channel, self.channel_polarities[channel] * abs(voltage), self.potentials(), limits)
+            potential = self.channel_polarities[channel] * abs(voltage)
+            violations = checkDifferences(channel, potential, self.potentials(), limits)
             if not violations:
                 return True
 
@@ -664,10 +722,10 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
                 self.difference_warning_active = False
 
             if answer == DifferenceAnswer.set_anyway:
-                GlobalConf.logger.warning(
-                    f'EBIS: {self.channel_names[channel]} set to {voltage} V although the allowed potential difference is exceeded: '
-                    + ', '.join(f'{self.channel_names[violation.other]} {violation.difference:g} V > {violation.limit:g} V' for violation in violations)
-                )
+                exceeded = []
+                for violation in violations:
+                    exceeded.append(f'{self.channel_names[violation.other]} {violation.difference:g} V > {violation.limit:g} V')
+                GlobalConf.logger.warning(f'EBIS: {self.channel_names[channel]} set to {voltage} V although the allowed potential difference is exceeded: {", ".join(exceeded)}')
                 return True
             if answer == DifferenceAnswer.abort:
                 return False
@@ -683,7 +741,13 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         """Asks for a new name of a channel (double-click on its name), stored in the settings"""
 
         default = DefaultParams.ebis_channel_names[channel]
-        name = askChannelName(self.parentWidget(), 'EBIS', self.channel_dict[channel], self.channel_names[channel], default)
+        name = askChannelName(
+            self.parentWidget(),
+            'EBIS',
+            self.channel_dict[channel],
+            self.channel_names[channel],
+            default
+        )
         if name is None:
             return
         GlobalConf.setChannelName('EBIS', channel, name)
@@ -699,7 +763,7 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         limits, errors = self.table_differences.limits()
         if errors:
             # nothing is stored, otherwise the pair of an invalid cell would have no limit at all
-            self.status_differences.setText('<span style="color: red;">Not saved (the stored limits stay in use): ' + '; '.join(errors) + '</span>')
+            self.status_differences.setText(f'<span style="color: red;">Not saved (the stored limits stay in use): {"; ".join(errors)}</span>')
             return
         self.storeDifferences(self.table_differences.enabled(), limits)
         self.status_differences.setText('')
@@ -739,9 +803,9 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
                 self.active_message_box = False
             current = trip_current
 
-        # only increasing the heating current is ramped (if enabled and the current set in the device is known),
-        # lowering/switching off is always immediate
-        if channel == 5 and self.spinbox_heating_ramp.value() > 0 and self.heating_setpoint is not None and current > self.heating_setpoint:
+        # only increasing the heating current is ramped, lowering and switching off is immediate
+        ramp_enabled = self.spinbox_heating_ramp.value() > 0 and self.heating_setpoint is not None
+        if channel == 5 and ramp_enabled and current > self.heating_setpoint:
             self.startHeatingRamp(current)
             return
 
@@ -785,7 +849,8 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         """
 
         self.heating_ramp_timer.stop()
-        if hold and self.heating_setpoint is not None and self.heating_target is not None and abs(self.heating_target - self.heating_setpoint) > 1E-6:
+        ramping = self.heating_setpoint is not None and self.heating_target is not None
+        if hold and ramping and abs(self.heating_target - self.heating_setpoint) > 1E-6:
             GlobalConf.logger.info(f'EBIS: Heating current ramp stopped at {self.heating_setpoint:.3f} A')
             self.spinbox_current_6.setValue(self.heating_setpoint)
         self.heating_target = None
@@ -837,7 +902,8 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         """
 
         self.combobox_pressure_gauge.blockSignals(True)
-        self.combobox_pressure_gauge.reinitialize(entries=names, default=names.index(selected) if selected in names else 0)
+        default = names.index(selected) if selected in names else 0
+        self.combobox_pressure_gauge.reinitialize(entries=names, default=default)
         self.combobox_pressure_gauge.blockSignals(False)
         self.saveInterlockSettings()
 
@@ -884,10 +950,11 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         result = self.interlock.check(pressure, reading_age, monotonic())
 
         if result.target_current is not None:
-            # also compare with the measured current, so changes from scripts/CommandServer are caught as well
+            # also the measured current, so changes from scripts are caught as well
             set_current = self.spinbox_current_6.value()
             measured_current = self.status_current_6.value
-            if set_current > result.target_current or measured_current > result.target_current + self.current_deviation:
+            too_high = measured_current > result.target_current + self.current_deviation
+            if set_current > result.target_current or too_high:
                 GlobalConf.logger.warning(f'EBIS: Pressure interlock lowers heating current to {result.target_current} A ({result.message})')
                 # safety first: no ramp, the current is lowered immediately
                 self.stopHeatingRamp()

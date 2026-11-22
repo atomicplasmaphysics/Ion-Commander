@@ -22,7 +22,7 @@
 - [x] Config / `DefaultParams`
 - [x] Database (`DB/db.py`, `DB/backup.py`)
 - [x] Pressure (RS-485 gauges, pressure fit, gauge names, legacy pressure)
-- [ ] EBIS and interlock
+- [x] EBIS and interlock
 - [ ] PSU, channel rows, potential differences
 - [ ] Laser and Monaco
 - [ ] Delay stage and calibration

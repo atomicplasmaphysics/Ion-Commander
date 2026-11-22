@@ -28,7 +28,7 @@ class TPG300TypeTuple(tuple):
 class TPG300Type(Enum):
     """Sensors of the TPG300 with their characteristic (voltage in V, pressure in mbar)"""
 
-    Pirani = TPG300TypeTuple(
+    PIRANI = TPG300TypeTuple(
         np.array([
             0.02962962962962985,
             0.059259259259259275,
@@ -95,7 +95,7 @@ class TPG300Type(Enum):
         ])
     )
 
-    ColdCathode = TPG300TypeTuple(
+    COLD_CATHODE = TPG300TypeTuple(
         np.array([
             0,
             0.02249718785151856,
@@ -231,7 +231,7 @@ class TPG300Connection(LucidControlConnection):
 def main():
     """Reads the pressures of all channels"""
 
-    with TPG300Connection('COM3', TPG300Type.Pirani) as tpg300:
+    with TPG300Connection('COM3', TPG300Type.PIRANI) as tpg300:
         print(tpg300.getPressureAll())
 
 

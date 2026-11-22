@@ -41,9 +41,9 @@ from Connection.Threaded import (
 class PressureGaugeType(Enum):
     """Types of gauges with an analog output on the ADC, the value is the name shown and stored in the settings"""
 
-    Thyracont = 'Thyracont'
-    TPG300Pirani = 'TPG300 Pirani'
-    TPG300ColdCathode = 'TPG300 Cold Cathode'
+    THYRACONT = 'Thyracont'
+    TPG300_PIRANI = 'TPG300 Pirani'
+    TPG300_COLD_CATHODE = 'TPG300 Cold Cathode'
 
     def voltageToPressure(self, voltage: float) -> float:
         """
@@ -53,19 +53,19 @@ class PressureGaugeType(Enum):
         :return: pressure in mbar
         """
 
-        if self is PressureGaugeType.TPG300Pirani:
-            return tpg300VoltageToPressure(voltage, TPG300Type.Pirani)
-        if self is PressureGaugeType.TPG300ColdCathode:
-            return tpg300VoltageToPressure(voltage, TPG300Type.ColdCathode)
+        if self is PressureGaugeType.TPG300_PIRANI:
+            return tpg300VoltageToPressure(voltage, TPG300Type.PIRANI)
+        if self is PressureGaugeType.TPG300_COLD_CATHODE:
+            return tpg300VoltageToPressure(voltage, TPG300Type.COLD_CATHODE)
         return thyracontVoltageToPressure(voltage)
 
     @property
     def input_range(self) -> tuple[float, float]:
         """Input range of the pressure widget as (maximum, minimum) in mbar"""
 
-        if self is PressureGaugeType.TPG300Pirani:
+        if self is PressureGaugeType.TPG300_PIRANI:
             return 1E3, 5E-3
-        if self is PressureGaugeType.TPG300ColdCathode:
+        if self is PressureGaugeType.TPG300_COLD_CATHODE:
             return 1E-2, 5E-9
         return 1E3, 5E-10
 
@@ -425,10 +425,10 @@ class PressureLucidControl(PressureSource):
 
     # channel: (name, type of gauge), used until the gauges are changed in the GUI
     default_gauges = {
-        0: ('PITBUL', PressureGaugeType.Thyracont),
-        1: ('LSD', PressureGaugeType.Thyracont),
-        2: ('ESD', PressureGaugeType.Thyracont),
-        3: ('Pre-Vacuum', PressureGaugeType.TPG300Pirani),
+        0: ('PITBUL', PressureGaugeType.THYRACONT),
+        1: ('LSD', PressureGaugeType.THYRACONT),
+        2: ('ESD', PressureGaugeType.THYRACONT),
+        3: ('Pre-Vacuum', PressureGaugeType.TPG300_PIRANI),
     }
     channels = tuple(default_gauges)
 
@@ -475,7 +475,7 @@ class PressureLucidControl(PressureSource):
         :param channel: channel of the ADC
         """
 
-        return self.gauge_types.get(channel, PressureGaugeType.Thyracont).voltageToPressure
+        return self.gauge_types.get(channel, PressureGaugeType.THYRACONT).voltageToPressure
 
     def createConnection(self, comport: str) -> MixedPressureConnection:
         """

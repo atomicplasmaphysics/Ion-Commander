@@ -408,26 +408,32 @@ def fitLogNormal(timestamps: np.ndarray, values: np.ndarray, unit: str = '') -> 
 class FitModel(Enum):
     """Fit models of the History tab, the value is the fit function"""
 
-    Exponential = member(fitExponential)
-    PowerLaw = member(fitPowerLaw)
-    Linear = member(fitLinear)
-    Gaussian = member(fitGaussian)
-    LogNormal = member(fitLogNormal)
+    EXPONENTIAL = member(fitExponential)
+    POWER_LAW = member(fitPowerLaw)
+    LINEAR = member(fitLinear)
+    GAUSSIAN = member(fitGaussian)
+    LOG_NORMAL = member(fitLogNormal)
 
     @property
     def title(self) -> str:
         """Name shown in the GUI"""
 
-        if self is FitModel.PowerLaw:
-            return 'Power law'
-        if self is FitModel.LogNormal:
-            return 'Log-normal'
-        return self.name
+        match self:
+            case FitModel.EXPONENTIAL:
+                return 'Exponential'
+            case FitModel.POWER_LAW:
+                return 'Power law'
+            case FitModel.LINEAR:
+                return 'Linear'
+            case FitModel.GAUSSIAN:
+                return 'Gaussian'
+            case FitModel.LOG_NORMAL:
+                return 'Log-normal'
 
     @property
     def predicts_final_value(self) -> bool:
         """If the model predicts a final value p∞ (the time to reach 1.1·p∞ is shown)"""
-        return self in (FitModel.Exponential, FitModel.PowerLaw)
+        return self in (FitModel.EXPONENTIAL, FitModel.POWER_LAW)
 
     def fit(self, timestamps: np.ndarray, values: np.ndarray, unit: str = '') -> PressureFitResult:
         """
@@ -448,7 +454,7 @@ def main():
     t = np.arange(0, 6 * 3600, 30.)
 
     p = exponentialOffset(t, 2E-9, 5E-7, 3600) * (1 + 0.02 * rng.standard_normal(len(t)))
-    result = FitModel.Exponential.fit(t + 1.7E9, p, 'mbar')
+    result = FitModel.EXPONENTIAL.fit(t + 1.7E9, p, 'mbar')
     print(result.model, result.description)
     assert abs(result.p_inf / 2E-9 - 1) < 0.1 and abs(result.parameters['tau'] / 3600 - 1) < 0.1
 

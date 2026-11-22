@@ -475,8 +475,8 @@ class DB:
     class DBType(Enum):
         """Supported database types"""
 
-        sqlite3 = auto()
-        duckdb = auto()
+        SQLITE3 = auto()
+        DUCKDB = auto()
 
     default_last_seconds = 300
     pressure_migrated_name = 'pressure_migrated'
@@ -488,15 +488,15 @@ class DB:
         no_setup: bool = False,
         debug: bool = False,
         db_file: str = '',
-        db_type: DBType = DBType.duckdb
+        db_type: DBType = DBType.DUCKDB
     ):
         self.commit_time_interval = commit_time_interval
         self.debug = debug
 
         if not db_file:
-            if db_type == DB.DBType.sqlite3:
+            if db_type == DB.DBType.SQLITE3:
                 db_file = DefaultParams.db_file_sqlite3
-            elif db_type == DB.DBType.duckdb:
+            elif db_type == DB.DBType.DUCKDB:
                 db_file = DefaultParams.db_file_duckdb
             else:
                 GlobalConf.logger.error(f'Provided database type "{db_type}" is not supported!')
@@ -555,9 +555,9 @@ class DB:
         """Opens the database file"""
 
         try:
-            if self.db_type == DB.DBType.sqlite3:
+            if self.db_type == DB.DBType.SQLITE3:
                 self.connection = connect_sqlite3(self.database_path)
-            elif self.db_type == DB.DBType.duckdb:
+            elif self.db_type == DB.DBType.DUCKDB:
                 self.connection = connect_duckdb(self.database_path)
             else:
                 GlobalConf.logger.error(f'Provided database type "{self.db_type}" is not supported!')
@@ -712,7 +712,7 @@ class DB:
     def needsPressureMigration(self) -> bool:
         """Returns if the database has old pressure tables that were not moved to the table with all gauges yet"""
 
-        if self.db_type != DB.DBType.duckdb or self.connection is None:
+        if self.db_type != DB.DBType.DUCKDB or self.connection is None:
             return False
         tables = self.existingTables()
         if not set(PressureTable.legacy_tables) & set(tables):
@@ -822,7 +822,7 @@ class DB:
     def legacyPressureTables(self) -> list[str]:
         """Old pressure tables (one column per gauge) that are still in the database"""
 
-        if self.db_type != DB.DBType.duckdb or self.connection is None:
+        if self.db_type != DB.DBType.DUCKDB or self.connection is None:
             return []
         existing = self.existingTables()
         return [table for table in PressureTable.legacy_tables if table in existing]
@@ -1768,7 +1768,7 @@ def timeDB():
     """Measures how long reading a month and eight months of laser data takes"""
 
     db = DB()
-    # db = DB(debug=True, db_type=DB.DBType.sqlite3, db_file='Laserlab_backup.db')
+    # db = DB(debug=True, db_type=DB.DBType.SQLITE3, db_file='Laserlab_backup.db')
 
     start_time = time()
     db.getLaser(
@@ -1795,8 +1795,8 @@ def timeDB():
 def setupDuckdbNaive():
     """WRITES into the database: copies the data of the old sqlite3 database row by row"""
 
-    db_sqlite3 = DB(debug=True, no_setup=True, db_file='Laserlab.db', db_type=DB.DBType.sqlite3)
-    db_duckdb = DB(debug=True, db_type=DB.DBType.duckdb)
+    db_sqlite3 = DB(debug=True, no_setup=True, db_file='Laserlab.db', db_type=DB.DBType.SQLITE3)
+    db_duckdb = DB(debug=True, db_type=DB.DBType.DUCKDB)
 
     # the pressures have a different structure now, use setupDuckdb() for them
     for device in ['PSU', 'Laser', 'PowerMeter', 'EBIS']:
@@ -1820,7 +1820,7 @@ def setupDuckdbNaive():
 def setupDuckdb():
     """WRITES into the database: copies the tables of the old sqlite3 database"""
 
-    db_duckdb = DB(debug=True, db_type=DB.DBType.duckdb)
+    db_duckdb = DB(debug=True, db_type=DB.DBType.DUCKDB)
 
     db_duckdb._execute('INSTALL sqlite;')
     db_duckdb._execute('LOAD sqlite;')

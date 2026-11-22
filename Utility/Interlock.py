@@ -21,26 +21,31 @@ class InterlockState(Enum):
 
     def text(self) -> str:
         """Returns a human readable text of the state"""
-        return {
-            InterlockState.DISABLED: 'Disabled (EBIS not connected)',
-            InterlockState.ARMED: 'Armed',
-            InterlockState.TRIPPED_SOFT: 'Tripped (soft limit)',
-            InterlockState.TRIPPED_NO_READING: 'Tripped (no valid pressure)',
-            InterlockState.TRIPPED_HARD: 'Tripped (hard limit)',
-        }[self]
+
+        match self:
+            case InterlockState.DISABLED:
+                return 'Disabled (EBIS not connected)'
+            case InterlockState.ARMED:
+                return 'Armed'
+            case InterlockState.TRIPPED_SOFT:
+                return 'Tripped (soft limit)'
+            case InterlockState.TRIPPED_NO_READING:
+                return 'Tripped (no valid pressure)'
+            case InterlockState.TRIPPED_HARD:
+                return 'Tripped (hard limit)'
 
 
 @dataclass
 class InterlockLimits:
     """
-    Limits of the pressure interlock. All pressures in mbar, all currents in A, all times in s.
+    Limits of the pressure interlock, pressures in mbar, currents in A, times in s
 
     :param hard_pressure: if the pressure is above this value, the heating current is lowered immediately
     :param hard_current: heating current after a hard trip
     :param soft_pressure: if the median pressure over <soft_time> is above this value, the heating current is lowered
     :param soft_time: duration for the soft limit
     :param soft_current: heating current after a soft trip
-    :param watchdog_time: if there is no valid pressure reading for this time, the heating current is lowered to <hard_current>
+    :param watchdog_time: without a valid pressure reading for this time, the heating current is lowered to <hard_current>
     """
 
     hard_pressure: float = 1E-7
@@ -81,7 +86,7 @@ class InterlockResult:
 
     :param state: state of the interlock after the check
     :param target_current: maximum allowed heating current (None if no restriction)
-    :param new_trip: True if the interlock just tripped (or escalated to a more severe trip) - should be logged
+    :param new_trip: the interlock just tripped or escalated to a more severe trip (should be logged)
     :param message: human readable description of the trip
     :param value: pressure that caused the trip (0 if not available)
     """
@@ -95,21 +100,16 @@ class InterlockResult:
 
 class PressureInterlock:
     """
-    Fail-safe pressure interlock for the EBIS cathode heating.
-
-    - Hard limit: pressure above <hard_pressure> -> heating current is lowered to <hard_current> immediately
-    - Soft limit: median pressure over <soft_time> above <soft_pressure> -> heating current is lowered to <soft_current>
-    - Watchdog: no valid pressure reading (gauge disconnected, pressure 0/negative/nan or readings not updating) for longer than
-      <watchdog_time> -> heating current is lowered to <hard_current>
-
-    A trip is latched: the interlock keeps the heating current limited until <reset> is called.
-    The class does not know anything about the GUI or the devices, so it can be tested without hardware.
+    Fail-safe pressure interlock for the EBIS cathode heating, a trip is latched until <reset> is called.
+    - Hard limit: pressure above <hard_pressure> lowers the heating current to <hard_current> immediately
+    - Soft limit: median pressure over <soft_time> above <soft_pressure> lowers it to <soft_current>
+    - Watchdog: no valid reading (disconnected, 0, nan, not updating) for <watchdog_time> lowers it to <hard_current>
 
     :param limits: limits of interlock
-    :param check_interval: interval in seconds in which <check> is called (used for the length of the soft limit buffer)
+    :param check_interval: interval in seconds in which <check> is called (length of the soft limit buffer)
     """
 
-    def __init__(self, limits: InterlockLimits = None, check_interval: float = 1.):
+    def __init__(self, limits: InterlockLimits | None = None, check_interval: float = 1.):
         if limits is None:
             limits = InterlockLimits()
         self.limits = limits
@@ -194,7 +194,8 @@ class PressureInterlock:
         if self.state == InterlockState.DISABLED:
             self.state = InterlockState.ARMED
 
-        valid = self.isValidPressure(pressure) and reading_age is not None and reading_age <= self.limits.watchdog_time
+        fresh = reading_age is not None and reading_age <= self.limits.watchdog_time
+        valid = self.isValidPressure(pressure) and fresh
 
         # watchdog: no valid pressure reading
         if not valid:
@@ -236,9 +237,10 @@ class PressureInterlock:
         if len(self.pressure_buffer) >= self.softBufferLength():
             median_pressure = median([p for _, p in self.pressure_buffer])
             if median_pressure > self.limits.soft_pressure:
+                limit_text = f'{self.limits.soft_time:g} s above soft limit {self.limits.soft_pressure:.2E} mbar'
                 return self._trip(
                     InterlockState.TRIPPED_SOFT,
-                    f'Median pressure {median_pressure:.4E} mbar over {self.limits.soft_time:g} s above soft limit {self.limits.soft_pressure:.2E} mbar',
+                    f'Median pressure {median_pressure:.4E} mbar over {limit_text}',
                     median_pressure,
                     now
                 )
@@ -246,10 +248,17 @@ class PressureInterlock:
         return InterlockResult(self.state, self.tripCurrent())
 
 
-def test():
-    """Simple tests of the interlock logic (no hardware needed)"""
+def main():
+    """Tests of the interlock logic (no hardware needed)"""
 
-    limits = InterlockLimits(hard_pressure=1E-6, hard_current=0., soft_pressure=1E-7, soft_time=3, soft_current=1., watchdog_time=5)
+    limits = InterlockLimits(
+        hard_pressure=1E-6,
+        hard_current=0.,
+        soft_pressure=1E-7,
+        soft_time=3,
+        soft_current=1.,
+        watchdog_time=5
+    )
 
     # normal operation
     interlock = PressureInterlock(limits)
@@ -310,4 +319,4 @@ def test():
 
 
 if __name__ == '__main__':
-    test()
+    main()

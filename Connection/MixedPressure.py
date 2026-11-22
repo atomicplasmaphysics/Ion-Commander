@@ -60,7 +60,7 @@ def main():
     with MixedPressureConnection('COM3', [
         thyracontVoltageToPressure,
         thyracontVoltageToPressure,
-        lambda voltage: tpg300VoltageToPressure(voltage, TPG300Type.Pirani),
+        lambda voltage: tpg300VoltageToPressure(voltage, TPG300Type.PIRANI),
         lambda voltage: 0
     ]) as mixed_pressure:
         print(mixed_pressure.getPressure(0))

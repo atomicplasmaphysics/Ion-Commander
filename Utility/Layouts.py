@@ -1218,10 +1218,10 @@ class ClockDial(QDial):
         Supported clock types
         """
 
-        Hour12 = auto()
-        Hour24 = auto()
-        Minute = auto()
-        Second = auto()
+        HOUR_12 = auto()
+        HOUR_24 = auto()
+        MINUTE = auto()
+        SECOND = auto()
 
     def __init__(
         self,
@@ -1235,13 +1235,13 @@ class ClockDial(QDial):
         self.clock_type = clock_type
         self.size = size
 
-        if self.clock_type == ClockDial.ClockType.Hour12:
+        if self.clock_type == ClockDial.ClockType.HOUR_12:
             self.max_value = 12
             self.division = 1
-        elif self.clock_type == ClockDial.ClockType.Hour24:
+        elif self.clock_type == ClockDial.ClockType.HOUR_24:
             self.max_value = 24
             self.division = 2
-        elif self.clock_type == ClockDial.ClockType.Minute or self.clock_type == ClockDial.ClockType.Second:
+        elif self.clock_type == ClockDial.ClockType.MINUTE or self.clock_type == ClockDial.ClockType.SECOND:
             self.max_value = 60
             self.division = 5
         else:
@@ -1350,7 +1350,7 @@ class Clock(QWidget):
         self.setLayout(self.main_layout)
 
         if self.am_pm:
-            self.hour_dial = ClockDial(ClockDial.ClockType.Hour12)
+            self.hour_dial = ClockDial(ClockDial.ClockType.HOUR_12)
             self.hour_spinbox = SpinBox(input_range=(0, 11), buttons=True)
 
             self.am_pm_vbox = QVBoxLayout()
@@ -1369,7 +1369,7 @@ class Clock(QWidget):
             self.am_pm_vbox.addWidget(self.pm_button)
             self.main_layout.addLayout(self.am_pm_vbox)
         else:
-            self.hour_dial = ClockDial(ClockDial.ClockType.Hour24)
+            self.hour_dial = ClockDial(ClockDial.ClockType.HOUR_24)
             self.hour_spinbox = SpinBox(input_range=(0, 23), buttons=True)
         self.hour_dial.setToolTip('Select hour')
         self.hour_spinbox.setToolTip('Select hour')
@@ -1383,7 +1383,7 @@ class Clock(QWidget):
         self.hour_hbox.addWidget(self.hour_spinbox)
         self.main_layout.addLayout(self.hour_vbox)
 
-        self.minute_dial = ClockDial(ClockDial.ClockType.Minute)
+        self.minute_dial = ClockDial(ClockDial.ClockType.MINUTE)
         self.minute_spinbox = SpinBox(input_range=(0, 59), buttons=True)
         self.minute_dial.setToolTip('Select minute')
         self.minute_spinbox.setToolTip('Select minute')
@@ -1398,7 +1398,7 @@ class Clock(QWidget):
         self.main_layout.addLayout(self.minute_vbox)
 
         if self.seconds_flag:
-            self.second_dial = ClockDial(ClockDial.ClockType.Second)
+            self.second_dial = ClockDial(ClockDial.ClockType.SECOND)
             self.second_spinbox = SpinBox(input_range=(0, 59), buttons=True)
             self.second_dial.setToolTip('Select second')
             self.second_spinbox.setToolTip('Select second')

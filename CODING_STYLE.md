@@ -5,7 +5,7 @@ Rules for all code in this project. The goal: code that can be read and maintain
 - Functions and methods: `camelCase` (`getPressure`, `updateLoop`)
 - Variables and attributes: `snake_case` (`chiller_flow_low`)
 - Classes: `PascalCase` (`LaserVBoxLayout`)
-- `UPPER_CASE` only for real module constants
+- `UPPER_CASE` only for real module constants and `Enum` members (`FitModel.POWER_LAW`)
 - Widgets: `<kind>_<thing>`, e.g. `label_shutter`, `indicator_shutter`, `status_shutter`, `button_shutter`, `spinbox_ramp`, `combobox_gauge`
 
 ## Comments and docstrings
