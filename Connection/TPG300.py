@@ -95,7 +95,7 @@ class TPG300Type(Enum):
         ])
     )
 
-    ColdCathod = TPG300TypeTuple(
+    ColdCathode = TPG300TypeTuple(
         np.array([
             0,
             0.02249718785151856,

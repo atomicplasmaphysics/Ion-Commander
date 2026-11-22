@@ -56,7 +56,7 @@ class PressureGaugeType(Enum):
         if self is PressureGaugeType.TPG300Pirani:
             return tpg300VoltageToPressure(voltage, TPG300Type.Pirani)
         if self is PressureGaugeType.TPG300ColdCathode:
-            return tpg300VoltageToPressure(voltage, TPG300Type.ColdCathod)
+            return tpg300VoltageToPressure(voltage, TPG300Type.ColdCathode)
         return thyracontVoltageToPressure(voltage)
 
     @property
@@ -663,9 +663,7 @@ class PressureRS485(PressureSource):
         answer = QMessageBox.question(
             None,
             'Start Degas',
-            f'Start Degas on "{name}" at {pressure:.4E} mbar?\n\n'
-            'The anode is heated to around 800 °C for about 3 minutes and the pressure will rise, '
-            'which can trip the EBIS pressure interlock.',
+            f'Start Degas on "{name}" at {pressure:.4E} mbar?\n\nThe anode is heated to around 800 °C for about 3 minutes and the pressure will rise, which can trip the EBIS pressure interlock.',
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No
         )

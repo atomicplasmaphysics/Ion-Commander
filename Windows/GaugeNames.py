@@ -46,10 +46,7 @@ class GaugeNamesDialog(QDialog):
         self.main_layout = QVBoxLayout()
         self.setLayout(self.main_layout)
 
-        self.main_layout.addWidget(QLabel(
-            'Which name a gauge had at which time. Every name is its own entry in the History tab.\n'
-            'The same name on several rows is shown as one curve. The readings in the database are never changed.'
-        ))
+        self.main_layout.addWidget(QLabel('Which name a gauge had at which time. Every name is its own entry in the History tab.\nThe same name on several rows is shown as one curve. The readings in the database are never changed.'))
 
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(['Gauge', 'Name', 'From', 'Until'])
@@ -81,8 +78,7 @@ class GaugeNamesDialog(QDialog):
 
         self.button_delete = QPushButton('Delete name')
         self.button_delete.setToolTip(
-            'Removes the name of this time (e.g. a test), it is not shown in the History tab anymore.\n'
-            'The readings stay in the database without a name and can get a name again here.'
+            'Removes the name of this time (e.g. a test), it is not shown in the History tab anymore.\nThe readings stay in the database without a name and can get a name again here.'
         )
         self.button_delete.clicked.connect(self.deleteName)
         self.buttons_hbox.addWidget(self.button_delete)

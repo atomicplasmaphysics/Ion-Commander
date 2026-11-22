@@ -37,7 +37,8 @@ def thyracontPressureToVoltage(pressure: float) -> float:
 
 ## Line length
 - Aim for 120 characters, longer lines are fine
-- Never break inside a string
+- Never break inside a string: a text up to about 350 characters stays on one line, only longer texts are split
+  (at sentence boundaries)
 - If arguments are broken, every argument gets its own line
 
 ```python

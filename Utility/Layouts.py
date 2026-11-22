@@ -2250,8 +2250,7 @@ class PressureSparkline(QWidget):
                 trend_text += f' ({state})'
 
         self.setToolTip(
-            f'Pressure of the last minute (logarithmic): min {min(pressures):.2E} mbar, max {max(pressures):.2E} mbar, '
-            f'last {pressures[-1]:.2E} mbar{trend_text}{self.click_hint}'
+            f'Pressure of the last minute (logarithmic): min {min(pressures):.2E} mbar, max {max(pressures):.2E} mbar, last {pressures[-1]:.2E} mbar{trend_text}{self.click_hint}'
         )
 
     def mouseReleaseEvent(self, event: QMouseEvent):

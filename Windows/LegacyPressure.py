@@ -171,8 +171,7 @@ class LegacyPressureDialog(QDialog):
         answer = QMessageBox.question(
             self,
             'Delete old pressure tables?',
-            f'Delete the old tables {", ".join(self.report["tables"])} with {rows:,} rows?\n\n'
-            'Their readings are in the new table (checked). This cannot be undone, except with a backup from before.',
+            f'Delete the old tables {", ".join(self.report["tables"])} with {rows:,} rows?\n\nTheir readings are in the new table (checked). This cannot be undone, except with a backup from before.',
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No
         )
@@ -195,9 +194,7 @@ class LegacyPressureDialog(QDialog):
         self.report = None
         self.showTables()
         self.label_result.setText(
-            '<p><b style="color: #2e9e44">The old pressure tables were deleted.</b></p>'
-            f'<p>The database file stays at {sizeText(size_before)} for now: the free space is used for new data first. To make the file '
-            'smaller, open <b>Backups...</b>, create a backup (a compact copy) and restore it.</p>'
+            f'<p><b style="color: #2e9e44">The old pressure tables were deleted.</b></p><p>The database file stays at {sizeText(size_before)} for now: the free space is used for new data first. To make the file smaller, open <b>Backups...</b>, create a backup (a compact copy) and restore it.</p>'
         )
 
     def openBackups(self):
