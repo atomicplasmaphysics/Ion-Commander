@@ -24,7 +24,7 @@ from Utility.Functions import mergeArraysFirstColumn
 from Utility.FileDialogs import selectFileDialog
 from Utility.Dialogs import showMessageBox
 from Utility.Layouts import TabWidget, TimeCanvas, IndicatorLedButton, DateTimeEdit, FilePath, ComboBox
-from Utility.PressureFit import FIT_MODELS, FINAL_VALUE_MODELS, PressureFitResult, formatDuration
+from Utility.PressureFit import FitModel, PressureFitResult, formatDuration
 
 
 class HistoryWindow(TabWidget):
@@ -245,7 +245,7 @@ class HistoryWindow(TabWidget):
         self.button_fit_enable.clicked.connect(self.toggleFit)
         self.button_fit_enable.layout().setContentsMargins(0, 0, 0, 0)
         self.fit_hbox.addWidget(self.button_fit_enable)
-        self.combobox_fit_model = ComboBox(entries=list(FIT_MODELS.keys()))
+        self.combobox_fit_model = ComboBox(entries=[model.title for model in FitModel], entries_save=list(FitModel))
         self.combobox_fit_model.setToolTip(self.button_fit_enable.toolTip())
         self.combobox_fit_model.currentIndexChanged.connect(self.updateFit)
         self.fit_hbox.addWidget(self.combobox_fit_model)
@@ -849,14 +849,14 @@ class HistoryWindow(TabWidget):
         label, x, y = self.current_series[self.combobox_fit_series.currentIndex()]
         view_start, view_end = self.time_canvas.getViewBox().viewRange()[0]
         visible = (x >= view_start) & (x <= view_end)
-        model = self.combobox_fit_model.getValue(text=True)
+        model = self.combobox_fit_model.getValue(save=True)
         unit = re.search(r'\[(.*)]\s*$', label)
 
         # another curve or model: the old fit is wrong, remove it right away
         if self.fit_shown is not None and self.fit_shown != (model, label):
             self.clearFit()
         if self.fit_shown is None:
-            self.label_fit_result.setText(f'{model}: fitting...')
+            self.label_fit_result.setText(f'{model.title}: fitting...')
 
         self.fit_request_id += 1
         request = (self.fit_request_id, model, label, x[visible].copy(), y[visible].copy(), unit.group(1) if unit else '')
@@ -876,7 +876,7 @@ class HistoryWindow(TabWidget):
 
         request_id, model, label, x, y, unit = request
         try:
-            outcome = FIT_MODELS[model](x, y, unit=unit)
+            outcome = model.fit(x, y, unit)
         except Exception as error:
             outcome = error
         try:
@@ -898,12 +898,12 @@ class HistoryWindow(TabWidget):
         )
         # an older result is still shown if it belongs to the selected curve and model (with auto update and a slow
         # fit there is always a newer request waiting)
-        if self.button_fit_enable.value() and (model, label) == (self.combobox_fit_model.getValue(text=True), selected_label):
+        if self.button_fit_enable.value() and (model, label) == (self.combobox_fit_model.getValue(save=True), selected_label):
             self.showFit(model, label, outcome)
         if pending is not None and self.button_fit_enable.value():
             self.startFit(pending)
 
-    def showFit(self, model: str, label: str, result: PressureFitResult | Exception):
+    def showFit(self, model: FitModel, label: str, result: PressureFitResult | Exception):
         """Draws the fit result (dashed line) and shows its description"""
 
         self.clearFit()
@@ -919,13 +919,13 @@ class HistoryWindow(TabWidget):
             t_fit,
             result.predict(t_fit),
             pen=pg.mkPen(color=Colors.color_red, width=2, style=Qt.PenStyle.DashLine),
-            name=f'{model} fit: {label}'
+            name=f'{model.title} fit: {label}'
         )
         self.time_canvas.plotItem.addItem(curve, ignoreBounds=True)
         self.fit_items.append(curve)
 
-        text = f'{model}: {result.description}'
-        if model in FINAL_VALUE_MODELS:
+        text = f'{model.title}: {result.description}'
+        if model.predicts_final_value:
             reach = result.timeToReach(result.p_inf * 1.1)
             if reach is not None:
                 text += f' | 1.1·p∞ reached at {datetime.fromtimestamp(reach):%Y-%m-%d %H:%M}'

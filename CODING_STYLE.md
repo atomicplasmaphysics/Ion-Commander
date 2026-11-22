@@ -82,6 +82,7 @@ from Connection.Monaco import MonacoConnection
 - No generic frameworks or spec tables for a single use
 - A file with one topic stays one file, also if it is big (e.g. all widgets in `Utility/Layouts.py`)
 - Allowed: `dataclass`, `Enum`, nested callback functions, comprehensions, lambdas, `match`, `:=`
+- Fixed sets of choices are an `Enum` instead of a dict or strings (autocomplete), functions as values with `enum.member()`
 
 ## Constants and settings
 - Defaults and limits belong to `DefaultParams` in `Config/GlobalConf.py`, grouped per device

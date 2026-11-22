@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from enum import Enum, member
 from datetime import datetime
 from typing import Callable
 from time import perf_counter
@@ -404,15 +405,40 @@ def fitLogNormal(timestamps: np.ndarray, values: np.ndarray, unit: str = '') -> 
     )
 
 
-FIT_MODELS = {
-    'Exponential': fitExponential,
-    'Power law': fitPowerLaw,
-    'Linear': fitLinear,
-    'Gaussian': fitGaussian,
-    'Log-normal': fitLogNormal,
-}
-# models that predict a final value p∞ (time to reach 1.1·p∞ is shown)
-FINAL_VALUE_MODELS = ('Exponential', 'Power law')
+class FitModel(Enum):
+    """Fit models of the History tab, the value is the fit function"""
+
+    Exponential = member(fitExponential)
+    PowerLaw = member(fitPowerLaw)
+    Linear = member(fitLinear)
+    Gaussian = member(fitGaussian)
+    LogNormal = member(fitLogNormal)
+
+    @property
+    def title(self) -> str:
+        """Name shown in the GUI"""
+
+        if self is FitModel.PowerLaw:
+            return 'Power law'
+        if self is FitModel.LogNormal:
+            return 'Log-normal'
+        return self.name
+
+    @property
+    def predicts_final_value(self) -> bool:
+        """If the model predicts a final value p∞ (the time to reach 1.1·p∞ is shown)"""
+        return self in (FitModel.Exponential, FitModel.PowerLaw)
+
+    def fit(self, timestamps: np.ndarray, values: np.ndarray, unit: str = '') -> PressureFitResult:
+        """
+        Fits the model to the data
+
+        :param timestamps: timestamps in s
+        :param values: values
+        :param unit: unit of the values (for the description)
+        """
+
+        return self.value(timestamps, values, unit=unit)
 
 
 def main():
@@ -422,7 +448,7 @@ def main():
     t = np.arange(0, 6 * 3600, 30.)
 
     p = exponentialOffset(t, 2E-9, 5E-7, 3600) * (1 + 0.02 * rng.standard_normal(len(t)))
-    result = fitExponential(t + 1.7E9, p)
+    result = FitModel.Exponential.fit(t + 1.7E9, p, 'mbar')
     print(result.model, result.description)
     assert abs(result.p_inf / 2E-9 - 1) < 0.1 and abs(result.parameters['tau'] / 3600 - 1) < 0.1
 
