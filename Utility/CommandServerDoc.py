@@ -1,10 +1,3 @@
-"""
-Writes the function reference of the CommandServer into COMMANDSERVER.md (between the markers), so the documentation
-always matches the connection classes. Run it after adding or changing a function of a device:
-
-    python -m Utility.CommandServerDoc
-"""
-
 from pathlib import Path
 
 

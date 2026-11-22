@@ -12,6 +12,7 @@ Rules for all code in this project. The goal: code that can be read and maintain
 - The code should speak for itself
 - Comments are short and lowercase: section headers in long blocks (UI building) and notes on tricky implementations
 - Every function and class has a docstring; reST with `:param:` and `:return:` where it helps, one line for trivial functions
+- No module docstrings at the top of a file, the classes and functions have their own docstrings
 
 ```python
 def getPrefix(number: float | int, use_latex: bool = False) -> tuple[float | int, str]:

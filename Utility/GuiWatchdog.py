@@ -1,13 +1,3 @@
-"""
-Watchdog of the GUI thread: logs if the GUI thread did not process its events for longer than a limit (default 0.5 s),
-with the place in the code where it was hanging. Such a block is felt as a frozen or lagging GUI, e.g. a blocking device
-call in the GUI thread or a library that keeps the Python GIL while it waits (genicam did that, see Connection/Camera.py).
-
-A QTimer in the GUI thread sets a heartbeat every 100 ms, a background thread compares it with the clock. The stack of the
-GUI thread is taken while it is blocked, so the log says where it was. A library that keeps the GIL also stops the
-watchdog thread; then the block is only noticed when it is over (the stack shows where the GUI thread continued).
-"""
-
 import sys
 import threading
 import traceback

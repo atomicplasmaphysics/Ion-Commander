@@ -1,20 +1,3 @@
-"""
-Camera soak test: live images of the camera for days, outside of the GUI, to find out why the camera stops sending
-images (stalls seen after many hours of live image) and which recovery works.
-
-Run (the camera must not be connected in the GUI):
-    venv\\Scripts\\python.exe -m Utility.CameraSoak [--interval 0.03] [--folder Log/camera_soak]
-
-- uses the same CameraConnection as the GUI (Connection/Camera.py) and grabs an image every <interval> s like the live
-  image of the camera panel (default 30 ms, DefaultParams.camera_live_interval)
-- window: image, running time, frames, fps, age of the last image, stalls and recoveries, events
-- a stall (no image) is recovered step by step: restart of the acquisition, reconnect, reconnect after a pause; every
-  step and the camera state (temperature, supply voltage, link, stream counters) are logged
-- files in the folder: soak.log (log), events.jsonl (one JSON per event), stats.csv (camera state every minute),
-  status.json (written every 2 s, heartbeat for an external watcher), stall_<n>.flag (created at every stall),
-  tracebacks.txt (stacks of all threads if the window or the camera thread hangs)
-"""
-
 import argparse
 import csv
 import faulthandler

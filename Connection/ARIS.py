@@ -1,37 +1,3 @@
-"""
-Direct connection to the D.I.S ARIS (Advanced Residual Investigation System, time-of-flight residual gas analyzer)
-without the manufacturer's server dis.exe.
-
-This is a one-to-one port of the server of dis.exe 2.6.16 (sources embedded in dis.exe: udpClient.ts, device.ts,
-model.ts, session.ts, session.config.ts, validate.config.ts, graph/*.ts), so that the measurement logic and the saved
-files are identical to the ones of dis.exe (same keys in the same order, same numbers, same number formatting, same
-file names with the UTC time stamp):
-- ARISConfig: device config of the manufacturer (devcfg/ARIS_<serial>.json, only read), normalized like the zod schema
-  of dis.exe (defaults, key order)
-- ARISDevice: port of Device + udpClient (UDP protocol, hardware/display values, device state)
-- ARISModel: port of Session + createSession (the 0.5 s state graph: parameters, measurement modes raw/single/
-  continuous/temporal, timer, limits, count rates, pressure, spectra, server messages, autosave, save files)
-
-Protocol (big-endian, UDP, device 192.168.15.7:12888, the PC binds the local port 12888, like dis.exe: only one of both
-can run):
-- GET_PARA (41)        -> firmware (4 bytes), count, count x (id byte, int32): the read values (monitors, status, error)
-- GET_SPECTRUM (13)    -> 3 packets (packet id 1/2/3) with 350/350/324 int32 counts (summed since the start), packet 3
-                          also roi, numberOfEvents, numberOfDoubleEvents, runningState
-- START (10)           mode byte, roiMin int16, roiMax int16, preset int32, double hit correction byte
-- STOP (11), CLEAR (12), SHUTDOWN (16)
-- INIT (15)            int32 of all hwInit/hwPid parameters in config order (voltages, settle time, filament, emission)
-- CHANGE_EMISSION (17) ieTarget, ieMin, ieMax, uSemTarget (int32), when hwPid values change while online
-- SET_PARA (31)        id byte, int32, when a hwWr value changes while online
-A reply starts with REPLY_ID 20 and the command byte.
-
-The JavaScript semantics that matter for identical results are reproduced (helpers js*): number to string
-conversion, JSON.stringify with 2 spaces, toFixed rounding, ToInt32, division by zero, Math.round/ceil/floor/min/max,
-parseFloat/parseInt, the order of object keys, and shared references of arrays (spectrum, messages).
-
-Offline self test (config normalization, init values, JSON format against a file saved by dis.exe):
-    python -m Connection.ARIS [file saved by dis.exe]
-"""
-
 import json
 import math
 import ntpath

@@ -1,16 +1,3 @@
-"""
-Fits of the curves of the History tab
-
-Pressure models with the predicted final pressure p_inf (fitted with relative errors):
-- Exponential:  p(t) = p_inf + A * exp(-t / tau), pumping of the gas volume (tau = V / S)
-- Power law:    p(t) = p_inf + A * (t + t1)^(-n), outgassing of the walls (n ~ 1 metals, n ~ 0.5 elastomers)
-
-General models (also negative values):
-- Linear:       y(t) = a + b * t
-- Gaussian:     y(t) = c + A * exp(-(t - t0)^2 / (2 sigma^2))
-- Log-normal:   y(t) = c + A * exp(-ln((t - t0) / w)^2 / (2 s^2)) for t > t0
-"""
-
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Callable

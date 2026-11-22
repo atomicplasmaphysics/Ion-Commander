@@ -1,15 +1,3 @@
-"""
-Keithley Model 6514 System Electrometer via RS-232 (SCPI), see the manual "D:/Datasheets/Keithley 6514.pdf".
-
-RS-232 settings of the instrument (front panel: SHIFT + RS-232): baud rate 9600 , 8 data bits, no parity,
-no flow control. The response terminator (LF, CR, CRLF or LFCR) can be chosen freely, all of them are accepted.
-Commands are terminated with CR (the instrument processes a command after <CR>).
-
-Readings are returned with the data elements READing, TIME and STATus (FORMat:ELEMents), e.g.
-"+1.040564E-06,+2.236299E+02,+1.380000E+02" = 1.04 uA, 223.6 s after power on, status word 138.
-An overflowed reading is returned as +9.9E37 (converted to nan by the read functions).
-"""
-
 import re
 from enum import Enum, auto
 from math import isfinite, nan, sqrt

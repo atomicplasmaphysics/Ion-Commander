@@ -1,14 +1,3 @@
-"""
-Small client for the CommandServer of Ion Commander (see COMMANDSERVER.md).
-Only uses the Python standard library, so this file can be copied into other programs.
-
-    from CommandClient import CommandClient
-
-    with CommandClient() as client:
-        print(client.query('PSU:measureVoltage(0)'))   # (0, '1234.5')
-        print(client.value('PSU:measureVoltage(0)'))   # 1234.5
-"""
-
 import ast
 from select import select
 from socket import create_connection

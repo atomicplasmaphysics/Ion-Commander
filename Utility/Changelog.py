@@ -1,16 +1,3 @@
-"""
-Creates CHANGELOG.md automatically from the git commit messages.
-
-Commit subjects starting with a version ("v0.1.52 ...", "v0.1.40b ...") start a new version entry, the commit body is
-added as details. Commits without version are listed under the next newer version ("Unversioned changes" if there is
-none). Merge commits are skipped.
-
-Usage (from the project folder):
-    python -m Utility.Changelog                      # writes CHANGELOG.md
-    python -m Utility.Changelog --next-message FILE  # also includes the commit that is about to be created
-                                                     # (FILE contains its commit message, e.g. git commit -F FILE)
-"""
-
 import re
 import subprocess
 import sys

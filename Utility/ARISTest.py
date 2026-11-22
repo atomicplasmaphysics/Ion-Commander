@@ -1,19 +1,3 @@
-"""
-Test window for the direct ARIS connection (Connection/ARIS.py, a port of the server of dis.exe), similar to the web
-page of dis.exe: the parameters are shown like there (from the config: visibility per user level, editable ones as
-inputs, modes), state (ready, status, error, limit message), Init/Start/Stop/Clear/Save/Shutdown, server messages and
-the charts of the config (counts or relative counts per channel, relative per mass with the species).
-
-The saved files are identical in format to the ones of dis.exe (same keys, order and number formatting, file name
-<prefix><UTC time>.json, same file is overwritten until the next start like in dis.exe).
-
-    python -m Utility.ARISTest              read only: only GET_PARA/GET_SPECTRUM are sent
-    python -m Utility.ARISTest --control    commands and parameters are sent (Init and Shutdown ask first)
-
-dis.exe must be closed (it uses the same UDP port). Closing this window does not shut the ARIS down (a measurement
-started here is stopped).
-"""
-
 import argparse
 import math
 import sys

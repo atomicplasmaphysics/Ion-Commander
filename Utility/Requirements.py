@@ -1,13 +1,3 @@
-"""
-Check of the installed packages at startup (before the GUI is imported): a missing or broken package gives a clear
-message (console and a Windows message box) with the command to install it, instead of a traceback.
-
-Only the standard library is used here, the check must work even if PyQt6 is missing.
-The packages and versions are read from requirements.txt.
-
-Test: python -m Utility.Requirements
-"""
-
 import importlib
 import re
 import sys

@@ -1,16 +1,3 @@
-"""
-Remote control of CoboldPC (RoentDek) via CoboldPCCMD.exe, which sends a command to the command line of a running CoboldPC.
-
-Measurement sequence (see CoboldPC help: "NewAcquisition", "StartAcquisition", "StopAcquisition"):
-    new hardware,<file.lmf>,ANALYSIS    prepares an acquisition from the hardware that writes the list mode file
-    start                               starts the acquisition
-    stop                                stops it and closes the list mode file
-
-CoboldPCCMD.exe -DAqState returns 1 = stopped, 2 = paused, 3 = running (-1 = unknown).
-Note: CoboldPCCMD blocks if CoboldPC is not running, therefore it is only called if the CoboldPC process exists and always
-with a timeout.
-"""
-
 import re
 import subprocess
 from datetime import datetime

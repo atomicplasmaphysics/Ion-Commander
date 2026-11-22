@@ -1,15 +1,3 @@
-"""
-Connection to FLIR/Teledyne cameras (the ones used with SpinView).
-
-Backends (the first available one is used):
-1) PySpin      - Python wrapper of the Spinnaker SDK (download "spinnaker_python" matching the installed Spinnaker
-                 version and the Python version from the Teledyne website and install the wheel with pip)
-2) harvesters  - generic GenICam library (pip install harvesters) that uses the GenTL producer (.cti) of the installed
-                 Spinnaker SDK, e.g. "C:/Program Files/Teledyne/Spinnaker/cti64/vs2015/Spinnaker_GenTL_v140.cti"
-
-All functions are blocking, use the threaded connection in the GUI.
-"""
-
 import os
 import re
 import sys
