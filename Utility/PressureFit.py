@@ -431,6 +431,27 @@ class FitModel(Enum):
                 return 'Log-normal'
 
     @property
+    def description(self) -> str:
+        """Formula and meaning of the model (tooltip in the GUI)"""
+
+        match self:
+            case FitModel.EXPONENTIAL:
+                return 'p(t) = p∞ + A·exp(-t/τ) (pumping of the gas volume, prediction of the final pressure)'
+            case FitModel.POWER_LAW:
+                return 'p(t) = p∞ + A·(t + t1)^-n (outgassing of the walls, usually better for long times)'
+            case FitModel.LINEAR:
+                return 'y(t) = a + b·t (drift, slope per hour)'
+            case FitModel.GAUSSIAN:
+                return 'y(t) = c + A·exp(-(t - t0)²/(2σ²)) (peak or dip)'
+            case FitModel.LOG_NORMAL:
+                return 'asymmetric peak with a long tail'
+
+    @property
+    def extrapolates(self) -> bool:
+        """If the fit is drawn into the future (peaks are only drawn over the fitted range)"""
+        return self in (FitModel.EXPONENTIAL, FitModel.POWER_LAW, FitModel.LINEAR)
+
+    @property
     def predicts_final_value(self) -> bool:
         """If the model predicts a final value p∞ (the time to reach 1.1·p∞ is shown)"""
         return self in (FitModel.EXPONENTIAL, FitModel.POWER_LAW)

@@ -106,6 +106,8 @@
 - [ ] Frame rate limit and number of buffers in the preferences
 - [ ] Same pixel format for PySpin and harvesters
 - [ ] Producer version in the tooltip
+- [ ] When opening in separate panel/big, then different layout to not waste so much space and have more space for the camera image itself(almost full page)
+- [ ] When opening in separate panel/big, automatically take whole monitor by default
 
 ## ARIS (mass spectrometer)
 - [x] Direct UDP connection without dis.exe, tested with the real device

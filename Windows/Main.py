@@ -241,7 +241,7 @@ class MainWindow(QMainWindow):
         """Returns the current values of all devices (stored with every measurement)"""
 
         control = self.control_window
-        settings = {'time': datetime.now().isoformat(timespec='seconds')}
+        settings: dict = {'time': datetime.now().isoformat(timespec='seconds')}
 
         psu = control.psu_group_vbox
         settings['PSU'] = {

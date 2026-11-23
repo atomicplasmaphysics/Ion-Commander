@@ -234,17 +234,11 @@ class HistoryWindow(TabWidget):
         self.fit_hbox.setAlignment(Qt.AlignmentFlag.AlignLeft)
         self.preview_export_vbox.addLayout(self.fit_hbox)
 
+        # the descriptions of all fit models, so a new model is listed automatically
+        models_text = '\n'.join(f'{model.title}: {model.description}' for model in FitModel)
+        extrapolated_text = ', '.join(model.title for model in FitModel if model.extrapolates)
         self.button_fit_enable = IndicatorLedButton('Fit')
-        self.button_fit_enable.setToolTip(
-            'Fits the visible part of the selected curve (dashed line). The fit stays on and is updated with every update,\n'
-            'zoom or auto update until it is switched off:\n'
-            'Exponential: p(t) = p∞ + A·exp(-t/τ) (pumping of the gas volume, prediction of the final pressure)\n'
-            'Power law: p(t) = p∞ + A·(t + t1)^-n (outgassing of the walls, usually better for long times)\n'
-            'Linear: y(t) = a + b·t (drift, slope per hour)\n'
-            'Gaussian: y(t) = c + A·exp(-(t - t0)²/(2σ²)) (peak or dip)\n'
-            'Log-normal: asymmetric peak with a long tail\n'
-            'Exponential, power law and linear are extrapolated into the future.'
-        )
+        self.button_fit_enable.setToolTip(f'Fits the visible part of the selected curve (dashed line). The fit stays on and is updated with every update,\nzoom or auto update until it is switched off:\n{models_text}\nExtrapolated into the future: {extrapolated_text}')
         self.button_fit_enable.clicked.connect(self.toggleFit)
         self.button_fit_enable.layout().setContentsMargins(0, 0, 0, 0)
         self.fit_hbox.addWidget(self.button_fit_enable)
