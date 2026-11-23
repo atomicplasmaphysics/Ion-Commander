@@ -1,5 +1,9 @@
+from typing import Callable
+
+
 from PyQt6.QtCore import QTimer
-from PyQt6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QMessageBox
+from PyQt6.QtGui import QCloseEvent
+from PyQt6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QMessageBox, QWidget
 
 
 from Config.GlobalConf import GlobalConf, DefaultParams
@@ -9,6 +13,8 @@ from Utility.Layouts import InsertingGridLayout, DoubleSpinBox, ComboBox
 from Utility.Dialogs import showMessageBox
 
 from Connection.AdjustableDelayStage import DelayStageStatus
+
+from Windows.DelayStage import DelayStageVBoxLayout
 
 
 class DelayStageCalibrationDialog(QDialog):
@@ -26,13 +32,13 @@ class DelayStageCalibrationDialog(QDialog):
     # a larger change of the lead is asked for, it is probably a mistake when measuring [in %]
     warn_deviation = 5.
 
-    def __init__(self, panel, parent=None):
+    def __init__(self, panel: DelayStageVBoxLayout, parent: QWidget | None = None):
         super().__init__(parent)
         self.setWindowTitle('Delay stage calibration')
 
         self.panel = panel
         self.driver = panel.driver
-        self.finished_function = None
+        self.finished_function: Callable[[], None] | None = None
         self.start_position: int | None = None
         self.expected = 0
         self.moved = 0
@@ -44,12 +50,7 @@ class DelayStageCalibrationDialog(QDialog):
 
         self.main_layout = QVBoxLayout(self)
 
-        self.label_info = QLabel(
-            '1. Switch on the motor in the panel, set the direction with enough free way.\n'
-            '2. "Prepare" moves a little in this direction to take out the play of the screw. Measure the start position.\n'
-            '3. "Move" moves the distance. Measure the end position.\n'
-            '4. Enter the measured distance and apply it.'
-        )
+        self.label_info = QLabel('1. Switch on the motor in the panel, set the direction with enough free way.\n2. "Prepare" moves a little in this direction to take out the play of the screw. Measure the start position.\n3. "Move" moves the distance. Measure the end position.\n4. Enter the measured distance and apply it.')
         self.main_layout.addWidget(self.label_info)
 
         self.grid = InsertingGridLayout()
@@ -116,9 +117,10 @@ class DelayStageCalibrationDialog(QDialog):
     def updateLabels(self):
         """Shows what the distance means and what the measured distance gives"""
 
-        units = round(self.spinbox_distance.value() / DefaultParams.delay_stage_lead * self.driver.units_per_rotation)
+        units = abs(self.distanceUnits(self.spinbox_distance.value()))
         seconds = units / self.panel.spinbox_speed.value()
-        self.label_steps.setText(f'= {units / self.driver.units_per_rotation:g} rotations, {units} 1/{self.driver.units_per_full_step} steps, about {seconds:.0f} s')
+        rotations = units / self.driver.units_per_rotation
+        self.label_steps.setText(f'= {rotations:g} rotations, {units} 1/{self.driver.units_per_full_step} steps, about {seconds:.0f} s')
 
         if self.moved:
             lead = self.newLead()
@@ -153,6 +155,7 @@ class DelayStageCalibrationDialog(QDialog):
 
     def prepareFinished(self):
         """The play is out"""
+
         self.showStatus('Prepared: measure the start position, then press "Move".')
 
     def move(self):
@@ -171,7 +174,7 @@ class DelayStageCalibrationDialog(QDialog):
         self.updateLabels()
         self.showStatus(f'Moved {abs(self.moved)} 1/{self.driver.units_per_full_step} steps: measure the end position and enter the distance.')
 
-    def startMove(self, distance: float, finished_function):
+    def startMove(self, distance: float, finished_function: Callable[[], None]):
         """
         Starts a move, whole steps of the selected step size
 
@@ -194,11 +197,12 @@ class DelayStageCalibrationDialog(QDialog):
         threaded.callback(self.storeStart, threaded.getPos())
         threaded.callback(self.moveAnswer, threaded.move(steps))
 
-    def storeStart(self, position):
+    def storeStart(self, position: int | Exception):
         """Stores the position before the move"""
+
         self.start_position = position if isinstance(position, int) else None
 
-    def moveAnswer(self, answer):
+    def moveAnswer(self, answer: str | Exception):
         """Answer of the move command: it runs now, or why not"""
 
         if answer == 'OK' and self.start_position is not None:
@@ -223,7 +227,7 @@ class DelayStageCalibrationDialog(QDialog):
         threaded = self.panel.device_wrapper.threaded_connection
         threaded.callback(self.showPoll, threaded.getStatus())
 
-    def showPoll(self, status):
+    def showPoll(self, status: DelayStageStatus | Exception):
         """A finished move only counts if the stage moved the whole way"""
 
         self.status_pending = False
@@ -255,7 +259,12 @@ class DelayStageCalibrationDialog(QDialog):
                 return
 
         try:
-            DefaultParams.saveOverride(GlobalConf.settings, 'delay_stage_lead', lead, GlobalConf.default_params_group_name)
+            DefaultParams.saveOverride(
+                GlobalConf.settings,
+                'delay_stage_lead',
+                lead,
+                GlobalConf.default_params_group_name
+            )
         except ValueError as error:
             self.showStatus(str(error), error=True)
             return
@@ -267,7 +276,7 @@ class DelayStageCalibrationDialog(QDialog):
         self.updateLabels()
         self.showStatus(f'Stored: {lead:.4f} mm per rotation.')
 
-    def closeEvent(self, event):
+    def closeEvent(self, event: QCloseEvent):
         """A running move does not continue unattended"""
 
         if self.poll_timer.isActive():

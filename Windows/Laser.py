@@ -1445,7 +1445,7 @@ class LaserVBoxLayout(QVBoxLayout):
         if not self.checkConnection(False):
             return
 
-        # TODO
+        # TODO: also log this in the database/history
         db.insertLaser(
             s = self.indicator_shutter.value(),
             pc = self.indicator_pulsing.value(),

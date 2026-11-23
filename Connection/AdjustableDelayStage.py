@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from enum import Enum, auto
-from time import monotonic
+from time import monotonic, sleep
 
 
 from serial import Serial
@@ -22,7 +22,7 @@ FULL_STEPS_PER_ROTATION = 200
 
 
 class MicrostepMode(Enum):
-    """Microstepping modes, the value is the number of steps per full step. Which ones can be used depends on the driver"""
+    """Microstepping modes, the value is the number of steps per full step (available modes depend on the driver)"""
 
     FULL = 1
     HALF = 2
@@ -32,6 +32,7 @@ class MicrostepMode(Enum):
 
     @property
     def steps_per_rotation(self) -> int:
+        """Steps per rotation of the motor in this mode"""
         return FULL_STEPS_PER_ROTATION * self.value
 
 
@@ -42,7 +43,7 @@ class StepperDriver:
 
     :param name: name of the driver
     :param modes: microstepping modes of the driver, from coarse to fine
-    :param units_per_full_step: unit of position, speed and acceleration of the firmware in parts of a full step (the same in every mode)
+    :param units_per_full_step: unit of position, speed and acceleration of the firmware in parts of a full step
     """
 
     name: str
@@ -92,7 +93,10 @@ class StepperDriver:
         return round(time / self.positionToTime(1))
 
 
-A4988 = StepperDriver('A4988', (MicrostepMode.FULL, MicrostepMode.HALF, MicrostepMode.QUARTER, MicrostepMode.EIGHTH, MicrostepMode.SIXTEENTH))
+A4988 = StepperDriver(
+    'A4988',
+    (MicrostepMode.FULL, MicrostepMode.HALF, MicrostepMode.QUARTER, MicrostepMode.EIGHTH, MicrostepMode.SIXTEENTH)
+)
 
 
 @dataclass
@@ -122,12 +126,13 @@ class AdjustableDelayStage(COMConnection):
     :param baudrate: Baudrate [in Bd/s]
     :param cleaning: If output cache should be cleared when entering and exiting
     :param strict: If identification string should contain <strict>-string
-    :param startup_time: Time for answering after opening the port [in s], an Arduino may restart when the port is opened
+    :param startup_time: Time for answering after opening the port [in s] (an Arduino may restart)
     :param driver: Driver board of the motor, only its microstepping modes can be set
     """
 
     class LimitSwitch(Enum):
         """Limit switches: LIMIT1 blocks moves with positive steps, LIMIT2 moves with negative steps"""
+
         LIMIT1 = auto()
         LIMIT2 = auto()
 
@@ -157,7 +162,7 @@ class AdjustableDelayStage(COMConnection):
             cleaning=cleaning
         )
 
-    def open(self):
+    def open(self) -> 'AdjustableDelayStage':
         """Opens the connection"""
 
         # without DTR the Arduino does not restart when the port is opened, it would lose its position
@@ -172,7 +177,7 @@ class AdjustableDelayStage(COMConnection):
 
         super().open()
 
-        # detect if it is AdjustableDelayStage device (it does not answer yet if it restarted anyway)
+        # detect the delay stage (it does not answer yet if it restarted anyway)
         start_time = monotonic()
         while True:
             try:
@@ -204,11 +209,13 @@ class AdjustableDelayStage(COMConnection):
 
     def _queryAndReturn(self, cmd: str) -> str:
         """Queries command and returns striped result"""
+
         self.write(cmd)
         return self.readline().strip()
 
     def _queryAndReturnInt(self, cmd: str) -> int:
         """Queries command and returns integer"""
+
         try:
             return int(self._queryAndReturn(cmd))
         except ValueError:
@@ -224,6 +231,7 @@ class AdjustableDelayStage(COMConnection):
 
     def help(self) -> str:
         """Returns the firmware command list"""
+
         self.write('HELP')
         lines = []
         while line := self.readline():
@@ -263,6 +271,7 @@ class AdjustableDelayStage(COMConnection):
         Return what limit switch is active: the NC switch is activated or its wire is disconnected (not distinguishable).
         An invalid answer counts as both active, the same as both wires disconnected.
         """
+
         res = self._queryAndReturnInt('STATUS LIMIT')
         limits = []
         if res & 1:
@@ -284,7 +293,13 @@ class AdjustableDelayStage(COMConnection):
         return DelayStageStatus(self.getPos(), self.getMoving(), self.getEnable(), self.getLimit())
 
     def setMode(self, mode: MicrostepMode | str) -> str:
-        """Sets the current microstepping mode (also as text for scripts, e.g. 'SIXTEENTH'), returns the answer ("OK" or "ERR ...")"""
+        """
+        Sets the current microstepping mode
+
+        :param mode: mode or its name for scripts (e.g. 'SIXTEENTH')
+        :return: answer ("OK" or "ERR ...")
+        """
+
         name = mode if isinstance(mode, str) else mode.name
         if name not in [driver_mode.name for driver_mode in self.driver.modes]:
             return f'ERR mode_{name}_not_available_on_{self.driver.name}'
@@ -299,7 +314,7 @@ class AdjustableDelayStage(COMConnection):
         return self.setEnable(not disable)
 
     def move(self, steps: int) -> str:
-        """Moves by a step count [in steps of the current mode], sign dictates the direction. Returns the answer ("OK" or "ERR ...")"""
+        """Moves by a step count [in steps of the current mode], returns the answer ("OK" or "ERR ...")"""
         return self._queryAndReturn(f'MOVE {steps}')
 
     def moveZero(self) -> str:
@@ -307,11 +322,13 @@ class AdjustableDelayStage(COMConnection):
         return self._queryAndReturn('MOVE ZERO')
 
     def moveTime(self, time: float) -> str:
-        """Moves by a delay [in ps], rounded to steps of the current mode. Returns the answer ("OK" or "ERR ...")"""
-        return self.move(round(self.driver.timeToPosition(time) / self.driver.unitsPerStep(self.getMode())))
+        """Moves by a delay [in ps] rounded to steps of the current mode, returns the answer ("OK" or "ERR ...")"""
+
+        units_per_step = self.driver.unitsPerStep(self.getMode())
+        return self.move(round(self.driver.timeToPosition(time) / units_per_step))
 
     def moveToTime(self, time: float) -> str:
-        """Moves to a delay relative to the zero-position [in ps], rounded to steps of the current mode. Returns the answer ("OK" or "ERR ...")"""
+        """Moves to a delay relative to the zero-position [in ps], returns the answer ("OK" or "ERR ...")"""
         return self.moveTime(time - self.getTime())
 
     def setSpeed(self, speed: int) -> str:
@@ -319,7 +336,7 @@ class AdjustableDelayStage(COMConnection):
         return self._queryAndReturn(f'SPEED {speed}')
 
     def setAccel(self, accel: int) -> str:
-        """Sets the acceleration [in position units of the driver/sec²], 0: no ramp. Returns the answer ("OK" or "ERR ...")"""
+        """Sets the acceleration [in position units of the driver/sec², 0: no ramp], returns the answer ("OK" or "ERR ...")"""
         return self._queryAndReturn(f'ACCEL {accel}')
 
     def halt(self) -> str:
@@ -332,7 +349,7 @@ class AdjustableDelayStage(COMConnection):
 
 
 def main():
-    from time import sleep
+    """Reads the status and MOVES the stage by 200 full steps and back"""
 
     with AdjustableDelayStage(
         comport='COM3',

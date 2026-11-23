@@ -25,7 +25,7 @@
 - [x] EBIS and interlock
 - [x] PSU, channel rows, potential differences
 - [x] Laser and Monaco
-- [ ] Delay stage and calibration
+- [x] Delay stage and calibration
 - [ ] Electrometer, power meter, camera
 - [ ] ScriptServer, script editor, Scripts tab
 - [ ] History, Measure/Cobold, Main and the rest

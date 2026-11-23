@@ -1,3 +1,6 @@
+from typing import Callable
+
+
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QGroupBox, QMessageBox
@@ -10,13 +13,18 @@ from DB.db import DB
 
 from Socket.CommandServer import DeviceDelayStageWrapper
 
-from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, LedButton, DoubleSpinBox, SpinBox, ComboBox, ReadingAgeLabel
+from Utility.Layouts import (
+    ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, LedButton, DoubleSpinBox, SpinBox, ComboBox,
+    ReadingAgeLabel
+)
 from Utility.AutoReconnect import AutoReconnect
 from Utility.Dialogs import showMessageBox
 from Utility.Icons import getIcon
 
 from Connection.USBPorts import getComports
-from Connection.AdjustableDelayStage import AdjustableDelayStage, DelayStageStatus, MicrostepMode, A4988, IDENTIFICATION, SPEED_OF_LIGHT
+from Connection.AdjustableDelayStage import (
+    AdjustableDelayStage, DelayStageStatus, MicrostepMode, A4988, IDENTIFICATION, SPEED_OF_LIGHT
+)
 from Connection.Threaded import ThreadedAdjustableDelayStage, ThreadedDummyConnection
 
 
@@ -49,7 +57,10 @@ class DelayStageVBoxLayout(QVBoxLayout):
 
         self.active_message_box = False
 
-        self.modes: dict[str, MicrostepMode] = {f'1/{mode.value}' if mode.value > 1 else '1': mode for mode in self.driver.modes}
+        # step sizes as text ('1', '1/2', ...)
+        self.modes: dict[str, MicrostepMode] = {}
+        for mode in self.driver.modes:
+            self.modes[f'1/{mode.value}' if mode.value > 1 else '1'] = mode
 
         # automatic reconnect after a lost connection
         self.last_port = ''
@@ -122,7 +133,11 @@ class DelayStageVBoxLayout(QVBoxLayout):
         self.motion_buttons: list[QPushButton] = []
         self.preset_buttons: dict[QPushButton, float] = {}
 
-        self.button_set_zero = self.motionButton('Set zero', 'The current position becomes the zero time (the stage does not move)', self.setZero)
+        self.button_set_zero = self.motionButton(
+            'Set zero',
+            'The current position becomes the zero time (the stage does not move)',
+            self.setZero
+        )
         self.position_hbox.addWidget(self.button_set_zero)
         self.button_go_zero = self.motionButton('Go to zero', 'Moves back to the zero time', self.goZero)
         self.position_hbox.addWidget(self.button_go_zero)
@@ -179,7 +194,11 @@ class DelayStageVBoxLayout(QVBoxLayout):
             buttons = []
             for preset in self.preset_times:
                 value = sign * preset
-                button = self.motionButton(f'{value:+g}', f'Moves by {value:+g} ps (only available if the step size is small enough)', lambda _=False, time=value: self.moveBy(time))
+                button = self.motionButton(
+                    f'{value:+g}',
+                    f'Moves by {value:+g} ps (only available if the step size is small enough)',
+                    lambda _=False, time=value: self.moveBy(time)
+                )
                 button.setMinimumWidth(0)
                 button.setFixedWidth(button.fontMetrics().horizontalAdvance('+1000') + 28)
                 self.preset_buttons[button] = preset
@@ -188,12 +207,27 @@ class DelayStageVBoxLayout(QVBoxLayout):
 
         self.spinbox_move = DoubleSpinBox(default=10, input_range=(-time_maximum, time_maximum), decimals=3)
         self.spinbox_move.setToolTip('Delay to move by in ps')
-        self.button_move = self.motionButton('Move', 'Moves by this delay, rounded to the step size', lambda: self.moveBy(self.spinbox_move.value()))
+        self.button_move = self.motionButton(
+            'Move',
+            'Moves by this delay, rounded to the step size',
+            lambda: self.moveBy(self.spinbox_move.value())
+        )
 
         self.spinbox_go = DoubleSpinBox(default=0, input_range=(-time_maximum, time_maximum), decimals=3)
         self.spinbox_go.setToolTip('Delay relative to the zero time to go to in ps')
-        self.button_go = self.motionButton('Go', 'Moves to this delay relative to the zero time, rounded to the step size', self.goTo)
-        self.move_grid.addWidgets(QLabel('Move by'), self.spinbox_move, self.button_move, QLabel('Go to'), self.spinbox_go, self.button_go)
+        self.button_go = self.motionButton(
+            'Go',
+            'Moves to this delay relative to the zero time, rounded to the step size',
+            self.goTo
+        )
+        self.move_grid.addWidgets(
+            QLabel('Move by'),
+            self.spinbox_move,
+            self.button_move,
+            QLabel('Go to'),
+            self.spinbox_go,
+            self.button_go
+        )
 
         # Settings Group Box
         self.settings_group_box = QGroupBox()
@@ -204,11 +238,17 @@ class DelayStageVBoxLayout(QVBoxLayout):
         self.settings_grid = InsertingGridLayout()
         self.settings_hbox.addLayout(self.settings_grid)
 
-        self.spinbox_speed = SpinBox(default=GlobalConf.settings.value(GlobalConf.delay_stage_speed_name, defaultValue=10000, type=int), input_range=(1, 100000))
+        self.spinbox_speed = SpinBox(
+            default=GlobalConf.settings.value(GlobalConf.delay_stage_speed_name, defaultValue=10000, type=int),
+            input_range=(1, 100000)
+        )
         self.spinbox_speed.setToolTip(f'Speed in 1/{self.driver.units_per_full_step} of a full step per second, independent of the step size (press enter to apply). An Arduino Uno probably does not reach the upper end of the range')
         self.spinbox_speed.editingFinished.connect(self.setSpeed)
 
-        self.spinbox_acceleration = SpinBox(default=GlobalConf.settings.value(GlobalConf.delay_stage_acceleration_name, defaultValue=0, type=int), input_range=(0, 100000))
+        self.spinbox_acceleration = SpinBox(
+            default=GlobalConf.settings.value(GlobalConf.delay_stage_acceleration_name, defaultValue=0, type=int),
+            input_range=(0, 100000)
+        )
         self.spinbox_acceleration.setToolTip(f'Acceleration in 1/{self.driver.units_per_full_step} of a full step per second², 0: no ramp, starts and stops at full speed (press enter to apply)')
         self.spinbox_acceleration.editingFinished.connect(self.setAcceleration)
 
@@ -221,7 +261,14 @@ class DelayStageVBoxLayout(QVBoxLayout):
         )
         self.combobox_mode.setToolTip(f'Step size of the {self.driver.name} driver (microstepping) as part of a full step: smallest possible change of the delay')
         self.combobox_mode.currentIndexChanged.connect(self.setMode)
-        self.settings_grid.addWidgets(QLabel('Speed'), self.spinbox_speed, QLabel('Accel.'), self.spinbox_acceleration, QLabel('Step size'), self.combobox_mode)
+        self.settings_grid.addWidgets(
+            QLabel('Speed'),
+            self.spinbox_speed,
+            QLabel('Accel.'),
+            self.spinbox_acceleration,
+            QLabel('Step size'),
+            self.combobox_mode
+        )
 
         self.updateSettingLabels()
         self.spinbox_speed.valueChanged.connect(self.updateSettingLabels)
@@ -233,7 +280,7 @@ class DelayStageVBoxLayout(QVBoxLayout):
         if last_connection:
             self.connect(last_connection, False)
 
-    def motionButton(self, text: str, tooltip: str, function) -> QPushButton:
+    def motionButton(self, text: str, tooltip: str, function: Callable) -> QPushButton:
         """
         Returns a button that is only available if the stage is connected and at rest
 
@@ -263,7 +310,6 @@ class DelayStageVBoxLayout(QVBoxLayout):
         self.settings_group_box.setTitle(f'Settings: {time_per_position * speed:.3g} ps/s, {ramp}, {step:.3g} fs per step')
         self.settings_group_box.setToolTip(f'The slide moves with {self.driver.positionToLength(speed):.3g} mm/s')
 
-    # ------------------------------------------------------------------ connection
     def manualConnect(self):
         """Connect/disconnect button pressed by the user (stops automatic reconnecting, logged as event)"""
 
@@ -414,25 +460,32 @@ class DelayStageVBoxLayout(QVBoxLayout):
             return True
         if messagebox and not self.active_message_box:
             self.active_message_box = True
-            showMessageBox(None, QMessageBox.Icon.Warning, 'Connection warning!', 'Delay stage is not connected, please connect first!')
+            showMessageBox(
+                None,
+                QMessageBox.Icon.Warning,
+                'Connection warning!',
+                'Delay stage is not connected, please connect first!'
+            )
             self.active_message_box = False
         return False
 
-    # ------------------------------------------------------------------ settings
     def setSpeed(self):
         """Sets the speed"""
+
         if self.checkConnection(False):
             threaded = self.device_wrapper.threaded_connection
             threaded.callback(self.showAnswer, threaded.setSpeed(self.spinbox_speed.value()))
 
     def setAcceleration(self):
         """Sets the acceleration"""
+
         if self.checkConnection(False):
             threaded = self.device_wrapper.threaded_connection
             threaded.callback(self.showAnswer, threaded.setAccel(self.spinbox_acceleration.value()))
 
     def setMode(self):
         """Sets the step size"""
+
         self.updateSettingLabels()
         self.updateButtons()
         if self.checkConnection(False):
@@ -441,13 +494,14 @@ class DelayStageVBoxLayout(QVBoxLayout):
 
     def toggleEnable(self):
         """Switches the motor on/off"""
+
         if self.checkConnection():
             threaded = self.device_wrapper.threaded_connection
             threaded.callback(self.showAnswer, threaded.setEnable(not self.button_enable.value()))
 
-    # ------------------------------------------------------------------ moves
     def stop(self):
         """Stops the motor"""
+
         if self.checkConnection(False):
             threaded = self.device_wrapper.threaded_connection
             threaded.callback(self.showAnswer, threaded.halt())
@@ -497,7 +551,7 @@ class DelayStageVBoxLayout(QVBoxLayout):
         threaded = self.device_wrapper.threaded_connection
         threaded.callback(self.zeroAnswer, threaded.setZero())
 
-    def zeroAnswer(self, answer):
+    def zeroAnswer(self, answer: str | Exception):
         """Answer of setting the zero time"""
 
         self.showAnswer(answer)
@@ -506,14 +560,14 @@ class DelayStageVBoxLayout(QVBoxLayout):
             self.updateButtons()
             self.showMessage()
 
-    def showZeroed(self, zeroed):
+    def showZeroed(self, zeroed: bool | Exception):
         """Shows if the Arduino still knows its zero time"""
 
         self.zero_set = zeroed is True
         self.updateButtons()
         self.showMessage()
 
-    def showAnswer(self, answer):
+    def showAnswer(self, answer: str | Exception):
         """
         Shows the answer of a command: nothing if it was successful, otherwise why not
 
@@ -548,12 +602,12 @@ class DelayStageVBoxLayout(QVBoxLayout):
             button.setEnabled(available and preset >= step)
         self.button_stop.setEnabled(self.status is not None)
 
-    # ------------------------------------------------------------------ readings
     def updateLoop(self):
         """Called by timer; requests a new status (only one request at a time)"""
 
         connected = self.indicator_connection.value()
-        self.status_reading_age.setAge(self.device_wrapper.threaded_connection.secondsSinceLastResult(), connected)
+        reading_age = self.device_wrapper.threaded_connection.secondsSinceLastResult()
+        self.status_reading_age.setAge(reading_age, connected)
         if not connected or self.status_pending:
             return
         self.status_pending = True
@@ -564,7 +618,7 @@ class DelayStageVBoxLayout(QVBoxLayout):
         """Returns a position as text of the delay"""
         return f'{self.driver.positionToTime(position):+.3f} ps'
 
-    def showStatus(self, status):
+    def showStatus(self, status: DelayStageStatus | Exception):
         """Shows the status of the stage"""
 
         self.status_pending = False
@@ -577,8 +631,11 @@ class DelayStageVBoxLayout(QVBoxLayout):
         self.label_length.setText(f'({self.driver.positionToLength(status.position):+.3f} mm)')
         self.button_enable.setValue(status.enabled)
         self.indicator_moving.setValue(status.moving)
-        self.showLimit(self.indicator_limit1, AdjustableDelayStage.LimitSwitch.LIMIT1 in status.limits if status.enabled else None)
-        self.showLimit(self.indicator_limit2, AdjustableDelayStage.LimitSwitch.LIMIT2 in status.limits if status.enabled else None)
+        # the limit switches are only known while the motor is on
+        limit1 = AdjustableDelayStage.LimitSwitch.LIMIT1 in status.limits if status.enabled else None
+        limit2 = AdjustableDelayStage.LimitSwitch.LIMIT2 in status.limits if status.enabled else None
+        self.showLimit(self.indicator_limit1, limit1)
+        self.showLimit(self.indicator_limit2, limit2)
         self.updateButtons()
         self.showMessage()
 
