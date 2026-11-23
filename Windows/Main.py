@@ -21,6 +21,7 @@ from Utility.ChannelRows import VoltageChannelRow
 
 from Windows.Control import ControlWindow
 from Windows.Monitor import MonitorWindow
+from Windows.MassSpec import MassSpecWindow
 # Measure tab (CoboldPC) is disabled for now
 # from Windows.Measure import MeasureWindow
 from Windows.History import HistoryWindow
@@ -79,6 +80,12 @@ class MainWindow(QMainWindow):
         # Add monitor tab
         self.monitor_window = MonitorWindow(self)
         self.addTab(self.monitor_window, 'Monitor', 'Monitoring devices (power meter, electrometer, camera)')
+
+        # Add mass spectrometer tab (ARIS), its total pressure is also shown in the pressure panel
+        self.mass_spec_window = MassSpecWindow(self)
+        self.addTab(self.mass_spec_window, 'Mass Spec', 'ARIS mass spectrometer: spectrum, measurement and parameters (direct connection, dis.exe must be closed)')
+        pressure_vbox = self.control_window.pressure_group_vbox
+        self.mass_spec_window.aris_group_vbox.pressure_changed.connect(pressure_vbox.setARISPressure)
 
         # Add measure tab (CoboldPC), disabled for now (the COBOLD device of the CommandServer below too)
         # self.measure_window = MeasureWindow(self, metadata_function=self.deviceSettings)

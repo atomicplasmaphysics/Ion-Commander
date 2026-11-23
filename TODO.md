@@ -112,7 +112,8 @@
 ## ARIS (mass spectrometer)
 - [x] Direct UDP connection without dis.exe, tested with the real device
 - [x] One-to-one port of the dis.exe server, save files identical to dis.exe
-- [ ] Mass Spec tab and a total pressure row in the pressure panel
+- [x] Mass Spec tab and a total pressure row in the pressure panel
+- [ ] Test the Mass Spec tab with the real device (read only first, then with control)
 - [ ] Test the ported model with the real device (single measurement + save, compare with dis.exe)
 - [ ] Temporal mode and spectrum history with the real device
 - [ ] Init/Shutdown and range change with the real device (only with OK, vacuum below 1E-4 mbar)

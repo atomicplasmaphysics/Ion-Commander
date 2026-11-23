@@ -1,4 +1,4 @@
-from math import ceil
+from math import ceil, isfinite, nan
 from enum import Enum
 from time import monotonic, time
 from typing import Callable, Iterable
@@ -157,6 +157,57 @@ class PressureGaugeBox(QGroupBox):
             button.setFixedSize(QSize(move_button_height + 4, move_button_height))
             button.setIconSize(QSize(move_button_height - 2, move_button_height - 2))
             self.move_vbox.addWidget(button)
+
+
+class ARISPressureBox(QGroupBox):
+    """
+    Total pressure of the ARIS mass spectrometer, shown while the Mass Spec tab is connected. It comes from the count
+    rate, so it is only known while the ARIS measures
+    """
+
+    def __init__(self):
+        super().__init__('ARIS (mass spectrometer)')
+        self.setToolTip('Total pressure of the ARIS from its count rate and the pressure map of the range (Mass Spec tab). It is only known while the ARIS measures')
+
+        self.main_layout = QHBoxLayout()
+        self.setLayout(self.main_layout)
+
+        self.pressure_widget = PressureWidget(stack_size=QSize(84, 84))
+        self.pressure_widget.main_layout.setContentsMargins(0, 0, 0, 0)
+        self.main_layout.addWidget(self.pressure_widget)
+
+        self.info_vbox = QVBoxLayout()
+        self.info_vbox.setSpacing(4)
+        self.info_vbox.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        self.main_layout.addLayout(self.info_vbox, 1)
+
+        self.pressure_label = self.pressure_widget.pressure_label
+        self.pressure_label.setStyleSheet('font-size: 12pt; font-weight: bold;')
+        self.info_vbox.addWidget(self.pressure_label)
+
+        self.label_status = QLabel('')
+        self.info_vbox.addWidget(self.label_status)
+
+        self.history = PressureSparkline()
+        self.history.setFixedHeight(self.label_status.sizeHint().height())
+        self.pressure_widget.history = self.history
+        self.info_vbox.addWidget(self.history)
+
+        self.setPressure(nan)
+
+    def setPressure(self, pressure: float):
+        """
+        Shows the pressure
+
+        :param pressure: pressure in mbar (nan: no measurement)
+        """
+
+        if isfinite(pressure) and pressure > 0:
+            self.pressure_widget.setPressure(pressure)
+            self.label_status.setText('')
+        else:
+            self.pressure_widget.setPressure(0, record=False)
+            self.label_status.setText('No measurement (only known while counting)')
 
 
 class PressureSource(QObject):
@@ -832,6 +883,11 @@ class PressureVBoxLayout(QVBoxLayout):
         self.gauges_widget.setLayout(self.gauges_grid)
         self.addWidget(self.gauges_widget)
 
+        # shown while the Mass Spec tab is connected to the ARIS
+        self.aris_box = ARISPressureBox()
+        self.aris_box.hide()
+        self.addWidget(self.aris_box)
+
         for channel, (name, gauge_type) in PressureLucidControl.gaugeConfiguration().items():
             self._createLucidControlGauge(channel, name, gauge_type)
         for address, name in GlobalConf.getPressureRS485Gauges().items():
@@ -897,6 +953,8 @@ class PressureVBoxLayout(QVBoxLayout):
         gauge_height = max(gauge.sizeHint().height() for gauge in gauges) + spacing
         margins = self.contentsMargins()
         used = self.connection_group_box.sizeHint().height() + self.spacing() + margins.top() + margins.bottom()
+        if self.aris_box.isVisible():
+            used += self.aris_box.sizeHint().height() + self.spacing()
         available = height - used
 
         columns = 1
@@ -1278,6 +1336,22 @@ class PressureVBoxLayout(QVBoxLayout):
                 old_name = gauge.name
                 self._setGaugeName(gauge, name)
                 self._gaugesChanged(old_name, name)
+
+    def setARISPressure(self, pressure: float | None):
+        """
+        Shows the total pressure of the ARIS
+
+        :param pressure: pressure in mbar (nan: no measurement, None: not connected, the row is hidden)
+        """
+
+        if pressure is None:
+            self.aris_box.hide()
+            return
+        if self.aris_box.isHidden():
+            self.aris_box.show()
+            if self.title_layout is not None:
+                self.fitColumns()
+        self.aris_box.setPressure(pressure)
 
     def closeEvent(self):
         """Must be called when application is closed"""

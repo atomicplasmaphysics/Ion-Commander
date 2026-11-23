@@ -136,6 +136,8 @@ class DefaultParams:
     aris_config_file = 'devcfg\\ARIS_3-C-01-3.json'
     aris_spectrum_size = 1024
     aris_reply_id = 20
+    # masses of the partial pressures in the Mass Spec tab
+    aris_partial_masses = [2, 4, 14, 16, 18, 28, 32, 40, 44]
 
     # Camera parameters
     camera_folder = 'Images'
@@ -203,6 +205,8 @@ class DefaultParams:
         'cobold_file_pattern': ('CoboldPC', 'File name of a measurement (.lmf is added)', '', None, None),
         'cobold_new_command': ('CoboldPC', 'CoboldPC command to prepare a measurement ({lmf}, {comment})', '', None, None),
         'cobold_save_command': ('CoboldPC', 'Optional CoboldPC command after stopping ({dcf}, {lmf}), empty: none', '', None, None),
+        'aris_folder': ('ARIS', 'Folder of dis.exe (only the device config, the species and the pressure maps are read)', '', None, None),
+        'aris_config_file': ('ARIS', 'Device config of the manufacturer, relative to the folder of dis.exe', '', None, None),
     }
 
     # string parameters that may be empty
@@ -325,7 +329,7 @@ class GlobalConf:
     title = 'Ion Commander'
 
     # version (only set here)
-    version = '0.1.171'
+    version = '0.1.172'
 
     # logger
     logger = logging.getLogger(title)
@@ -354,6 +358,8 @@ class GlobalConf:
     connection_camera_name = 'connection_camera'
     connection_electrometer_name = 'connection_electrometer'
     connection_delay_stage_name = 'connection_delay_stage'
+    connection_aris_name = 'connection_aris'
+    aris_save_folder_name = 'aris_save_folder'
     cobold_measurement_folder_name = 'cobold_measurement_folder'
 
     # beam file of the camera panel
@@ -456,7 +462,8 @@ class GlobalConf:
         camera: str | None = None,
         electrometer: str | None = None,
         pressure_rs485: str | None = None,
-        delay_stage: str | None = None
+        delay_stage: str | None = None,
+        aris: str | None = None
     ):
         """
         Updates and saves settings object with connection parameters
@@ -470,6 +477,7 @@ class GlobalConf:
         :param electrometer: port of the electrometer
         :param pressure_rs485: port of the RS485 adapter of the pressure gauges
         :param delay_stage: port of the delay stage
+        :param aris: 'connected' if the ARIS is connected at the next start, empty if not
         """
 
         if psu is not None:
@@ -494,6 +502,8 @@ class GlobalConf:
             GlobalConf.settings.setValue(GlobalConf.connection_electrometer_name, electrometer)
         if delay_stage is not None:
             GlobalConf.settings.setValue(GlobalConf.connection_delay_stage_name, delay_stage)
+        if aris is not None:
+            GlobalConf.settings.setValue(GlobalConf.connection_aris_name, aris)
 
         GlobalConf.settings.sync()
 
@@ -517,6 +527,8 @@ class GlobalConf:
             return GlobalConf.settings.value(GlobalConf.connection_electrometer_name, defaultValue='', type=str)
         if connection_type == 'delay_stage':
             return GlobalConf.settings.value(GlobalConf.connection_delay_stage_name, defaultValue='', type=str)
+        if connection_type == 'aris':
+            return GlobalConf.settings.value(GlobalConf.connection_aris_name, defaultValue='', type=str)
         if connection_type == 'laser':
             return (GlobalConf.settings.value(GlobalConf.connection_laser_ip1_name, defaultValue=-1, type=int),
                     GlobalConf.settings.value(GlobalConf.connection_laser_ip2_name, defaultValue=-1, type=int),
