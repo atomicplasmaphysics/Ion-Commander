@@ -31,7 +31,8 @@
 - [x] History, Measure/Cobold, Main and the rest
 - [x] ARIS
 - [x] Test tools (`ARISTest`, `CameraSoak`, `Interlock`, `Requirements`, `Changelog`) as `main()` blocks, no `python -m`
-- [ ] Review every file together in PyCharm
+- [x] Review every file together in PyCharm
+- [ ] Lab test of the `cleanup` branch, then merge into `main`
 
 ## Safety (EBIS interlock)
 - [x] Fail-safe pressure interlock (no or stale reading lowers the heating current)

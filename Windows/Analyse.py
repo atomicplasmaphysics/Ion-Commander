@@ -20,6 +20,7 @@ from Utility.Icons import getIcon
 if TYPE_CHECKING:
     from Windows.Main import MainWindow
 
+
 class AnalyseWindow(TabWidget):
     """
     Widget for Analysis
