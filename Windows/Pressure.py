@@ -21,9 +21,7 @@ from DB.db import DB, PressureTable
 
 from Socket.CommandServer import DeviceMixedPressureWrapper
 
-from Utility.Layouts import (
-    ConnectButton, IconButton, PressureWidget, PressureSparkline, IndicatorLed, ComboBox, ReadingAgeLabel, VBoxTitleLayout
-)
+from Utility.Layouts import ConnectButton, IconButton, PressureWidget, PressureSparkline, IndicatorLed, ComboBox, ReadingAgeLabel, VBoxTitleLayout
 from Utility.AutoReconnect import AutoReconnect, EventLog
 from Utility.Dialogs import showMessageBox
 from Utility.Icons import getIcon
@@ -33,9 +31,7 @@ from Connection.Thyracont import thyracontVoltageToPressure
 from Connection.TPG300 import tpg300VoltageToPressure, TPG300Type
 from Connection.MixedPressure import MixedPressureConnection
 from Connection.ThyracontRS485 import ThyracontRS485Connection
-from Connection.Threaded import (
-    ThreadedConnection, ThreadedMixedPressureConnection, ThreadedThyracontRS485Connection, ThreadedDummyConnection
-)
+from Connection.Threaded import ThreadedConnection, ThreadedMixedPressureConnection, ThreadedThyracontRS485Connection, ThreadedDummyConnection
 
 
 class PressureGaugeType(Enum):

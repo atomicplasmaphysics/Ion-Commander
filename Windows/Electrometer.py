@@ -1,10 +1,8 @@
-from math import isfinite, nan
+from math import nan
 from time import time
 
 
 import numpy as np
-
-import pyqtgraph as pg
 
 
 from PyQt6.QtCore import Qt, QTimer

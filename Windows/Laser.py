@@ -20,7 +20,7 @@ from Utility.Icons import getIcon
 
 from Connection.Telnet import TELNET_ERRORS
 from Connection.Monaco import MonacoConnection
-from Connection.Threaded import ThreadedMonacoConnection, ThreadedDummyConnection, ThreadedConnection
+from Connection.Threaded import ThreadedDummyConnection, ThreadedConnection
 
 from Windows.LaserHistory import LaserHistoryDialog, sessionsSummary
 

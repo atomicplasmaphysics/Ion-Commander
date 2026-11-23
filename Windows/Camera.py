@@ -27,9 +27,7 @@ from Utility.AutoReconnect import AutoReconnect, EventLog
 from Utility.Dialogs import showMessageBox
 from Utility.Icons import getIcon
 
-from Connection.Camera import (
-    CameraConnection, listCameras, backendHelp, availableBackend, beamStatistics, saveImageFiles, IMAGE_FOLDER
-)
+from Connection.Camera import CameraConnection, listCameras, backendHelp, availableBackend, beamStatistics, saveImageFiles, IMAGE_FOLDER
 from Connection.Threaded import ThreadedCameraConnection, ThreadedDummyConnection
 
 

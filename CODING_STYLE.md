@@ -52,8 +52,8 @@ self.connection_grid.addWidgets(
 
 ## Imports
 Standard library and third-party packages first, two blank lines, then the project packages in the order
-`Config`, `DB`, `Socket`, `Utility`, `Connection`. One line per module; lots of imports from one module are
-wrapped in brackets over several lines.
+`Config`, `DB`, `Socket`, `Utility`, `Connection`. One line per module up to about 150 characters, longer
+import lists are wrapped in brackets over several lines. No unused imports.
 
 ```python
 from PyQt6.QtCore import Qt, QTimer

@@ -24,7 +24,7 @@ from Utility.Functions import mergeArraysFirstColumn
 from Utility.FileDialogs import selectFileDialog
 from Utility.Dialogs import showMessageBox
 from Utility.Layouts import TabWidget, TimeCanvas, IndicatorLedButton, DateTimeEdit, FilePath, ComboBox
-from Utility.PressureFit import FitModel, PressureFitResult, formatDuration
+from Utility.PressureFit import FitModel, PressureFitResult
 
 
 class HistoryWindow(TabWidget):

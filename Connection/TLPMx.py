@@ -1,12 +1,7 @@
 from os import path
-from ctypes import (
-    c_int, c_int16, c_uint16, c_uint32, c_long, c_double, c_char_p, c_bool, create_string_buffer, byref, cdll, Array
-)
+from ctypes import c_int, c_int16, c_uint16, c_uint32, c_long, c_double, c_char_p, c_bool, create_string_buffer, byref, cdll, Array
 from enum import IntEnum
 from time import time
-
-
-from Config.GlobalConf import GlobalConf
 
 
 class TLPMxValues:
@@ -113,7 +108,7 @@ class TLPMxConnection:
     :param reset_device: resets the device
     :param dll_path: path to the driver *.dll file
     :param dll_name: name of the driver *.dll file
-    :param encoding: encoding used on strings, returns will always be in bytearrays
+    :param encoding: encoding used on strings, returns will always be bytes
     """
 
     dll_path_list = [
@@ -132,7 +127,7 @@ class TLPMxConnection:
 
     def __init__(
         self,
-        resource_name: bytearray | None = None,
+        resource_name: bytes | None = None,
         id_query: bool = False,
         reset_device: bool = False,
         dll_path: str | None = None,
@@ -234,14 +229,14 @@ class TLPMxConnection:
             return 0
         return resource_count.value
 
-    def getResourceName(self, index: int) -> bytearray:
+    def getResourceName(self, index: int) -> bytes:
         """Returns the name of the provided resource id"""
         resource_name = create_string_buffer(1024)
         result = self.dll.TLPMX_getRsrcName(self.devSession, c_uint32(index), resource_name)
         self.checkError(result)
         return c_char_p(resource_name.raw).value
 
-    def getResourceInfo(self, index: int) -> tuple[bytearray, bytearray, bytearray, int]:
+    def getResourceInfo(self, index: int) -> tuple[bytes, bytes, bytes, int]:
         """Returns info about the provided resource id"""
         model_name = create_string_buffer(1024)
         serial_number = create_string_buffer(1024)
@@ -275,7 +270,7 @@ class TLPMxConnection:
         result = self.dll.TLPMX_presetRegister(self.devSession)
         self.checkError(result)
 
-    def sendNTPRequest(self, time_mode: int, time_zone: int) -> bytearray:
+    def sendNTPRequest(self, time_mode: int, time_zone: int) -> bytes:
         """Set the system date and time of the powermeter"""
         ip_address = create_string_buffer(1024)
         result = self.dll.TLPMX_sendNTPRequest(self.devSession, c_int16(time_mode), c_int16(time_zone), ip_address)
@@ -776,7 +771,7 @@ class TLPMxConnection:
         self.checkError(result)
         return power_unit.value
 
-    def getPowerCalibrationPointsInformation(self, index: int, channel: int = 1) -> tuple[bytearray, bytearray, int, bytearray, int]:
+    def getPowerCalibrationPointsInformation(self, index: int, channel: int = 1) -> tuple[bytes, bytes, int, bytes, int]:
         """Queries the customer adjustment header (serial number, calibration date, calibration points count, author, sensor position)"""
         serial_number = create_string_buffer(1024)
         calibration_date = create_string_buffer(1024)
@@ -845,7 +840,7 @@ class TLPMxConnection:
         power_correction_factors: Array,
         sensor_position: int,
         channel: int = 1
-    ) -> bytearray:
+    ) -> bytes:
         """Returns the author of wavelength and the corresponding power correction factor"""
         author = create_string_buffer(1024)
         result = self.dll.TLPMX_getPowerCalibrationPoints(
@@ -1082,7 +1077,7 @@ class TLPMxConnection:
         result = self.dll.TLPMX_setAnalogOutputGainRange(self.devSession, c_int16(gain_range_index), c_uint16(channel))
         self.checkError(result)
 
-    def getAnalogOutputRoute(self, channel: int = 1) -> bytearray:
+    def getAnalogOutputRoute(self, channel: int = 1) -> bytes:
         """Returns the analog output hub in Volt [V]"""
         route_name = create_string_buffer(1024)
         result = self.dll.TLPMX_getAnalogOutputRoute(self.devSession, route_name, c_uint16(channel))
@@ -1853,14 +1848,14 @@ class TLPMxConnection:
         self.checkError(result)
         return voltage_min.value, voltage_max.value, temperature_min.value, temperature_max.value
 
-    def errorMessage(self, status_code: int) -> bytearray:
+    def errorMessage(self, status_code: int) -> bytes:
         """Takes the error code returned by the instrument driver functions interprets it and returns it as an user readable string"""
         description = create_string_buffer(1024)
         result = self.dll.TLPMX_errorMessage(self.devSession, c_int(status_code), description)
         self.checkError(result)
         return c_char_p(description.raw).value
 
-    def errorQuery(self) -> tuple[int, bytearray]:
+    def errorQuery(self) -> tuple[int, bytes]:
         """Queries the instrument's error queue manually"""
         error_number = c_int(0)
         error_msg = create_string_buffer(1024)
@@ -1885,7 +1880,7 @@ class TLPMxConnection:
         result = self.dll.TLPMX_reset(self.devSession)
         self.checkError(result)
 
-    def selfTest(self) -> tuple[int, bytearray]:
+    def selfTest(self) -> tuple[int, bytes]:
         """Runs the device self test routine and returns the test result"""
         test_result = c_int16(0)
         test_description = create_string_buffer(1024)
@@ -1893,7 +1888,7 @@ class TLPMxConnection:
         self.checkError(result)
         return test_result.value, c_char_p(test_description.raw).value
 
-    def revisionQuery(self) -> tuple[bytearray, bytearray]:
+    def revisionQuery(self) -> tuple[bytes, bytes]:
         """Returns the revision numbers of the instrument driver and the device firmware"""
         instrument_driver_revision = create_string_buffer(1024)
         firmware_revision = create_string_buffer(1024)
@@ -1901,7 +1896,7 @@ class TLPMxConnection:
         self.checkError(result)
         return c_char_p(instrument_driver_revision.raw).value, c_char_p(firmware_revision.raw).value
 
-    def identificationQuery(self) -> tuple[bytearray, bytearray, bytearray, bytearray]:
+    def identificationQuery(self) -> tuple[bytes, bytes, bytes, bytes]:
         """Returns the device identification information (manufacturer name, device name, serial number, firmware revision)"""
         manufacturer_name = create_string_buffer(1024)
         device_name = create_string_buffer(1024)
@@ -1917,21 +1912,21 @@ class TLPMxConnection:
         self.checkError(result)
         return c_char_p(manufacturer_name.raw).value, c_char_p(device_name.raw).value, c_char_p(serial_number.raw).value, c_char_p(firmware_revision.raw).value
 
-    def getCalibrationMsg(self, channel: int = 1) -> bytearray:
+    def getCalibrationMsg(self, channel: int = 1) -> bytes:
         """Returns a human-readable calibration message"""
         message = create_string_buffer(1024)
         result = self.dll.TLPMX_getCalibrationMsg(self.devSession, message, c_uint16(channel))
         self.checkError(result)
         return c_char_p(message.raw).value
 
-    def setDisplayName(self) -> bytearray:
+    def setDisplayName(self) -> bytes:
         """Sets display name"""
         name = create_string_buffer(1024)
         result = self.dll.TLPMX_setDisplayName(self.devSession, name)
         self.checkError(result)
         return c_char_p(name.raw).value
 
-    def getDisplayName(self) -> bytearray:
+    def getDisplayName(self) -> bytes:
         """Gets display name"""
         name = create_string_buffer(1024)
         result = self.dll.TLPMX_getDisplayName(self.devSession, name)
@@ -1945,7 +1940,7 @@ class TLPMxConnection:
         self.checkError(result)
         return count.value
 
-    def getSensorInfo(self, channel: int = 1) -> tuple[bytearray, bytearray, bytearray, int, int, int]:
+    def getSensorInfo(self, channel: int = 1) -> tuple[bytes, bytes, bytes, int, int, int]:
         """Obtain information from the connected sensor (sensor name, serial number, calibration message, sensor type, sensor subtype and sensor flags)"""
         name = create_string_buffer(1024)
         snr = create_string_buffer(1024)
@@ -1978,63 +1973,63 @@ class TLPMxConnection:
         self.checkError(result)
         return value.value
 
-    def setIPAddress(self) -> bytearray:
+    def setIPAddress(self) -> bytes:
         """Set which IP address the device has to communicate with"""
         ip_address = create_string_buffer(1024)
         result = self.dll.TLPMX_setIPAddress(self.devSession, ip_address)
         self.checkError(result)
         return c_char_p(ip_address.raw).value
 
-    def getIPAddress(self) -> bytearray:
+    def getIPAddress(self) -> bytes:
         """Get which IP address the device has to communicate with"""
         ip_address = create_string_buffer(1024)
         result = self.dll.TLPMX_getIPAddress(self.devSession, ip_address)
         self.checkError(result)
         return c_char_p(ip_address.raw).value
 
-    def setIPMask(self) -> bytearray:
+    def setIPMask(self) -> bytes:
         """Sets IP mask"""
         ip_mask = create_string_buffer(1024)
         result = self.dll.TLPMX_setIPMask(self.devSession, ip_mask)
         self.checkError(result)
         return c_char_p(ip_mask.raw).value
 
-    def getIPMask(self) -> bytearray:
+    def getIPMask(self) -> bytes:
         """Gets IP mask"""
         ip_mask = create_string_buffer(1024)
         result = self.dll.TLPMX_getIPMask(self.devSession, ip_mask)
         self.checkError(result)
         return c_char_p(ip_mask.raw).value
 
-    def getMACAddress(self) -> bytearray:
+    def getMACAddress(self) -> bytes:
         """Gets MAC address"""
         mac_address = create_string_buffer(1024)
         result = self.dll.TLPMX_getMACAddress(self.devSession, mac_address)
         self.checkError(result)
         return c_char_p(mac_address.raw).value
 
-    def setDHCP(self) -> bytearray:
+    def setDHCP(self) -> bytes:
         """Sets which IP address the device has to communicate with"""
         dhcp = create_string_buffer(1024)
         result = self.dll.TLPMX_setDHCP(self.devSession, dhcp)
         self.checkError(result)
         return c_char_p(dhcp.raw).value
 
-    def getDHCP(self) -> bytearray:
+    def getDHCP(self) -> bytes:
         """Gets which IP address the device has to communicate with"""
         dhcp = create_string_buffer(1024)
         result = self.dll.TLPMX_getDHCP(self.devSession, dhcp)
         self.checkError(result)
         return c_char_p(dhcp.raw).value
 
-    def setHostname(self) -> bytearray:
+    def setHostname(self) -> bytes:
         """Sets hostname"""
         hostname = create_string_buffer(1024)
         result = self.dll.TLPMX_setHostname(self.devSession, hostname)
         self.checkError(result)
         return c_char_p(hostname.raw).value
 
-    def getHostname(self) -> bytearray:
+    def getHostname(self) -> bytes:
         """Gets hostname"""
         hostname = create_string_buffer(1024)
         result = self.dll.TLPMX_getHostname(self.devSession, hostname)
@@ -2101,7 +2096,7 @@ class TLPMxConnection:
         self.checkError(result)
         return baudrate.value
 
-    def getCalibrationMessage(self, channel: int = 1) -> bytearray:
+    def getCalibrationMessage(self, channel: int = 1) -> bytes:
         """Gets a calibration message"""
         pymessage = create_string_buffer(1024)
         result = self.dll.TLPMX_getCalibrationMsg(self.devSession, pymessage, c_uint16(channel))
@@ -2145,7 +2140,7 @@ class TLPMxConnection:
         return result
 
 
-def getResources() -> dict[bytearray, tuple[bytearray, bytearray, bytearray, int]]:
+def getResources() -> dict[bytes, tuple[bytes, bytes, bytes, int]]:
     """
     Returns a list of connected resources
 

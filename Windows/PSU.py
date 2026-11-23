@@ -1,9 +1,6 @@
 from datetime import datetime
 
 
-from serial import SerialException
-
-
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QGroupBox, QMessageBox
 

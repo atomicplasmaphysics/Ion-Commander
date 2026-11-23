@@ -13,18 +13,13 @@ from DB.db import DB
 
 from Socket.CommandServer import DeviceDelayStageWrapper
 
-from Utility.Layouts import (
-    ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, LedButton, DoubleSpinBox, SpinBox, ComboBox,
-    ReadingAgeLabel
-)
+from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, LedButton, DoubleSpinBox, SpinBox, ComboBox, ReadingAgeLabel
 from Utility.AutoReconnect import AutoReconnect
 from Utility.Dialogs import showMessageBox
 from Utility.Icons import getIcon
 
 from Connection.USBPorts import getComports
-from Connection.AdjustableDelayStage import (
-    AdjustableDelayStage, DelayStageStatus, MicrostepMode, A4988, IDENTIFICATION, SPEED_OF_LIGHT
-)
+from Connection.AdjustableDelayStage import AdjustableDelayStage, DelayStageStatus, MicrostepMode, A4988, IDENTIFICATION, SPEED_OF_LIGHT
 from Connection.Threaded import ThreadedAdjustableDelayStage, ThreadedDummyConnection
 
 
