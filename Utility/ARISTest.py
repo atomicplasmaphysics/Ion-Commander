@@ -1,9 +1,10 @@
-import argparse
 import math
 import sys
 import traceback
 from datetime import datetime
 from pathlib import Path
+from types import TracebackType
+from typing import Callable
 
 
 import numpy as np
@@ -11,6 +12,7 @@ import pyqtgraph as pg
 
 
 from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtGui import QCloseEvent
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QHBoxLayout, QVBoxLayout, QGridLayout, QLabel, QPushButton, QComboBox, QDoubleSpinBox,
     QSpinBox, QLineEdit, QPlainTextEdit, QCheckBox, QListWidget, QGroupBox, QMessageBox, QSplitter, QFileDialog,
@@ -18,7 +20,7 @@ from PyQt6.QtWidgets import (
 )
 
 
-from Connection.ARIS import DEFAULT_CONFIG, ARISConfig, ARISModel, jsNumber, isDefined
+from Connection.ARIS import ARISConfig, ARISModel, jsNumber, isDefined
 
 
 ROLES = ['user', 'advanced', 'admin']
@@ -34,7 +36,7 @@ def roleAllows(required: str, role: str) -> bool:
     return ROLES.index(role) >= ROLES.index(required)
 
 
-def formatValue(value, parameter: dict) -> str:
+def formatValue(value: object, parameter: dict) -> str:
     """Value with the format and unit of the config"""
 
     if not isDefined(value):
@@ -64,6 +66,8 @@ def formatValue(value, parameter: dict) -> str:
 
 class ARISTestWindow(QWidget):
     """
+    Test window of the direct ARIS connection (like the web page of dis.exe)
+
     :param model: open model (port of the dis.exe session)
     :param control: commands and parameter changes are sent (otherwise read only)
     """
@@ -106,7 +110,7 @@ class ARISTestWindow(QWidget):
         left_layout.addWidget(state_box)
 
         # buttons
-        control_box = QGroupBox('Control' + ('' if control else ' (read only, start with --control)'))
+        control_box = QGroupBox('Control' + ('' if control else ' (read only, start with main(control=True))'))
         control_layout = QGridLayout(control_box)
         self.buttons: dict[str, QPushButton] = {}
         for index, (name, slot) in enumerate([
@@ -144,7 +148,7 @@ class ARISTestWindow(QWidget):
         partial_grid = QGridLayout(partial_box)
         self.partial_labels: dict[int, QLabel] = {}
         for index, mass in enumerate(PARTIAL_MASSES):
-            name = model.speciesMap.get(str(mass), '')
+            name = model.species_map.get(str(mass), '')
             partial_grid.addWidget(QLabel(f'{mass} {name}'), index // 3, (index % 3) * 2)
             label = QLabel('-')
             partial_grid.addWidget(label, index // 3, (index % 3) * 2 + 1)
@@ -176,7 +180,7 @@ class ARISTestWindow(QWidget):
         self.plot = pg.PlotWidget()
         self.plot.showGrid(x=True, y=True, alpha=0.3)
         self.curves: list = []
-        self.species_items: list[pg.TextItem] = []
+        self.species_items: list[tuple[float, pg.TextItem]] = []
         right_layout.addWidget(self.plot)
         splitter.addWidget(right)
         splitter.setSizes([480, 970])
@@ -193,20 +197,24 @@ class ARISTestWindow(QWidget):
     # parameters
     @property
     def role(self) -> str:
+        """User level of the combobox"""
         return self.combobox_role.currentText()
 
     @property
-    def mode(self):
+    def mode(self) -> object:
+        """Measurement mode of the session"""
         return (self.model.state or self.model.input).get('mode')
 
     def parameterShown(self, parameter: dict) -> bool:
+        """If the parameter is shown in the parameter box (position, user level, mode)"""
         modes = parameter.get('modes')
         return (
             parameter['type'] != 'chart' and parameter.get('position', 'params') == 'params'
             and roleAllows(parameter.get('visible', 'user'), self.role) and (not modes or self.mode in modes)
         )
 
-    def buildParameters(self, *args):
+    def buildParameters(self, *args: object):
+        """Builds the widgets of the shown parameters"""
         while self.parameter_grid.count():
             item = self.parameter_grid.takeAt(0)
             if item.widget():
@@ -229,7 +237,8 @@ class ARISTestWindow(QWidget):
             self.parameter_widgets[name] = widget
             row += 1
 
-    def parameterWidget(self, parameter: dict, value) -> QWidget:
+    def parameterWidget(self, parameter: dict, value: object) -> QWidget:
+        """Widget of a parameter (label if it is not editable)"""
         name = parameter['name']
         if not roleAllows(parameter.get('editable', 'none'), self.role):
             label = QLabel(formatValue(value, parameter))
@@ -266,7 +275,8 @@ class ARISTestWindow(QWidget):
         widget.setEnabled(self.control)
         return widget
 
-    def setParameter(self, name: str, value):
+    def setParameter(self, name: str, value: object):
+        """Sets a parameter of the session (only in control mode)"""
         if not self.control:
             return
         if isinstance(value, float) and value.is_integer():
@@ -277,6 +287,7 @@ class ARISTestWindow(QWidget):
             QTimer.singleShot(0, self.updateCharts)
 
     def updateParameters(self, state: dict):
+        """Shows the values of the state in the parameter widgets"""
         running = bool(state.get('running'))
         for name, widget in self.parameter_widgets.items():
             parameter = self.parameters[name]
@@ -302,7 +313,8 @@ class ARISTestWindow(QWidget):
             widget.blockSignals(False)
 
     # actions
-    def run(self, name: str, function):
+    def run(self, name: str, function: Callable[[], None]):
+        """Runs an action of the model (only in control mode), errors are shown in the messages"""
         if not self.control:
             return
         try:
@@ -311,41 +323,47 @@ class ARISTestWindow(QWidget):
             self.message_list.addItem(f'{datetime.now():%H:%M:%S}  {name} failed: {error}')
 
     def init(self):
+        """Initializes the device after asking (high voltages and filament)"""
         state = self.model.state or {}
         pirani = state.get('piraniPressure', float('nan'))
-        answer = QMessageBox.question(
-            self, 'Initialize ARIS',
-            f'Init switches on the high voltages (SEM up to {jsNumber(state.get("uSemTarget")):.0f} V, drift tube '
-            f'{jsNumber(state.get("u0")):.0f} V) and the filament (emission {jsNumber(state.get("ieTarget")):g} µA, '
-            f'{state.get("rangeMode")}).\n\nThe pressure must be below 1E-4 mbar (Pirani reading now: {pirani}).\n\n'
-            f'Initialize?'
-        )
+        sem = jsNumber(state.get('uSemTarget'))
+        drift_tube = jsNumber(state.get('u0'))
+        emission = jsNumber(state.get('ieTarget'))
+        text = f'Init switches on the high voltages (SEM up to {sem:.0f} V, drift tube {drift_tube:.0f} V) and the filament (emission {emission:g} µA, {state.get("rangeMode")}).\n\nThe pressure must be below 1E-4 mbar (Pirani reading now: {pirani}).\n\nInitialize?'
+        answer = QMessageBox.question(self, 'Initialize ARIS', text)
         if answer == QMessageBox.StandardButton.Yes:
             self.run('Init', self.model.init)
 
     def start(self):
+        """Starts the measurement"""
         self.run('Start', self.model.start)
 
     def stop(self):
+        """Stops the measurement"""
         self.run('Stop', self.model.stop)
 
     def clear(self):
+        """Clears the measurement"""
         self.run('Clear', self.model.clear)
 
     def save(self):
         # saving only writes a file: also allowed in read only mode
+        """Saves the session (also in read only mode, it only writes a file)"""
         self.model.save()
 
     def shutdown(self):
+        """Shuts the device down after asking"""
         answer = QMessageBox.question(self, 'Shut down ARIS', 'Stop the measurement and switch off voltages and filament?')
         if answer == QMessageBox.StandardButton.Yes:
             self.run('Shutdown', self.model.shutdown)
 
     def folderChanged(self):
+        """Sets the save folder of the model"""
         text = self.edit_folder.text().strip()
         self.model.save_folder = Path(text) if text else None
 
     def browseFolder(self):
+        """Dialog for the save folder"""
         folder = QFileDialog.getExistingDirectory(self, 'Save folder', self.edit_folder.text())
         if folder:
             self.edit_folder.setText(folder)
@@ -353,12 +371,15 @@ class ARISTestWindow(QWidget):
 
     # charts
     def visibleCharts(self) -> list[dict]:
+        """Charts for the user level and the mode"""
         return [
             chart for chart in self.charts
-            if roleAllows(chart.get('visible', 'user'), self.role) and (not chart.get('modes') or self.mode in chart['modes'])
+            if roleAllows(chart.get('visible', 'user'), self.role)
+            and (not chart.get('modes') or self.mode in chart['modes'])
         ]
 
     def updateCharts(self):
+        """Fills the chart combobox"""
         current = self.combobox_chart.currentText()
         self.combobox_chart.blockSignals(True)
         self.combobox_chart.clear()
@@ -371,10 +392,12 @@ class ARISTestWindow(QWidget):
         self.chartChanged()
 
     def currentChart(self) -> dict | None:
+        """Chart selected in the combobox"""
         name = self.combobox_chart.currentData()
         return next((chart for chart in self.charts if chart['name'] == name), None)
 
-    def chartChanged(self, *args):
+    def chartChanged(self, *args: object):
+        """Shows the selected chart (axes, species labels)"""
         chart = self.currentChart()
         for curve in self.curves:
             self.plot.removeItem(curve)
@@ -387,17 +410,19 @@ class ARISTestWindow(QWidget):
         self.plot.setLabel('bottom', chart['xAxis'].get('displayName', ''))
         self.plot.setLabel('left', chart['yAxis'].get('displayName', ''))
         if chart['xAxis'].get('name') == 'windowFn2':
-            for mass, name in self.model.speciesMap.items():
+            for mass, name in self.model.species_map.items():
                 item = pg.TextItem(f'{mass}\n{name}', color='#AAAAAA', anchor=(0.5, 1))
                 self.plot.addItem(item, ignoreBounds=True)
                 self.species_items.append((float(mass), item))
         self.updatePlot()
 
     def logChanged(self, state: bool):
+        """Logarithmic y axis"""
         self.plot.setLogMode(y=state)
         self.updatePlot()
 
     def updatePlot(self):
+        """Draws the series of the selected chart and places the species labels on the peaks"""
         chart = self.currentChart()
         state = self.model.state
         if chart is None or state is None:
@@ -411,7 +436,10 @@ class ARISTestWindow(QWidget):
             rows = data if series.get('isArray') else [data]
             for row in rows:
                 y = np.array([jsNumber(value) if isDefined(value) else np.nan for value in row], dtype=float)
-                x = np.array(state[x_name], dtype=float) if x_name and isinstance(state.get(x_name), list) else np.arange(len(y), dtype=float)
+                if x_name and isinstance(state.get(x_name), list):
+                    x = np.array(state[x_name], dtype=float)
+                else:
+                    x = np.arange(len(y), dtype=float)
                 curves.append((series, x, y))
         while len(self.curves) < len(curves):
             index = len(self.curves)
@@ -426,7 +454,13 @@ class ARISTestWindow(QWidget):
             else:
                 y = np.where(np.isfinite(y), y, np.nan)
             if series.get('type') == 'bar':
-                curve.setData(np.append(x - 0.5, x[-1] + 0.5) if len(x) else x, np.nan_to_num(y), stepMode='center', fillLevel=0, brush=(0, 174, 255, 80))
+                curve.setData(
+                    np.append(x - 0.5, x[-1] + 0.5) if len(x) else x,
+                    np.nan_to_num(y),
+                    stepMode='center',
+                    fillLevel=0,
+                    brush=(0, 174, 255, 80)
+                )
             else:
                 curve.setData(x, y, connect='finite')
             if np.any(np.isfinite(y)):
@@ -437,13 +471,15 @@ class ARISTestWindow(QWidget):
             for mass, item in self.species_items:
                 inside = (x > mass - 0.5) & (x < mass + 0.5) & np.isfinite(y)
                 height = np.nanmax(y[inside]) if np.any(inside) else np.nan
-                visible = bool(self.checkbox_species.isChecked() and np.isfinite(height) and height > 0 and (log or height >= 0.01 * top_y))
+                peak = np.isfinite(height) and height > 0 and (log or height >= 0.01 * top_y)
+                visible = bool(self.checkbox_species.isChecked() and peak)
                 item.setVisible(visible)
                 if visible:
                     item.setPos(mass, np.log10(height) if log else height)
 
     # update
     def tick(self):
+        """One update of the model"""
         try:
             self.model.tick()
         except Exception:
@@ -451,25 +487,28 @@ class ARISTestWindow(QWidget):
         self.refresh()
 
     def refresh(self):
+        """Shows the state: device box, parameters, buttons, partial pressures, messages and plot"""
         state = self.model.state
         if state is None:
             return
         device = self.model.device
-        age = (datetime.now().timestamp() * 1000 - device.lastResponseTime) / 1000
+        age = (datetime.now().timestamp() * 1000 - device.last_response_time) / 1000
         replies = sum(device.received.values())
-        set_label = lambda name, text: self.state_labels[name].setText(text)
-        set_label('Connection', f'{device.address[0]}:{device.address[1]}, replies {replies}, last {age:.1f} s ago')
+        self.setStateLabel('Connection', f'{device.address[0]}:{device.address[1]}, replies {replies}, last {age:.1f} s ago')
         status = state.get('deviceStatus', '-')
-        set_label('Device status', status)
+        self.setStateLabel('Device status', status)
         self.state_labels['Device status'].setStyleSheet(
             'color: #1DFF00' if status == 'online' else 'color: #FF2600' if status == 'error' else ''
         )
         for label, name in (('Ready', 'ready'), ('Status', 'status'), ('Error', 'error')):
-            set_label(label, formatValue(state.get(name), self.parameters[name]) if name in self.parameters else str(state.get(name)))
+            self.setStateLabel(
+                label,
+                formatValue(state.get(name), self.parameters[name]) if name in self.parameters else str(state.get(name))
+            )
         self.state_labels['Error'].setStyleSheet('color: #FF2600' if jsNumber(state.get('error', 0)) > 1 else '')
-        set_label('Limit message', str(state.get('limitMessage', '-')))
-        set_label('Firmware', str(state.get('firmwareVersion', '-')))
-        set_label('Device error', state.get('deviceError') or '-')
+        self.setStateLabel('Limit message', str(state.get('limitMessage', '-')))
+        self.setStateLabel('Firmware', str(state.get('firmwareVersion', '-')))
+        self.setStateLabel('Device error', state.get('deviceError') or '-')
 
         if self.mode != self.shown_mode:
             self.buildParameters()
@@ -489,7 +528,8 @@ class ARISTestWindow(QWidget):
         counts = np.array([jsNumber(value) if isDefined(value) else 0 for value in state.get('raw', [])], dtype=float)
         masses = np.array(state.get('windowFn2', []), dtype=float)
         total = np.nansum(counts)
-        pressure = jsNumber(state.get('avgCoarsePressure' if state.get('mode') == 'continuous' else 'totalCoarsePressure', 0))
+        pressure_name = 'avgCoarsePressure' if state.get('mode') == 'continuous' else 'totalCoarsePressure'
+        pressure = jsNumber(state.get(pressure_name, 0))
         for mass, label in self.partial_labels.items():
             if total > 0 and len(masses) == len(counts):
                 inside = (masses >= mass - 0.5) & (masses < mass + 0.5)
@@ -508,7 +548,17 @@ class ARISTestWindow(QWidget):
         self.shown_messages = len(messages)
         self.updatePlot()
 
-    def closeEvent(self, event):
+    def setStateLabel(self, name: str, text: str):
+        """
+        Sets the text of a label of the device box
+
+        :param name: name of the label
+        :param text: text
+        """
+
+        self.state_labels[name].setText(text)
+
+    def closeEvent(self, event: QCloseEvent):
         """Closes the socket (the ARIS stays initialized; a running measurement is stopped in control mode)"""
 
         self.timer.stop()
@@ -521,22 +571,29 @@ class ARISTestWindow(QWidget):
         super().closeEvent(event)
 
 
-def main():
-    parser = argparse.ArgumentParser(description='Test window for the direct ARIS connection')
-    parser.add_argument('--control', action='store_true', help='send commands and parameters (Init, Start, Stop, ...)')
-    parser.add_argument('--config', default=str(DEFAULT_CONFIG), help='device config of the manufacturer')
-    parser.add_argument('--save-folder', default=None, help='folder of the save files (default: saves of dis.exe)')
-    arguments = parser.parse_args()
+def printException(kind: type, error: BaseException, trace: TracebackType | None):
+    """Prints uncaught exceptions instead of closing the window"""
+    print(''.join(traceback.format_exception(kind, error, trace)), file=sys.stderr)
+
+
+def main(control: bool = False, config: Path | str | None = None, save_folder: Path | str | None = None) -> int:
+    """
+    Opens the test window (read only unless control is True)
+
+    :param control: send commands and parameters (Init, Start, Stop, ...)
+    :param config: device config of the manufacturer (default from DefaultParams)
+    :param save_folder: folder of the save files (default: saves of dis.exe)
+    """
 
     app = QApplication(sys.argv)
-    sys.excepthook = lambda kind, error, trace: print(''.join(traceback.format_exception(kind, error, trace)), file=sys.stderr)
-    model = ARISModel(ARISConfig(arguments.config), arguments.save_folder, read_only=not arguments.control)
+    sys.excepthook = printException
+    model = ARISModel(ARISConfig(config), save_folder, read_only=not control)
     try:
         model.open()
     except ConnectionError as error:
         QMessageBox.critical(None, 'ARIS test', str(error))
         return 1
-    window = ARISTestWindow(model, arguments.control)
+    window = ARISTestWindow(model, control)
     window.show()
     return app.exec()
 

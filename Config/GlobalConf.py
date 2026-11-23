@@ -131,6 +131,12 @@ class DefaultParams:
     cobold_save_command = ''
     cobold_state_interval = 2000
 
+    # ARIS parameters (only the config files of the manufacturer's software are read)
+    aris_folder = 'C:\\Users\\AG_WI\\Desktop\\ARIS\\DIS\\ARIS'
+    aris_config_file = 'devcfg\\ARIS_3-C-01-3.json'
+    aris_spectrum_size = 1024
+    aris_reply_id = 20
+
     # Camera parameters
     camera_folder = 'Images'
     camera_live_interval = 30
@@ -319,7 +325,7 @@ class GlobalConf:
     title = 'Ion Commander'
 
     # version (only set here)
-    version = '0.1.170'
+    version = '0.1.171'
 
     # logger
     logger = logging.getLogger(title)

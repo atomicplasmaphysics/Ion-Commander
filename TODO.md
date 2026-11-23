@@ -29,8 +29,8 @@
 - [x] Electrometer, power meter, camera
 - [x] ScriptServer, script editor, Scripts tab
 - [x] History, Measure/Cobold, Main and the rest
-- [ ] ARIS
-- [x] Test tools (`CameraSoak`, `Interlock`, `Requirements`, `Changelog`) as `main()` blocks, no `python -m` (ARISTest with ARIS)
+- [x] ARIS
+- [x] Test tools (`ARISTest`, `CameraSoak`, `Interlock`, `Requirements`, `Changelog`) as `main()` blocks, no `python -m`
 - [ ] Review every file together in PyCharm
 
 ## Safety (EBIS interlock)

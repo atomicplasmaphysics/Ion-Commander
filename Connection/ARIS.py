@@ -7,32 +7,35 @@ import socket
 import struct
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_FLOOR, localcontext
+from enum import IntEnum
 from pathlib import Path
 from time import time as _time
+from typing import Iterable
 
 
-# default installation of the manufacturer's software (only the config files are read)
-ARIS_FOLDER = Path(r'C:\Users\AG_WI\Desktop\ARIS\DIS\ARIS')
-DEFAULT_CONFIG = ARIS_FOLDER / 'devcfg' / 'ARIS_3-C-01-3.json'
+from Config.GlobalConf import DefaultParams
 
-CMD_START = 10
-CMD_STOP = 11
-CMD_CLEAR = 12
-CMD_GET_SPECTRUM = 13
-CMD_INIT = 15
-CMD_SHUTDOWN = 16
-CMD_CHANGE_EMISSION = 17
-CMD_SET_PARA = 31
-CMD_GET_PARA = 41
-REPLY_ID = 20
 
-SPECTRUM_SIZE = 1024
-COMMAND_NAMES = {
-    CMD_START: 'START', CMD_STOP: 'STOP', CMD_CLEAR: 'CLEAR', CMD_GET_SPECTRUM: 'GET_SPECTRUM', CMD_INIT: 'INIT',
-    CMD_SHUTDOWN: 'SHUTDOWN', CMD_CHANGE_EMISSION: 'CHANGE_EMISSION', CMD_SET_PARA: 'SET_PARA', CMD_GET_PARA: 'GET_PARA'
-}
-# commands that only read (allowed in read only mode)
-READ_COMMANDS = (CMD_GET_PARA, CMD_GET_SPECTRUM)
+SPECTRUM_SIZE = DefaultParams.aris_spectrum_size
+
+
+class ARISCommand(IntEnum):
+    """Command bytes of the UDP protocol (udpClient.ts)"""
+
+    START = 10
+    STOP = 11
+    CLEAR = 12
+    GET_SPECTRUM = 13
+    INIT = 15
+    SHUTDOWN = 16
+    CHANGE_EMISSION = 17
+    SET_PARA = 31
+    GET_PARA = 41
+
+    @property
+    def reads_only(self) -> bool:
+        """If the command only reads (allowed in read only mode)"""
+        return self in (ARISCommand.GET_PARA, ARISCommand.GET_SPECTRUM)
 
 
 class _Undefined:
@@ -40,15 +43,18 @@ class _Undefined:
 
     _instance = None
 
-    def __new__(cls):
+    def __new__(cls) -> '_Undefined':
+        """Only one instance (like undefined)"""
         if cls._instance is None:
             cls._instance = super().__new__(cls)
         return cls._instance
 
-    def __repr__(self):
+    def __repr__(self) -> str:
+        """Shown as undefined"""
         return 'undefined'
 
-    def __bool__(self):
+    def __bool__(self) -> bool:
+        """undefined is falsy"""
         return False
 
 
@@ -63,12 +69,12 @@ def nowMs() -> int:
     return int(_time() * 1000)
 
 
-def isDefined(value) -> bool:
+def isDefined(value: object) -> bool:
     """value ?? ... uses the value (not undefined and not null)"""
     return value is not UNDEFINED and value is not None
 
 
-def jsNumber(value) -> float:
+def jsNumber(value: object) -> float:
     """ToNumber"""
 
     if isinstance(value, bool):
@@ -91,7 +97,8 @@ def jsNumber(value) -> float:
     return NAN
 
 
-def jsTruthy(value) -> bool:
+def jsTruthy(value: object) -> bool:
+    """Boolean(value) (NaN, null, undefined, 0 and empty strings are false, lists and objects true)"""
     if value is UNDEFINED or value is None:
         return False
     if isinstance(value, float) and math.isnan(value):
@@ -135,7 +142,7 @@ def jsNumberToString(value: float) -> str:
     return ('-' if sign else '') + result
 
 
-def jsToString(value) -> str:
+def jsToString(value: object) -> str:
     """String(value) / template literal"""
 
     if isinstance(value, str):
@@ -154,7 +161,7 @@ def jsToString(value) -> str:
 _ARRAY_INDEX = re.compile(r'0|[1-9]\d*')
 
 
-def jsKeyOrder(keys) -> list:
+def jsKeyOrder(keys: Iterable) -> list[str]:
     """Order of the own properties of an object: array indices ascending, then the other keys in insertion order"""
 
     keys = [str(key) for key in keys]
@@ -162,10 +169,11 @@ def jsKeyOrder(keys) -> list:
     return indices + [key for key in keys if not (_ARRAY_INDEX.fullmatch(key) and int(key) < 2 ** 32 - 1)]
 
 
-def jsonStringify(value, indent: str = '  ') -> str:
+def jsonStringify(value: object, indent: str = '  ') -> str:
     """JSON.stringify(value, null, 2)"""
 
-    def encode(item, level: int):
+    def encode(item: object, level: int) -> str | None:
+        """JSON text of an item, None for undefined (left out in objects, null in arrays)"""
         if item is UNDEFINED:
             return None
         if item is None:
@@ -217,6 +225,7 @@ def jsToFixedNumber(value: float, digits: int) -> float:
 
 
 def jsToInt32(value: float) -> int:
+    """ToInt32 (bitwise operators)"""
     value = jsNumber(value)
     if not math.isfinite(value):
         return 0
@@ -225,15 +234,18 @@ def jsToInt32(value: float) -> int:
 
 
 def jsToInt16(value: float) -> int:
+    """ToInt16 (Int16 of a DataView)"""
     result = jsToInt32(value) % 2 ** 16
     return result - 2 ** 16 if result >= 2 ** 15 else result
 
 
 def jsToUint8(value: float) -> int:
+    """ToUint8 (Uint8 of a DataView)"""
     return jsToInt32(value) % 256
 
 
-def jsDiv(a, b) -> float:
+def jsDiv(a: object, b: object) -> float:
+    """a / b (division by zero gives Infinity or NaN)"""
     a, b = jsNumber(a), jsNumber(b)
     if b == 0:
         if a == 0 or math.isnan(a):
@@ -250,21 +262,25 @@ def jsRound(value: float) -> float:
 
 
 def jsCeil(value: float) -> float:
+    """Math.ceil"""
     return float(math.ceil(value)) if math.isfinite(value) else value
 
 
 def jsFloor(value: float) -> float:
+    """Math.floor"""
     return float(math.floor(value)) if math.isfinite(value) else value
 
 
-def jsMax(*values) -> float:
+def jsMax(*values: object) -> float:
+    """Math.max (NaN if one value is NaN)"""
     values = [jsNumber(value) for value in values]
     if any(math.isnan(value) for value in values):
         return NAN
     return max(values)
 
 
-def jsMin(*values) -> float:
+def jsMin(*values: object) -> float:
+    """Math.min (NaN if one value is NaN)"""
     values = [jsNumber(value) for value in values]
     if any(math.isnan(value) for value in values):
         return NAN
@@ -272,6 +288,7 @@ def jsMin(*values) -> float:
 
 
 def jsParseFloat(text: str) -> float:
+    """parseFloat (the number at the start of the text, NaN if there is none)"""
     match = re.match(r'\s*([+-]?(Infinity|\d+\.?\d*([eE][+-]?\d+)?|\.\d+([eE][+-]?\d+)?))', text)
     if not match:
         return NAN
@@ -281,7 +298,8 @@ def jsParseFloat(text: str) -> float:
     return float(number)
 
 
-def jsParseInt(text: str):
+def jsParseInt(text: str) -> int | float:
+    """parseInt (the integer at the start of the text, NaN if there is none)"""
     match = re.match(r'\s*([+-]?\d+)', text)
     return int(match.group(1)) if match else NAN
 
@@ -293,7 +311,11 @@ def jsISOString(ms: int) -> str:
 
 
 # names V8 (ICU, English) uses in Date.prototype.toString for the usual UTC offsets here
-_TIME_ZONE_NAMES = {60: 'Central European Standard Time', 120: 'Central European Summer Time', 0: 'Coordinated Universal Time'}
+_TIME_ZONE_NAMES = {
+    60: 'Central European Standard Time',
+    120: 'Central European Summer Time',
+    0: 'Coordinated Universal Time'
+}
 
 
 def jsDateToString(ms: int) -> str:
@@ -307,12 +329,13 @@ def jsDateToString(ms: int) -> str:
 
 
 # value conversion of the device parameters (shared/IDeviceConfig.ts)
-def _optional(config: dict, key: str, default):
+def _optional(config: dict, key: str, default: object) -> object:
+    """config[key] ?? default"""
     value = config.get(key, UNDEFINED)
     return value if isDefined(value) else default
 
 
-def toHardwareValue(value, config: dict) -> float:
+def toHardwareValue(value: object, config: dict) -> float:
     """Display value -> integer of the device (linear: ToInt32 & 0x7fffffff, log: Math.round)"""
 
     factor = jsNumber(_optional(config, 'factor', 1))
@@ -324,7 +347,7 @@ def toHardwareValue(value, config: dict) -> float:
     return jsToInt32(value * factor + offset) & 0x7FFFFFFF
 
 
-def toDisplayValue(value, config: dict) -> float:
+def toDisplayValue(value: object, config: dict) -> float:
     """Integer of the device -> display value"""
 
     factor = jsNumber(_optional(config, 'factor', 1))
@@ -361,10 +384,12 @@ def _normalize(source: dict, fields: list) -> dict:
 
 
 def _normalizeFormat(value: dict) -> dict:
+    """Format of a number (style, decimals)"""
     return _normalize(value, [('style', 'float', None), ('decimals', 2, None)])
 
 
 def _normalizeLimit(value: dict) -> dict:
+    """Limit of a number parameter (below, above, message, action)"""
     return _normalize(value, [
         ('below', UNDEFINED, None), ('above', UNDEFINED, None),
         ('message', UNDEFINED, lambda message: _normalize(message, [
@@ -375,6 +400,7 @@ def _normalizeLimit(value: dict) -> dict:
 
 
 def _normalizeAxis(value: dict) -> dict:
+    """Axis of a chart"""
     return _normalize(value, [
         ('format', lambda: {'style': 'float', 'decimals': 2}, _normalizeFormat), ('name', UNDEFINED, None),
         ('displayName', UNDEFINED, None), ('min', 0, None), ('max', 1, None), ('type', 'value', None)
@@ -382,6 +408,7 @@ def _normalizeAxis(value: dict) -> dict:
 
 
 def _normalizeSeries(value: dict) -> dict:
+    """Series of a chart"""
     return _normalize(value, [
         ('data', UNDEFINED, None), ('displayName', UNDEFINED, None), ('type', 'line', None), ('isArray', False, None),
         ('color', UNDEFINED, None)
@@ -389,6 +416,7 @@ def _normalizeSeries(value: dict) -> dict:
 
 
 def normalizeParameter(parameter: dict) -> dict:
+    """Parameter of the session (the fields depend on its type)"""
     kind = parameter.get('type')
     fields = [
         ('type', UNDEFINED, None), ('name', UNDEFINED, None),
@@ -416,6 +444,7 @@ def normalizeParameter(parameter: dict) -> dict:
 
 
 def normalizeDeviceParameter(parameter: dict) -> dict:
+    """Parameter of the device (mcId, conversion, limits)"""
     return _normalize(parameter, [
         ('mcId', UNDEFINED, None), ('name', UNDEFINED, None), ('kind', UNDEFINED, None), ('linLog', 'lin', None),
         ('factor', 1, None), ('offset', 0, None), ('defaultValue', 0, None), ('min', 0, None), ('max', 100, None)
@@ -423,6 +452,7 @@ def normalizeDeviceParameter(parameter: dict) -> dict:
 
 
 def normalizeConfig(config: dict) -> dict:
+    """Device config as dis.exe validates it (keys in the order of the schema, defaults added)"""
     return _normalize(config, [
         ('--', UNDEFINED, None), ('id', UNDEFINED, None), ('name', UNDEFINED, None),
         ('updateInterval', UNDEFINED, None), ('species', UNDEFINED, None), ('startId', 1, None),
@@ -441,10 +471,12 @@ class ARISConfig:
     """
     Device config of the manufacturer (read only)
 
-    :param path: devcfg/ARIS_<serial>.json (the folder of devcfg is the working folder of dis.exe)
+    :param path: devcfg/ARIS_<serial>.json (its parent folder is the working folder of dis.exe), None: DefaultParams
     """
 
-    def __init__(self, path: Path | str = DEFAULT_CONFIG):
+    def __init__(self, path: Path | str | None = None):
+        if path is None:
+            path = Path(DefaultParams.aris_folder) / DefaultParams.aris_config_file
         self.path = Path(path)
         self.data = json.loads(self.path.read_text(encoding='utf-8'))
 
@@ -460,18 +492,22 @@ class ARISConfig:
 
     @property
     def name(self) -> str:
+        """Name of the device"""
         return self.data.get('name', '')
 
     @property
     def ip(self) -> str:
+        """IP address of the device"""
         return self.data['device']['ip']
 
     @property
     def port(self) -> int:
+        """UDP port of the device"""
         return self.data['device']['remotePort']
 
     @property
     def local_port(self) -> int:
+        """Local UDP port (the device answers to it)"""
         return self.data['device']['localPort']
 
     def sessionConfig(self) -> dict:
@@ -486,6 +522,7 @@ class ARISConfig:
         return config
 
     def parameter(self, name: str) -> dict | None:
+        """Parameter of the session with this name (None if there is none)"""
         return next((parameter for parameter in self.data['parameters'] if parameter['name'] == name), None)
 
 
@@ -526,6 +563,7 @@ def loadPressureFile(path: Path) -> list[tuple[float, float]]:
 
 
 def calculatePressureCoarseAvg(count_rate: float, pressure_map: list) -> float:
+    """Pressure of a count rate, linear interpolation of the pressure map (graph/pressure.ts)"""
     if not pressure_map:
         return 0
     index = next((i for i, (rate, _) in enumerate(pressure_map) if rate >= count_rate), -1)
@@ -553,7 +591,16 @@ FORMULAS = {
 _window_cache: dict = {}
 
 
-def evaluateFormula(a, b, c, size: int, select, index: int = 0, digits: int = 0) -> list[float]:
+def evaluateFormula(
+    a: object,
+    b: object,
+    c: object,
+    size: int,
+    select: object,
+    index: int = 0,
+    digits: int = 0
+) -> list[float]:
+    """Window function of all channels (mass of each channel or its derivative), cached"""
     key = (repr(a), repr(b), repr(c), size, select, index, digits)
     if key not in _window_cache:
         formula = (FORMULAS.get(select) or FORMULAS['a*(t-b)^2 + c'])[index]
@@ -578,26 +625,26 @@ class ARISDevice:
     def __init__(self, config: dict, read_only: bool = False):
         self.config = config
         self.read_only = read_only
-        self.firmwareVersion = [0, 0, 0, 0]
+        self.firmware_version = [0, 0, 0, 0]
         self.running = False
-        self.deviceState = 'unknown'
-        self.hardwareValues: dict = {}
-        self.displayValues: dict = {}
+        self.device_state = 'unknown'
+        self.hardware_values: dict = {}
+        self.display_values: dict = {}
         self.spectrum: list = [0] * SPECTRUM_SIZE
-        self.emissionChanged = False
+        self.emission_changed = False
         self.error: str | None = None
-        self.connectionTimeout = config.get('connectionTimeout', 5000)
-        self.mcHashNo = hashToInt32(config['mcHash'])
+        self.connection_timeout = config.get('connectionTimeout', 5000)
+        self.mc_hash_number = hashToInt32(config['mcHash'])
         self.address = (config['ip'], config['remotePort'])
         self.socket: socket.socket | None = None
-        self.tempData: list = [UNDEFINED] * SPECTRUM_SIZE
-        self.lastResponseTime = nowMs()
+        self.temp_data: list = [UNDEFINED] * SPECTRUM_SIZE
+        self.last_response_time = nowMs()
         self.sent: list[tuple[float, str, bool]] = []
         self.received: dict[int, int] = {}
         for parameter in config['params']:
             value = parameter.get('defaultValue', 0)
-            self.displayValues[parameter['name']] = value if isDefined(value) else 0
-            self.hardwareValues[parameter['name']] = toHardwareValue(self.displayValues[parameter['name']], parameter)
+            self.display_values[parameter['name']] = value if isDefined(value) else 0
+            self.hardware_values[parameter['name']] = toHardwareValue(self.display_values[parameter['name']], parameter)
 
     # socket
     def open(self) -> 'ARISDevice':
@@ -608,22 +655,23 @@ class ARISDevice:
             sock.bind(('', self.config['localPort']))
         except OSError as error:
             sock.close()
-            raise ConnectionError(
-                f'Local UDP port {self.config["localPort"]} is in use ({error}). Close dis.exe or the other ARIS '
-                f'program, only one program can talk to the ARIS.'
-            ) from error
+            port = self.config['localPort']
+            raise ConnectionError(f'Local UDP port {port} is in use ({error}). Close dis.exe or the other ARIS program, only one program can talk to the ARIS.') from error
         sock.setblocking(False)
         self.socket = sock
         return self
 
     def close(self):
+        """Closes the socket"""
         if self.socket is not None:
             self.socket.close()
             self.socket = None
 
     def send(self, data: bytes):
-        allowed = not self.read_only or data[0] in READ_COMMANDS
-        self.sent.append((_time(), COMMAND_NAMES.get(data[0], str(data[0])), allowed))
+        """Sends a packet (in read only mode only GET_PARA and GET_SPECTRUM), the last 200 are kept in sent"""
+        command = ARISCommand(data[0])
+        allowed = not self.read_only or command.reads_only
+        self.sent.append((_time(), command.name, allowed))
         del self.sent[:-200]
         if not allowed or self.socket is None:
             return
@@ -631,7 +679,7 @@ class ARISDevice:
             self.socket.sendto(data, self.address)
         except OSError as error:
             self.error = str(error)
-            self.deviceState = 'error'
+            self.device_state = 'error'
 
     def poll(self) -> int:
         """Handles all received packets, returns their number"""
@@ -649,7 +697,7 @@ class ARISDevice:
                 continue
             except OSError as error:
                 self.error = str(error)
-                self.deviceState = 'error'
+                self.device_state = 'error'
                 break
             count += 1
             try:
@@ -659,11 +707,12 @@ class ARISDevice:
         return count
 
     def handleMessage(self, data: bytes):
-        if len(data) < 2 or data[0] != REPLY_ID:
+        """Handles a reply of the device (the first byte is the reply id, the second the command)"""
+        if len(data) < 2 or data[0] != DefaultParams.aris_reply_id:
             return
         command = data[1]
         self.received[command] = self.received.get(command, 0) + 1
-        if command == CMD_GET_PARA:
+        if command == ARISCommand.GET_PARA:
             firmware = list(data[2:6])
             count = data[6]
             values = {}
@@ -673,175 +722,213 @@ class ARISDevice:
                 values[parameter_id] = struct.unpack_from('>i', data, position + 1)[0]
                 position += 5
             self.error = None
-            self.lastResponseTime = nowMs()
+            self.last_response_time = nowMs()
             self.updateHardwareValues(firmware, values)
-        elif command == CMD_START:
-            self.lastResponseTime = nowMs()
+        elif command == ARISCommand.START:
+            self.last_response_time = nowMs()
             self.running = True
-        elif command == CMD_STOP:
-            self.lastResponseTime = nowMs()
+        elif command == ARISCommand.STOP:
+            self.last_response_time = nowMs()
             self.running = False
-        elif command == CMD_CLEAR:
+        elif command == ARISCommand.CLEAR:
             for index in range(SPECTRUM_SIZE):
-                self.tempData[index] = 0
-        elif command == CMD_GET_SPECTRUM:
+                self.temp_data[index] = 0
+        elif command == ARISCommand.GET_SPECTRUM:
             packet = data[2]
             offset = 0 if packet == 1 else 350 if packet == 2 else 700
             size = 350 if packet in (1, 2) else 324
-            self.tempData[offset:offset + size] = struct.unpack_from(f'>{size}i', data, 3)
+            self.temp_data[offset:offset + size] = struct.unpack_from(f'>{size}i', data, 3)
             if packet == 3:
                 roi, events, double_events, running_state = struct.unpack_from('>4i', data, 3 + 4 * size)
-                self.lastResponseTime = nowMs()
+                self.last_response_time = nowMs()
                 self.updateSpectrumData({
-                    'data': self.tempData, 'roi': roi, 'numberOfEvents': events,
+                    'data': self.temp_data, 'roi': roi, 'numberOfEvents': events,
                     'numberOfDoubleEvents': double_events, 'runningState': running_state
                 })
-        elif command == CMD_INIT:
+        elif command == ARISCommand.INIT:
             self.error = None
-            self.deviceState = 'online'
-            self.lastResponseTime = nowMs()
-        elif command == CMD_SHUTDOWN:
+            self.device_state = 'online'
+            self.last_response_time = nowMs()
+        elif command == ARISCommand.SHUTDOWN:
             self.error = None
-            self.deviceState = 'shutdown'
-        elif command == CMD_CHANGE_EMISSION:
-            self.lastResponseTime = nowMs()
+            self.device_state = 'shutdown'
+        elif command == ARISCommand.CHANGE_EMISSION:
+            self.last_response_time = nowMs()
 
     # values
     def parameterConfig(self, name: str) -> dict | None:
+        """Config of the device parameter with this name (None if there is none)"""
         return next((parameter for parameter in self.config['params'] if parameter['name'] == name), None)
 
-    def setParameter(self, name: str, value):
+    def setParameter(self, name: str, value: object):
+        """Sets a display value, writable parameters are sent if the device is online"""
         config = self.parameterConfig(name)
         if config and config['kind'] in ('hwWr', 'hwSt', 'hwInit', 'hwPid'):
-            self.displayValues[name] = value
+            self.display_values[name] = value
             hardware_value = toHardwareValue(value, config)
-            if not self.hardwareValues[name] == hardware_value:
-                self.hardwareValues[name] = hardware_value
-                if self.deviceState == 'online':
+            if not self.hardware_values[name] == hardware_value:
+                self.hardware_values[name] = hardware_value
+                if self.device_state == 'online':
                     if config['kind'] == 'hwWr':
                         self.sendSetPara(config['mcId'], hardware_value)
                     elif config['kind'] == 'hwPid':
-                        self.emissionChanged = True
+                        self.emission_changed = True
 
     def sendParameter(self):
-        if self.deviceState == 'online' and self.emissionChanged:
-            values = self.hardwareValues
+        """Sends the emission parameters if one of them changed"""
+        if self.device_state == 'online' and self.emission_changed:
+            values = self.hardware_values
             self.sendChangeEmission(values['ieTarget'], values['ieMin'], values['ieMax'], values['uSemTarget'])
-            self.emissionChanged = False
+            self.emission_changed = False
 
     def updateHardwareValues(self, firmware: list, values: dict):
-        self.firmwareVersion = firmware
+        """Values of GET_PARA: display values, device state and the check of the config hash"""
+        self.firmware_version = firmware
         for config in self.config['params']:
             if config['kind'] != 'hwRd':
                 continue
             value = values.get(config['mcId'])
-            if value is not None and value != self.hardwareValues.get(config['name']):
-                self.hardwareValues[config['name']] = value
-                self.displayValues[config['name']] = toDisplayValue(value, config)
-        if self.mcHashNo != self.hardwareValues.get('mcHashDevice'):
-            self.deviceState = 'error'
+            if value is not None and value != self.hardware_values.get(config['name']):
+                self.hardware_values[config['name']] = value
+                self.display_values[config['name']] = toDisplayValue(value, config)
+        if self.mc_hash_number != self.hardware_values.get('mcHashDevice'):
+            self.device_state = 'error'
             self.error = 'Device config does not correspond with connected device'
-        status = self.displayValues.get('status')
+        status = self.display_values.get('status')
         if status == 0:
-            self.deviceState = 'unknown'
+            self.device_state = 'unknown'
         elif status == 1:
-            self.deviceState = 'not_initialized'
+            self.device_state = 'not_initialized'
         elif isinstance(status, (int, float)) and status > 1:
-            self.deviceState = 'online'
+            self.device_state = 'online'
 
     def updateSpectrumData(self, response: dict):
+        """Spectrum and the spectrum values (events, roi, ...) of GET_SPECTRUM"""
         self.spectrum = list(response['data'])
         for config in self.config['params']:
             if config['kind'] == 'hwSp':
                 value = response.get(config['name'])
                 if jsTruthy(value) and not isinstance(value, list):
-                    self.displayValues[config['name']] = value
+                    self.display_values[config['name']] = value
 
     def getState(self) -> dict:
+        """State of the device for the graph"""
         return {
-            'status': self.deviceState, 'firmwareVersion': self.firmwareVersion, 'parameterValues': self.displayValues,
-            'spectrum': self.spectrum, 'error': self.error if self.error is not None else UNDEFINED
+            'status': self.device_state,
+            'firmwareVersion': self.firmware_version,
+            'parameterValues': self.display_values,
+            'spectrum': self.spectrum,
+            'error': self.error if self.error is not None else UNDEFINED
         }
 
     def checkConnectionTimeout(self) -> bool:
-        if self.lastResponseTime == 0 or self.deviceState != 'online':
+        """True (and state unknown) if the device did not answer within the connection timeout"""
+        if self.last_response_time == 0 or self.device_state != 'online':
             return False
-        if nowMs() - self.lastResponseTime > self.connectionTimeout:
-            self.deviceState = 'unknown'
-            self.error = f'Device connection timed out after {self.connectionTimeout}ms'
+        if nowMs() - self.last_response_time > self.connection_timeout:
+            self.device_state = 'unknown'
+            self.error = f'Device connection timed out after {self.connection_timeout}ms'
             return True
         return False
 
     # commands
     def update(self):
+        """Requests the parameters and, while running, the spectrum"""
         self.sendGetPara()
-        if self.deviceState == 'online' and not self.checkConnectionTimeout():
+        if self.device_state == 'online' and not self.checkConnectionTimeout():
             if self.running:
                 self.sendGetSpectrum()
 
     def start(self):
-        if self.deviceState == 'online':
-            values = self.hardwareValues
-            self.sendStart(values['mode'], values['roiMin'], values['roiMax'], values['preset'], values['doubleCorrection'] == 1)
+        """Starts the measurement with the current mode, roi and preset"""
+        if self.device_state == 'online':
+            values = self.hardware_values
+            self.sendStart(
+                values['mode'],
+                values['roiMin'],
+                values['roiMax'],
+                values['preset'],
+                values['doubleCorrection'] == 1
+            )
 
     def stop(self):
-        if self.deviceState == 'online':
+        """Stops the measurement"""
+        if self.device_state == 'online':
             self.sendStop()
 
     def clear(self):
-        if self.deviceState == 'online':
+        """Clears the spectrum"""
+        if self.device_state == 'online':
             self.sendClear()
             for index in range(len(self.spectrum)):
                 self.spectrum[index] = 0
 
-    def changeEmission(self, ie_target, ie_min, ie_max, u_sem_target):
-        if self.deviceState == 'online':
+    def changeEmission(self, ie_target: float, ie_min: float, ie_max: float, u_sem_target: float):
+        """Changes the emission regulation (target, min, max, SEM voltage)"""
+        if self.device_state == 'online':
             self.sendChangeEmission(ie_target, ie_min, ie_max, u_sem_target)
 
     def init(self):
+        """Initializes the device (switches on the high voltages and the filament)"""
         values = {
-            config['name']: self.hardwareValues[config['name']]
+            config['name']: self.hardware_values[config['name']]
             for config in self.config['params'] if config['kind'] in ('hwInit', 'hwPid')
         }
         self.sendInit(values)
-        self.deviceState = 'online'
-        self.lastResponseTime = nowMs()
+        self.device_state = 'online'
+        self.last_response_time = nowMs()
 
     def shutdown(self):
+        """Stops and shuts down the device (voltages and filament off)"""
         self.sendStop()
         self.sendShutdown()
 
     # packets (udpClient.ts)
-    def sendSetPara(self, parameter_id: int, value):
-        self.send(struct.pack('>BBi', CMD_SET_PARA, jsToUint8(parameter_id), jsToInt32(jsToInt32(value) & 0xFFFFFFFF)))
+    def sendSetPara(self, parameter_id: int, value: float):
+        """SET_PARA packet"""
+        value = jsToInt32(jsToInt32(value) & 0xFFFFFFFF)
+        self.send(struct.pack('>BBi', ARISCommand.SET_PARA, jsToUint8(parameter_id), value))
 
     def sendGetPara(self):
-        self.send(bytes([CMD_GET_PARA]))
+        """GET_PARA packet"""
+        self.send(bytes([ARISCommand.GET_PARA]))
 
     def sendGetSpectrum(self):
-        self.send(bytes([CMD_GET_SPECTRUM]))
+        """GET_SPECTRUM packet"""
+        self.send(bytes([ARISCommand.GET_SPECTRUM]))
 
-    def sendStart(self, mode, roi_min, roi_max, preset, double_hit_correction: bool):
+    def sendStart(self, mode: float, roi_min: float, roi_max: float, preset: float, double_hit_correction: bool):
+        """START packet"""
         self.send(struct.pack(
-            '>BBhhiB', CMD_START, jsToUint8(mode), jsToInt16(roi_min), jsToInt16(roi_max), jsToInt32(preset),
+            '>BBhhiB', ARISCommand.START, jsToUint8(mode), jsToInt16(roi_min), jsToInt16(roi_max), jsToInt32(preset),
             1 if double_hit_correction else 0
         ))
 
     def sendStop(self):
-        self.send(bytes([CMD_STOP]))
+        """STOP packet"""
+        self.send(bytes([ARISCommand.STOP]))
 
     def sendClear(self):
-        self.send(bytes([CMD_CLEAR]))
+        """CLEAR packet"""
+        self.send(bytes([ARISCommand.CLEAR]))
 
     def sendInit(self, values: dict):
-        self.send(struct.pack(f'>B{len(values)}i', CMD_INIT, *(jsToInt32(value) for value in values.values())))
+        """INIT packet with the init and emission values"""
+        self.send(struct.pack(f'>B{len(values)}i', ARISCommand.INIT, *(jsToInt32(value) for value in values.values())))
 
     def sendShutdown(self):
-        self.send(bytes([CMD_SHUTDOWN]))
+        """SHUTDOWN packet"""
+        self.send(bytes([ARISCommand.SHUTDOWN]))
 
-    def sendChangeEmission(self, ie_target, ie_min, ie_max, u_sem_target):
+    def sendChangeEmission(self, ie_target: float, ie_min: float, ie_max: float, u_sem_target: float):
+        """CHANGE_EMISSION packet"""
         self.send(struct.pack(
-            '>B4i', CMD_CHANGE_EMISSION, jsToInt32(ie_target), jsToInt32(ie_min), jsToInt32(ie_max), jsToInt32(u_sem_target)
+            '>B4i',
+            ARISCommand.CHANGE_EMISSION,
+            jsToInt32(ie_target),
+            jsToInt32(ie_min),
+            jsToInt32(ie_max),
+            jsToInt32(u_sem_target)
         ))
 
 
@@ -867,19 +954,19 @@ class ARISModel:
         self.save_folder = Path(save_folder) if save_folder is not None else None
 
         species = self.config.get('species')
-        self.speciesMap = loadSpeciesFile(config.base_folder / species if jsTruthy(species) else None)
-        self.windowFnParam = next((p for p in self.parameters if p['name'] == 'windowFnSelect'), {})
-        self.rangeModeParam = next((p for p in self.parameters if p['name'] == 'rangeMode'), {})
-        self.saveSessionTimestamp: str | None = None
-        self.serverMessages: list = []
-        self.lastError = 0
+        self.species_map = loadSpeciesFile(config.base_folder / species if jsTruthy(species) else None)
+        self.window_function_parameter = next((p for p in self.parameters if p['name'] == 'windowFnSelect'), {})
+        self.range_mode_parameter = next((p for p in self.parameters if p['name'] == 'rangeMode'), {})
+        self.save_session_timestamp: str | None = None
+        self.server_messages: list = []
+        self.last_error = 0
         self.measurement = {
             'state': 'idle', 'totalTime': 0, 'totalValids': 0, 'validsInInterval': 0, 'maxDuration': UNDEFINED,
             'currentInterval': 0, 'recordedTime': 0, 'lastStarted': 0, 'lastMode': 'raw'
         }
-        self.rawHistory: list = []
-        self.relativeHistory: list = []
-        self.limitState: dict = {}
+        self.raw_history: list = []
+        self.relative_history: list = []
+        self.limit_state: dict = {}
 
         # states of the graph functions (useState)
         self._select_last: dict[str, str | None] = {'window': None, 'range': None}
@@ -908,6 +995,7 @@ class ARISModel:
         return self
 
     def close(self):
+        """Closes the socket"""
         self.device.close()
 
     def tick(self):
@@ -917,6 +1005,7 @@ class ARISModel:
         self.process(self.config['updateInterval'] / 1000)
 
     def process(self, dt: float):
+        """Runs the graph with the input and keeps the new state"""
         self.input = {**self.input, 'time': nowMs(), 'fixedDeltaTime': dt}
         state = self.graph(self.input, self.state)
         for key in state:
@@ -925,35 +1014,44 @@ class ARISModel:
         self.input['actions'] = {}
         self.state = state
 
-    def setParameter(self, name: str, value):
+    def setParameter(self, name: str, value: object):
+        """Sets a parameter of the session (sent with the next update)"""
         self.input[name] = value
 
     def start(self):
+        """Starts the measurement with the next update"""
         self.input['actions']['start'] = True
 
     def stop(self):
+        """Stops the measurement with the next update"""
         self.input['actions']['stop'] = True
 
     def clear(self):
+        """Clears the measurement with the next update"""
         self.input['actions']['clear'] = True
 
     def init(self):
+        """Initializes the device with the next update (switches on the high voltages and the filament)"""
         self.input['actions']['init'] = True
 
     def shutdown(self):
+        """Shuts the device down with the next update"""
         self.input['actions']['shutdown'] = True
 
     def save(self):
+        """Saves the session with the next update"""
         self.input['actions']['save'] = True
 
     # saving
-    def saveSessionName(self, prefix, extension: str = 'json') -> str:
-        if self.saveSessionTimestamp is None:
-            self.saveSessionTimestamp = jsISOString(nowMs())
+    def saveSessionName(self, prefix: object, extension: str = 'json') -> str:
+        """File name of the save files (prefix and the time of the first save of the session)"""
+        if self.save_session_timestamp is None:
+            self.save_session_timestamp = jsISOString(nowMs())
         prefix = '' if not isDefined(prefix) else jsToString(prefix)
-        return f'{prefix}{self.saveSessionTimestamp[:19]}.{extension}'.replace(':', '-')
+        return f'{prefix}{self.save_session_timestamp[:19]}.{extension}'.replace(':', '-')
 
     def saveSession(self, session: dict) -> str:
+        """Writes the session file like dis.exe, returns the server message"""
         if self.save_folder is None:
             return 'Save file folder not set. Cannot save session'
         path = os.path.abspath(os.path.join(self.save_folder, self.saveSessionName(session.get('savePrefix'))))
@@ -971,12 +1069,21 @@ class ARISModel:
         except OSError:
             return f'Cannot write to {path}'
 
-    def saveHistory(self, prefix, spectrum: list, time: int, dt: float, record: bool, clear: bool):
+    def saveHistory(
+        self,
+        prefix: object,
+        spectrum: list,
+        time: int,
+        dt: float,
+        record: bool,
+        clear: bool
+    ) -> str | None:
+        """Appends the spectrum to the history file (csv) while recording, returns an error message"""
         if self.save_folder is None:
             return 'Save file folder not set. Cannot save history'
         if record:
             if clear:
-                self.saveSessionTimestamp = None
+                self.save_session_timestamp = None
             path = os.path.abspath(os.path.join(self.save_folder, self.saveSessionName(prefix, 'csv')))
             try:
                 with open(path, 'a', encoding='utf-8', newline='') as file:
@@ -986,7 +1093,8 @@ class ARISModel:
                 return f'Cannot write to {path}'
 
     # measurement bookkeeping
-    def resetMeasurement(self, mode, duration, dead_time, max_measurements):
+    def resetMeasurement(self, mode: object, duration: object, dead_time: object, max_measurements: object):
+        """Resets the measurement bookkeeping for a new measurement"""
         measurement = self.measurement
         measurement['state'] = 'idle'
         measurement['totalTime'] = 0
@@ -994,7 +1102,8 @@ class ARISModel:
         if mode in ('single', 'raw'):
             measurement['maxDuration'] = duration
         elif mode == 'temporal' and jsNumber(max_measurements) > 0:
-            measurement['maxDuration'] = (jsNumber(duration) + jsNumber(dead_time)) * jsNumber(max_measurements) - jsNumber(dead_time)
+            period = jsNumber(duration) + jsNumber(dead_time)
+            measurement['maxDuration'] = period * jsNumber(max_measurements) - jsNumber(dead_time)
         else:
             measurement['maxDuration'] = UNDEFINED
         measurement['currentInterval'] = 0
@@ -1002,9 +1111,10 @@ class ARISModel:
         measurement['lastStarted'] = 0
         measurement['validsInInterval'] = 0
         measurement['lastMode'] = mode
-        self.saveSessionTimestamp = None
+        self.save_session_timestamp = None
 
     def recordMeasurement(self, dt: float, valids: float):
+        """Adds the time and the valid events of an update"""
         measurement = self.measurement
         if measurement['state'] == 'recording':
             measurement['totalTime'] += dt
@@ -1015,16 +1125,18 @@ class ARISModel:
             measurement['totalTime'] += dt
 
     def resetLimits(self, input: dict):
-        for limit in self.limitState.values():
+        """Resets the limit states and their messages"""
+        for limit in self.limit_state.values():
             if 'sendTo' in limit:
                 input[limit['sendTo']] = '-'
-        self.limitState = {}
+        self.limit_state = {}
 
     def hitLimit(self, name: str, index: int) -> bool:
+        """True if the same limit was reached three times in a row (index -1: no limit)"""
         if index == -1:
-            self.limitState.pop(name, None)
+            self.limit_state.pop(name, None)
             return False
-        state = self.limitState.setdefault(name, {})
+        state = self.limit_state.setdefault(name, {})
         if state.get('index') == index:
             state['count'] = state.get('count', 0) + 1
             return state['count'] == 3
@@ -1033,7 +1145,8 @@ class ARISModel:
         return False
 
     # graph helpers (useState based functions of dis.exe)
-    def setValuesFromSelect(self, slot: str, selected, parameter: dict) -> dict:
+    def setValuesFromSelect(self, slot: str, selected: object, parameter: dict) -> dict:
+        """Values of a select parameter (setValues) when its selection changes"""
         result = {}
         if self._select_last[slot] != selected and jsTruthy(selected):
             set_values = (parameter.get('setValues') or {}).get(selected)
@@ -1042,7 +1155,8 @@ class ARISModel:
             self._select_last[slot] = selected
         return result
 
-    def trigger(self, name: str, value) -> bool:
+    def trigger(self, name: str, value: object) -> bool:
+        """True once when the value changes to true (rising edge)"""
         state = self._triggers[name]
         triggered = state[0]
         if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -1056,7 +1170,8 @@ class ARISModel:
         state[1] = False
         return False
 
-    def timer(self, time: int, start: bool, stop: bool, clear: bool, max_duration) -> dict:
+    def timer(self, time: int, start: bool, stop: bool, clear: bool, max_duration: object) -> dict:
+        """Timer of the measurement (running, duration in s, stopped, started)"""
         if self._timer is None:
             self._timer = {'start': time, 'stop': time, 'running': False}
         timer = self._timer
@@ -1088,6 +1203,7 @@ class ARISModel:
 
     @staticmethod
     def avgWindow(entries: list, value: float, window_size: float, recording: bool, clear: bool) -> tuple[list, float]:
+        """Sliding average of values over the last window_size updates"""
         if clear:
             entries = []
         if recording and value >= 0:
@@ -1101,6 +1217,7 @@ class ARISModel:
 
     @staticmethod
     def avgWindow2d(entries: list, data: list, window_size: float, recording: bool, clear: bool) -> tuple[list, list]:
+        """Sliding average of spectra over the last window_size updates"""
         if clear:
             entries = []
         if recording:
@@ -1121,7 +1238,8 @@ class ARISModel:
                 result[index] = totals[index] / len(entries)
         return entries, result
 
-    def pressureCoarse(self, count_rate: float, pressure_map) -> float:
+    def pressureCoarse(self, count_rate: float, pressure_map: object) -> float:
+        """Pressure of a count rate with the pressure map file (cached)"""
         if jsTruthy(pressure_map):
             key = jsToString(pressure_map)
             if key not in self._pressure_maps:
@@ -1161,9 +1279,12 @@ class ARISModel:
 
     # the graph (model.ts)
     def graph(self, _input: dict, last: dict | None) -> dict:
+        """One update of the session (model.ts): limits, triggers, measurement, device, spectra and pressures"""
         input = dict(_input)
-        input.update(self.setValuesFromSelect('window', _input.get('windowFnSelect', UNDEFINED), self.windowFnParam))
-        input.update(self.setValuesFromSelect('range', _input.get('rangeMode', UNDEFINED), self.rangeModeParam))
+        window_selected = _input.get('windowFnSelect', UNDEFINED)
+        range_selected = _input.get('rangeMode', UNDEFINED)
+        input.update(self.setValuesFromSelect('window', window_selected, self.window_function_parameter))
+        input.update(self.setValuesFromSelect('range', range_selected, self.range_mode_parameter))
         time = input['time']
         window_select = input.get('windowFnSelect', UNDEFINED)
         fixed_dt = input['fixedDeltaTime']
@@ -1174,12 +1295,18 @@ class ARISModel:
         dt = (time - last_time) / 1000
         measurement = self.measurement
 
-        def get(name):
+        def get(name: str) -> object:
+            """Value of the input (undefined if missing)"""
             return input.get(name, UNDEFINED)
 
         if measurement['lastMode'] != get('mode'):
             self.resetLimits(input)
-            self.resetMeasurement(get('mode'), get('measurementDuration'), get('measurementDeadTime'), get('maxMeasurements'))
+            self.resetMeasurement(
+                get('mode'),
+                get('measurementDuration'),
+                get('measurementDeadTime'),
+                get('maxMeasurements')
+            )
 
         if measurement['state'] not in ('idle', 'finished'):
             for parameter in self.parameters:
@@ -1202,12 +1329,13 @@ class ARISModel:
                     if limit.get('action'):
                         input['actions'][limit['action']] = True
                     message = limit.get('message') or {}
-                    text = message.get('text', f'Limit(s) reached for {jsToString(parameter.get("displayName", UNDEFINED))}')
+                    display_name = jsToString(parameter.get('displayName', UNDEFINED))
+                    text = message.get('text', f'Limit(s) reached for {display_name}')
                     send_to = message.get('sendTo')
                     if send_to:
-                        self.limitState[parameter['name']]['sendTo'] = send_to
+                        self.limit_state[parameter['name']]['sendTo'] = send_to
                         input[send_to] = f'{message["type"]}|{text}' if message.get('type') else text
-                    self.serverMessages.append({'ts': time, 'text': text})
+                    self.server_messages.append({'ts': time, 'text': text})
 
         actions = input['actions']
         start = self.trigger('start', actions.get('start'))
@@ -1217,28 +1345,33 @@ class ARISModel:
         shutdown = self.trigger('shutdown', actions.get('shutdown'))
         save = self.trigger('save', actions.get('save'))
         if save and last:
-            self.serverMessages.append({'ts': time, 'text': self.saveSession(last)})
+            self.server_messages.append({'ts': time, 'text': self.saveSession(last)})
         if clear:
             self.resetLimits(input)
-            self.serverMessages = []
-            self.relativeHistory = []
-            self.rawHistory = []
-            self.saveSessionTimestamp = None
+            self.server_messages = []
+            self.relative_history = []
+            self.raw_history = []
+            self.save_session_timestamp = None
 
         t = self.timer(time, start, stop, clear, measurement['maxDuration'])
         if t['stopped'] and not clear and get('autosave') == 'Yes' and last:
-            self.serverMessages.append({'ts': time, 'text': self.saveSession(last)})
+            self.server_messages.append({'ts': time, 'text': self.saveSession(last)})
 
         start_device = stop_device = started_measurement = finished_measurement = False
         if t['started']:
             self.resetLimits(input)
-            self.resetMeasurement(get('mode'), get('measurementDuration'), get('measurementDeadTime'), get('maxMeasurements'))
+            self.resetMeasurement(
+                get('mode'),
+                get('measurementDuration'),
+                get('measurementDeadTime'),
+                get('maxMeasurements')
+            )
             measurement['state'] = 'recording'
             measurement['lastStarted'] = time
             start_device = True
             started_measurement = True
-            self.relativeHistory = []
-            self.rawHistory = []
+            self.relative_history = []
+            self.raw_history = []
 
         period = jsNumber(get('measurementDuration')) + jsNumber(get('measurementDeadTime'))
         next_interval = jsFloor(jsDiv(dt + measurement['totalTime'], period))
@@ -1256,7 +1389,8 @@ class ARISModel:
             stop_device = True
             finished_measurement = True
 
-        if (measurement['lastMode'] == 'temporal' and measurement['state'] == 'recording') or measurement['state'] == 'cooldown':
+        recording_temporal = measurement['lastMode'] == 'temporal' and measurement['state'] == 'recording'
+        if recording_temporal or measurement['state'] == 'cooldown':
             if next_state != measurement['state']:
                 if next_state == 'recording':
                     measurement['state'] = 'recording'
@@ -1276,7 +1410,12 @@ class ARISModel:
 
         if get('saveHistory') == 'Yes':
             self.saveHistory(
-                get('savePrefix'), out['spectrum'], time, dt, measurement['state'] == 'recording', clear or started_measurement
+                get('savePrefix'),
+                out['spectrum'],
+                time,
+                dt,
+                measurement['state'] == 'recording',
+                clear or started_measurement
             )
         a, b, c = get('windowA'), get('windowB'), get('windowC')
         window_fn = evaluateFormula(a, b, c, SPECTRUM_SIZE, window_select, 0, 0)
@@ -1301,14 +1440,22 @@ class ARISModel:
         recording = measurement['state'] == 'recording'
         reset = clear or started_measurement
         window_spectrum = jsCeil(jsDiv(get('slidingWindowSizeSpectrum'), fixed_dt))
-        self._avg_valids, avg_valids = self.avgWindow(self._avg_valids, total_valids - last_valids, window_spectrum, recording, reset)
+        self._avg_valids, avg_valids = self.avgWindow(
+            self._avg_valids,
+            total_valids - last_valids,
+            window_spectrum,
+            recording,
+            reset
+        )
         self._avg_spectrum, avg_spectrum = self.avgWindow2d(self._avg_spectrum, delta, window_spectrum, recording, reset)
         continuous = measurement['lastMode'] == 'continuous'
         spectrum = avg_spectrum if continuous else spectrum_now
         valids = avg_valids if continuous else measurement['validsInInterval']
 
         current_count_rate = jsDiv(valids_diff, dt) if dt != 0 else 0
-        total_count_rate = jsDiv(measurement['totalValids'], measurement['recordedTime']) if measurement['recordedTime'] != 0 else 0
+        total_count_rate = 0
+        if measurement['recordedTime'] != 0:
+            total_count_rate = jsDiv(measurement['totalValids'], measurement['recordedTime'])
         double_count_rate = jsNumber(out.get('numberOfDoubleEvents', UNDEFINED)) * dt
         raw_relative = [jsDiv(value, valids) if value is not UNDEFINED else NAN for value in spectrum]
         mapped_relative = [
@@ -1316,8 +1463,8 @@ class ARISModel:
             for i, value in enumerate(raw_relative)
         ]
         if measurement['lastMode'] == 'temporal' and stop_device:
-            self.rawHistory.append(spectrum)
-            self.relativeHistory.append(mapped_relative)
+            self.raw_history.append(spectrum)
+            self.relative_history.append(mapped_relative)
 
         pressure_map = get('pressureMap')
         if not isDefined(pressure_map):
@@ -1325,30 +1472,36 @@ class ARISModel:
         total_pressure = self.pressureCoarse(total_count_rate, pressure_map)
         current_pressure = self.pressureCoarse(current_count_rate, pressure_map)
         window_pressure = jsCeil(jsDiv(get('slidingWindowSizePressure'), fixed_dt))
-        self._avg_pressure, avg_pressure = self.avgWindow(self._avg_pressure, current_pressure, window_pressure, recording, reset)
+        self._avg_pressure, avg_pressure = self.avgWindow(
+            self._avg_pressure,
+            current_pressure,
+            window_pressure,
+            recording,
+            reset
+        )
 
         if init:
-            self.serverMessages.append({'ts': time, 'text': 'Init sent to device'})
+            self.server_messages.append({'ts': time, 'text': 'Init sent to device'})
         if shutdown:
-            self.serverMessages.append({'ts': time, 'text': 'Shutdown sent to device'})
+            self.server_messages.append({'ts': time, 'text': 'Shutdown sent to device'})
         if started_measurement:
-            self.serverMessages.append({'ts': time, 'text': 'Measurement started'})
+            self.server_messages.append({'ts': time, 'text': 'Measurement started'})
         if finished_measurement:
-            self.serverMessages.append({'ts': time, 'text': 'Measurement finished'})
+            self.server_messages.append({'ts': time, 'text': 'Measurement finished'})
         if start_device:
-            self.serverMessages.append({'ts': time, 'text': 'Device started'})
+            self.server_messages.append({'ts': time, 'text': 'Device started'})
         if stop_device:
-            self.serverMessages.append({'ts': time, 'text': 'Device stopped'})
+            self.server_messages.append({'ts': time, 'text': 'Device stopped'})
         error = out.get('error', UNDEFINED)
-        if isinstance(error, (int, float)) and error > 1 and self.lastError != error:
+        if isinstance(error, (int, float)) and error > 1 and self.last_error != error:
             error_parameter = next((p for p in self.parameters if p['name'] == 'error'), None)
             text = f'ERROR: {jsToString(error)}'
             if error_parameter and error_parameter['type'] == 'select':
                 options = error_parameter.get('options', [])
                 index = int(error) if float(error).is_integer() else -1
                 text = f'ERROR: {options[index] if 0 <= index < len(options) else "undefined"}'
-            self.serverMessages.append({'ts': time, 'text': text})
-        self.lastError = error
+            self.server_messages.append({'ts': time, 'text': text})
+        self.last_error = error
 
         state = dict(last) if last else {}
         state.update(input)
@@ -1359,7 +1512,7 @@ class ARISModel:
             'totalCoarsePressure': total_pressure,
             'avgCoarsePressure': avg_pressure,
             'currentCoarsePressure': current_pressure,
-            'serverMessages': self.serverMessages,
+            'serverMessages': self.server_messages,
             'windowFnSelect': window_select,
             'running': t['running'],
             'inDeadTime': measurement['state'] == 'cooldown',
@@ -1375,14 +1528,14 @@ class ARISModel:
             'totalCountRate': total_count_rate,
             'doubleCountRate': double_count_rate,
             'raw': spectrum,
-            'speciesMap': self.speciesMap,
-            'rawHistory': self.rawHistory,
-            'relativeHistory': self.relativeHistory,
+            'speciesMap': self.species_map,
+            'rawHistory': self.raw_history,
+            'relativeHistory': self.relative_history,
         })
         return state
 
 
-def compareStructure(original, mine, path: str = '') -> list[str]:
+def compareStructure(original: object, mine: object, path: str = '') -> list[str]:
     """Differences in keys, key order and value types between two saved files (values themselves may differ)"""
 
     differences = []
@@ -1398,31 +1551,51 @@ def compareStructure(original, mine, path: str = '') -> list[str]:
         if original and mine and not isinstance(original[0], (int, float)):
             differences += compareStructure(original[0], mine[0], f'{path}[0]')
     else:
-        def kind(value):
+        def kind(value: object) -> str:
+            """Type name of a value (number for int and float)"""
             return 'number' if isinstance(value, (int, float)) and not isinstance(value, bool) else type(value).__name__
         if kind(original) != kind(mine) and not (original is None or mine is None):
             differences.append(f'{path}: {kind(original)} != {kind(mine)}')
     return differences
 
 
-def selfTest(original_file: str | None = None):
+def main(original_file: Path | str | None = Path(DefaultParams.aris_folder) / 'saves' / 'ARIS_2026-11-10T11-26-25.json'):
+    """
+    Self test without the device (nothing is sent): init values, window function, number format and, with a save file of
+    dis.exe, the JSON writer, the config and the keys of the state
+
+    :param original_file: save file of dis.exe to compare with (None: no comparison)
+    """
+
     config = ARISConfig()
     model = ARISModel(config, save_folder=None, read_only=True)
     model.process(0)
-    hardware = model.device.hardwareValues
+    hardware = model.device.hardware_values
     init = {p['name']: hardware[p['name']] for p in model.device.config['params'] if p['kind'] in ('hwInit', 'hwPid')}
     print('init (Medium pressure):', init)
     # what dis.exe sent at the init on 2026-11-18 09:39 (Medium pressure)
     expected = {
-        'u0': 411, 'ua': 0, 'tSettle': 60, 'uSemTarget': 3425, 'uSemStep': 411, 'ihInitial': 1667, 'ieStart': 76,
-        'ihMaxEmissionStart': 3000, 'ihStepEmission': 333, 'ieTarget': 384, 'ieMin': 307, 'ieMax': 461, 'maxRegulationTime': 60
+        'u0': 411,
+        'ua': 0,
+        'tSettle': 60,
+        'uSemTarget': 3425,
+        'uSemStep': 411,
+        'ihInitial': 1667,
+        'ieStart': 76,
+        'ihMaxEmissionStart': 3000,
+        'ihStepEmission': 333,
+        'ieTarget': 384,
+        'ieMin': 307,
+        'ieMax': 461,
+        'maxRegulationTime': 60
     }
     assert init == expected, init
     state = model.state
     assert state['windowFn2'][340] == 26.9094384128 and state['windowFn'][340] == 27, state['windowFn2'][340]
     assert jsNumberToString(1.0616636073574188e-07) == '1.0616636073574188e-7'
     assert jsNumberToString(313.13868613138686) == '313.13868613138686' and jsNumberToString(535.) == '535'
-    assert jsNumberToString(1e21) == '1e+21' and jsNumberToString(0.000001) == '0.000001' and jsNumberToString(1e-7) == '1e-7'
+    assert jsNumberToString(1e21) == '1e+21'
+    assert jsNumberToString(0.000001) == '0.000001' and jsNumberToString(1e-7) == '1e-7'
     print('state keys:', len(state), list(state)[:6], '...')
 
     if original_file:
@@ -1441,5 +1614,4 @@ def selfTest(original_file: str | None = None):
 
 
 if __name__ == '__main__':
-    import sys
-    selfTest(sys.argv[1] if len(sys.argv) > 1 else None)
+    main()
