@@ -823,7 +823,6 @@ class ISEGConnection(COMConnection):
         state_str = 'HV_OK' if state else 'HV_NOT_OK'
         self._queryAndReturn(f':CONF:HVMICC {state_str}')
 
-    # ------------------------------------------------------------------ MICC user calibration (MICC firmware 4.xx)
     # iseg SCPI Programmers Guide, table 20. iseg recommends its tool "iseg Micc Config" for the calibration, these
     # commands are for reference/scripts. All Set/Write/Load commands are only accepted in configuration mode
     # (<systemUserConfigurationSet> with the serial number of the device, all channels off); they are refused here

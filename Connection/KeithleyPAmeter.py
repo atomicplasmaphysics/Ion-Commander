@@ -14,7 +14,7 @@ KEITHLEY_NUMBER_PATTERN = re.compile(r'[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?
 
 
 def convertInUnitList(data: list, unit: str = '') -> list[str | float]:
-    """Tries to convert list of strings and given unit into list with applied conversion function. If it fails, a stripped list will be returned."""
+    """Converts a list of strings with a unit into floats, returns the stripped strings if that fails"""
 
     return_data = [d.strip() for d in data]
 
@@ -25,7 +25,7 @@ def convertInUnitList(data: list, unit: str = '') -> list[str | float]:
         return return_data
 
 
-def convertToString(inp: float | int, precision: int = 6):
+def convertToString(inp: float | int, precision: int = 6) -> str:
     """Converts a float or integer to a scientific notation with given precision"""
     return f'{float(inp):.{precision}E}'
 
@@ -83,12 +83,12 @@ class KeithleyPAmeterConnection(COMConnection):
 
     class EchoMode(Enum):
         """Different echo modes"""
+
         ECHO_ENABLED = auto()
         ECHO_DISABLED = auto()
         ECHO_AUTO = auto()
 
-    # data elements of the answers for the results CSV of scripts ((name, unit), ...): every element gets its own column
-    # (the electrometer panel measures the current, readValue is the selected function)
+    # data elements of the answers for the results CSV of scripts ((name, unit), ...), every element gets its own column
     result_elements = {
         'readAverage': (('mean', 'A'), ('std', 'A'), ('n', '')),
         'readCurrent': (('current', 'A'),),
@@ -100,16 +100,20 @@ class KeithleyPAmeterConnection(COMConnection):
 
     class MemoryLocation(Enum):
         """Memory locations of user-programs"""
+
         LOC_0 = '0'
         LOC_1 = '1'
         LOC_2 = '2'
 
     class LineFrequency(Enum):
         """Line frequencies"""
+
         HZ_50 = 50
         HZ_60 = 60
 
     class Functions(Enum):
+        """Sensing functions"""
+
         VOLTAGE = 'VOLT'
         CURRENT = 'CURR'
         RESISTANCE = 'RES'
@@ -184,8 +188,7 @@ class KeithleyPAmeterConnection(COMConnection):
             cleaning=cleaning
         )
 
-    # ------------------------------------------------------------------ connection
-    def open(self):
+    def open(self) -> 'KeithleyPAmeterConnection':
         """Opens the connection, checks the identification and sets the data format"""
 
         super().open()
@@ -227,9 +230,8 @@ class KeithleyPAmeterConnection(COMConnection):
                 GlobalConf.logger.debug(f'<KeithleyPAmeterConnection> could not set local mode: {error}')
         super().close()
 
-    # ------------------------------------------------------------------ low level
     @staticmethod
-    def _on_off(state: bool | int) -> str:
+    def _onOff(state: bool | int) -> str:
         """Convert state to 'ON' or 'OFF' string"""
         return 'ON' if state else 'OFF'
 
@@ -269,12 +271,12 @@ class KeithleyPAmeterConnection(COMConnection):
         return self._readResponse(timeout)
 
     def _queryAndReturnFloat(self, cmd: str, unit: str = '') -> float:
-        """Queries command and returns striped result as float without unit. If float conversion fails, -1 will be returned."""
+        """Queries command and returns striped result as float without unit (-1 if the conversion fails)"""
         numbers = parseNumbers(self._queryAndReturn(cmd).replace(unit, ''))
         return numbers[0] if numbers else -1
 
     def _queryAndReturnInt(self, cmd: str, unit: str = '') -> int:
-        """Queries command and returns striped result as integer without unit. If integer conversion fails, -1 will be returned."""
+        """Queries command and returns striped result as integer without unit (-1 if the conversion fails)"""
         return int(self._queryAndReturnFloat(cmd, unit))
 
     def _queryAndReturnBool(self, cmd: str) -> bool:
@@ -282,7 +284,7 @@ class KeithleyPAmeterConnection(COMConnection):
         return self._queryAndReturn(cmd).strip().upper() in ('1', 'ON')
 
     def _queryAndReturnList(self, cmd: str, unit: str = '') -> list:
-        """Queries command and returns striped result separated by commas ',' in a (if possible float valued and without unit) list"""
+        """Queries command and returns the values separated by commas as list (floats without unit if possible)"""
         return convertInUnitList(self._queryAndReturn(cmd).split(','), unit)
 
     def _hangTime(self, name: str, args: tuple, kwargs: dict) -> float | None:
@@ -319,7 +321,6 @@ class KeithleyPAmeterConnection(COMConnection):
             readings.append(KeithleyReading(value, timestamp, status))
         return readings
 
-    # ------------------------------------------------------------------ general
     def identification(self) -> str:
         """Returns the manufacturer, model number, serial number, and firmware revision levels of the unit"""
         return self._queryAndReturn('*IDN?')
@@ -370,7 +371,7 @@ class KeithleyPAmeterConnection(COMConnection):
 
     def setDisplay(self, state: bool | int):
         """Turns the front panel display on or off (off is a bit faster)"""
-        self._write(f'DISP:ENAB {self._on_off(state)}')
+        self._write(f'DISP:ENAB {self._onOff(state)}')
 
     def saveState(self, location: MemoryLocation):
         """Saves the present setup as the user-saved setup"""
@@ -395,18 +396,17 @@ class KeithleyPAmeterConnection(COMConnection):
         self._write(f'FORM:ELEM {",".join(elements)}')
         self.elements = len(elements)
 
-    # ------------------------------------------------------------------ zero check / correct
     def acquireZeroCorrect(self):
         """Acquire a new zero correct value"""
         self._write('SYST:ZCOR:ACQ')
 
     def setAutoZero(self, state: bool | int):
         """Enable or disable autozero"""
-        self._write(f'SYST:AZER {self._on_off(state)}')
+        self._write(f'SYST:AZER {self._onOff(state)}')
 
     def setZeroCheck(self, state: bool | int):
         """Enable or disable zero check (input is shunted, readings are not the input signal)"""
-        self._write(f'SYST:ZCH {self._on_off(state)}')
+        self._write(f'SYST:ZCH {self._onOff(state)}')
 
     def getZeroCheck(self) -> bool:
         """Returns if zero check is enabled"""
@@ -414,7 +414,7 @@ class KeithleyPAmeterConnection(COMConnection):
 
     def setZeroCorrect(self, state: bool | int):
         """Enable or disable zero correct"""
-        self._write(f'SYST:ZCOR {self._on_off(state)}')
+        self._write(f'SYST:ZCOR {self._onOff(state)}')
 
     def getZeroCorrect(self) -> bool:
         """Returns if zero correct is enabled"""
@@ -440,7 +440,6 @@ class KeithleyPAmeterConnection(COMConnection):
         self.setZeroCheck(False)
         self.operationComplete()
 
-    # ------------------------------------------------------------------ calibration
     def calibrateCurrentOffset(self):
         """Input bias current calibration"""
         self._write(':CAL:UNPR:IOFF')
@@ -449,19 +448,26 @@ class KeithleyPAmeterConnection(COMConnection):
         """Offset voltage calibration"""
         self._write(':CAL:UNPR:VOFF')
 
-    # ------------------------------------------------------------------ function, range, rate, filters
     def selectFunction(self, function: Functions | str):
         """Select sensing function"""
+
         if isinstance(function, str):
-            function = self.Functions[function.upper()] if function.upper() in self.Functions.__members__ else self.Functions(function.upper())
+            name = function.upper()
+            function = self.Functions[name] if name in self.Functions.__members__ else self.Functions(name)
         self._write(f'FUNC "{function.value}"')
 
     def getFunction(self) -> str:
         """Returns the sensing function (VOLT, CURR, RES or CHAR)"""
         return self._queryAndReturn('FUNC?').strip('"\'').split(':')[0].upper()
 
-    def _setRange(self, function: str, input_range, enum_class):
-        """Sets range of function (enum, number in base units or 'AUTO')"""
+    def _setRange(self, function: str, input_range: Enum | float | str, enum_class: type[Enum]):
+        """
+        Sets range of function
+
+        :param function: sensing function (e.g. 'CURR')
+        :param input_range: range as member of enum_class, number in base units or 'AUTO'
+        :param enum_class: Enum of the ranges of the function
+        """
 
         if isinstance(input_range, str) and input_range.upper() == 'AUTO':
             input_range = enum_class.AUTO
@@ -478,7 +484,7 @@ class KeithleyPAmeterConnection(COMConnection):
 
     def setVoltageGuard(self, state: bool | int):
         """Enable or disable guard"""
-        self._write(f'SENS:VOLT:GUAR {self._on_off(state)}')
+        self._write(f'SENS:VOLT:GUAR {self._onOff(state)}')
 
     def setResistanceRange(self, input_range: ResistanceRange | float | str):
         """Sets resistance range (enum, value in Ohm or 'AUTO')"""
@@ -486,7 +492,7 @@ class KeithleyPAmeterConnection(COMConnection):
 
     def setResistanceGuard(self, state: bool | int):
         """Enable or disable guard"""
-        self._write(f'SENS:RES:GUAR {self._on_off(state)}')
+        self._write(f'SENS:RES:GUAR {self._onOff(state)}')
 
     def setCurrentRange(self, input_range: CurrentRange | float | str):
         """Sets current range (enum, value in A or 'AUTO')"""
@@ -502,7 +508,7 @@ class KeithleyPAmeterConnection(COMConnection):
 
     def setCurrentDamping(self, state: bool | int):
         """Enable or disable damping"""
-        self._write(f'SENS:CURR:DAMP {self._on_off(state)}')
+        self._write(f'SENS:CURR:DAMP {self._onOff(state)}')
 
     def setChargeRange(self, input_range: ChargeRange | float | str):
         """Sets charge range (enum, value in C or 'AUTO')"""
@@ -510,14 +516,14 @@ class KeithleyPAmeterConnection(COMConnection):
 
     def setChargeAutoDischarge(self, state: bool | int):
         """Enable or disable auto discharge"""
-        self._write(f'SENS:CHAR:ADI:STATE {self._on_off(state)}')
+        self._write(f'SENS:CHAR:ADI:STATE {self._onOff(state)}')
 
     def setChargeAutoDischargeLevel(self, level: float):
         """Set auto discharge level; -2.1e-5 to 2.1e-5"""
         self._write(f'SENS:CHAR:ADI:LEV {convertToString(level)}')
 
     def setNPLC(self, nplc: float):
-        """Sets the integration rate in power line cycles (0.01 to 10, global for all functions); 1 PLC = 20 ms at 50 Hz"""
+        """Sets the integration rate in power line cycles (0.01 to 10, global for all functions, 1 PLC = 20 ms at 50 Hz)"""
         nplc = min(max(float(nplc), 0.01), 10)
         self._write(f'VOLT:NPLC {nplc:g}')
         self.nplc = nplc
@@ -530,13 +536,13 @@ class KeithleyPAmeterConnection(COMConnection):
     def setMedianFilter(self, state: bool | int, rank: int = 1):
         """Median filter of rank 1 to 5"""
         self._write(f'MED:RANK {min(max(int(rank), 1), 5)}')
-        self._write(f'MED {self._on_off(state)}')
+        self._write(f'MED {self._onOff(state)}')
 
     def setAverageFilter(self, state: bool | int, count: int = 10, moving: bool = False):
         """Digital (average) filter over 2 to 100 readings, repeating or moving"""
         self._write(f'AVER:COUN {min(max(int(count), 2), 100)}')
         self._write(f'AVER:TCON {"MOV" if moving else "REP"}')
-        self._write(f'AVER {self._on_off(state)}')
+        self._write(f'AVER {self._onOff(state)}')
 
     def setupTrigger(self):
         """
@@ -544,7 +550,8 @@ class KeithleyPAmeterConnection(COMConnection):
         clears old errors. READ? is invalid with an infinite arm count (error 830, e.g. after using the front panel).
         """
 
-        self.continuous_on_close = self._queryAndReturn('ARM:COUN?').strip().upper() in ('INF', '+9.9E37', '9.9E37', '+9.900000E+37')
+        arm_count = self._queryAndReturn('ARM:COUN?').strip().upper()
+        self.continuous_on_close = arm_count in ('INF', '+9.9E37', '9.9E37', '+9.900000E+37')
         self._write('ABOR')
         self._write('ARM:SOUR IMM')
         self._write('ARM:COUN 1')
@@ -577,7 +584,13 @@ class KeithleyPAmeterConnection(COMConnection):
         self._write(f'TRIG:COUN {count}')
         self.trigger_count = count
 
-    def configureCurrent(self, current_range: CurrentRange | float | str = 'AUTO', nplc: float = 1, damping: bool = False, zero_check: bool = False):
+    def configureCurrent(
+        self,
+        current_range: CurrentRange | float | str = 'AUTO',
+        nplc: float = 1,
+        damping: bool = False,
+        zero_check: bool = False
+    ):
         """
         Configures the instrument for current measurements
 
@@ -593,7 +606,6 @@ class KeithleyPAmeterConnection(COMConnection):
         self.setCurrentDamping(damping)
         self.setZeroCheck(zero_check)
 
-    # ------------------------------------------------------------------ measuring
     def initiate(self):
         """Trigger readings (they can be requested with getLastData/FETC?)"""
         self._write('INIT')
@@ -653,7 +665,7 @@ class KeithleyPAmeterConnection(COMConnection):
         return mean, std, len(values)
 
 
-def testDevice(comport: str = 'COM6', readings: int = 10):
+def main(comport: str = 'COM6', readings: int = 10):
     """
     Test routine for the real instrument (the input should be connected to the experiment or capped)
 
@@ -673,8 +685,7 @@ def testDevice(comport: str = 'COM6', readings: int = 10):
 
         start = monotonic()
         reading = electrometer.read()
-        print(f'single reading: {reading.value:.4E} A, timestamp {reading.timestamp:.2f} s, status {reading.status} '
-              f'(overflow {reading.overflow}, zero check {reading.zero_check}, zero correct {reading.zero_correct}) in {monotonic() - start:.2f} s')
+        print(f'single reading: {reading.value:.4E} A, timestamp {reading.timestamp:.2f} s, status {reading.status} (overflow {reading.overflow}, zero check {reading.zero_check}, zero correct {reading.zero_correct}) in {monotonic() - start:.2f} s')
 
         start = monotonic()
         mean, std, count = electrometer.readAverage(readings)
@@ -693,4 +704,4 @@ def testDevice(comport: str = 'COM6', readings: int = 10):
 
 
 if __name__ == '__main__':
-    testDevice()
+    main()

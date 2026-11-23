@@ -26,7 +26,7 @@
 - [x] PSU, channel rows, potential differences
 - [x] Laser and Monaco
 - [x] Delay stage and calibration
-- [ ] Electrometer, power meter, camera
+- [x] Electrometer, power meter, camera
 - [ ] ScriptServer, script editor, Scripts tab
 - [ ] History, Measure/Cobold, Main and the rest
 - [ ] ARIS

@@ -105,7 +105,6 @@ class Soak:
 
         self.thread = threading.Thread(target=self.run, name='camera', daemon=True)
 
-    # ------------------------------------------------------------------ logging
     def event(self, kind: str, message: str, **data):
         """Logs an event (events.jsonl, soak.log, window)"""
 
@@ -117,7 +116,6 @@ class Soak:
             self.events.append(f'{entry["time"][5:].replace("T", " ")}  {kind}: {message}')
             self.events = self.events[-200:]
 
-    # ------------------------------------------------------------------ camera state
     def cameraState(self) -> dict:
         """Temperature, supply, link and stream counters of the camera (what can be read, only in the camera thread)"""
 
@@ -198,7 +196,6 @@ class Soak:
             return 0.
         return (len(times) - 1) / (times[-1] - times[0])
 
-    # ------------------------------------------------------------------ camera thread
     def call(self, name: str, function, *args):
         """Calls a camera function and remembers what runs (for the hang detection)"""
 
@@ -352,7 +349,6 @@ class Soak:
             self.event('recovery_step_failed', f'{step}: {type(error).__name__}: {error}', trace=traceback.format_exc())
         self.next_retry = monotonic() + self.retry_interval
 
-    # ------------------------------------------------------------------ status for the window and the watcher
     def status(self) -> dict:
         """Current state (also written to status.json)"""
 

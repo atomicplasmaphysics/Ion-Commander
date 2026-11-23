@@ -1,9 +1,10 @@
 from math import log10, sqrt, pi, nan
+import sys
 
 
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QFont
-from PyQt6.QtWidgets import QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QGroupBox, QMessageBox, QApplication
+from PyQt6.QtWidgets import QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QGroupBox, QMessageBox, QApplication, QWidget
 
 
 from Config.GlobalConf import GlobalConf, DefaultParams
@@ -13,7 +14,10 @@ from DB.db import DB
 
 from Socket.CommandServer import DeviceTLPMxWrapper
 
-from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, DisplayLabel, SpinBox, ComboBox, LatexLabel, ReadingAgeLabel, ConnectionStatusLabel
+from Utility.Layouts import (
+    ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, DisplayLabel, SpinBox, ComboBox,
+    LatexLabel, ReadingAgeLabel, ConnectionStatusLabel
+)
 from Utility.Functions import getPrefix, isSaneNumber
 from Utility.AutoReconnect import AutoReconnect
 from Utility.Dialogs import showMessageBox
@@ -25,6 +29,8 @@ from Connection.Threaded import ThreadedTLPMxConnection, ThreadedDummyConnection
 
 
 class PowerMeterVBoxLayout(QVBoxLayout):
+    """Panel of the Thorlabs power meter: connection, settings and the measured value"""
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
@@ -46,15 +52,12 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         self.connection: None | TLPMxConnection = None
         self.device_wrapper.threaded_connection = ThreadedDummyConnection()
 
-        # searching the power meters (~6 s) and opening the connection (~1.3 s) block, so they run in the background
-        # (one after another, both use the DLL of Thorlabs)
+        # searching (~6 s) and connecting (~1.3 s) run in the background, one after another (both use the DLL)
         self.background = BackgroundRunner(self)
         self.connecting = False
         self.closing = False
 
         # Connection Group Box
-        # one row like the panels of the Control tab: Connection, LED, port, connect, refresh (status only if it says
-        # more than the LED, e.g. "Connecting...", "No driver"), age of the last reading
         self.connection_group_box = QGroupBox('Connection')
         self.addWidget(self.connection_group_box)
 
@@ -254,8 +257,7 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         self.reset()
         self.combobox_display_parameter.setCurrentIndex(GlobalConf.getPowerMeterDisplayParameter())
 
-        # search first, then connect (both in the background, one after another): while the power meter is open, the
-        # search returns it without serial number ("USB0::0x1313::0x8072::::INSTR")
+        # search first, then connect: while the power meter is open, the search returns it without serial number
         self.setPortsComboBox()
         last_connection = GlobalConf.getConnection('power_meter')
         if last_connection:
@@ -300,13 +302,18 @@ class PowerMeterVBoxLayout(QVBoxLayout):
     def updateLoop(self, set_startup: bool = False):
         """Called by timer; Updates all values"""
 
-        self.status_reading_age.setAge(self.device_wrapper.threaded_connection.secondsSinceLastResult(), self.indicator_connection.value())
+        self.status_reading_age.setAge(
+            self.device_wrapper.threaded_connection.secondsSinceLastResult(),
+            self.indicator_connection.value()
+        )
 
         if not self.checkConnection(False):
             return
 
         # get wavelength
         def setWavelength(wavelength: float):
+            """Shows the wavelength of the power meter"""
+
             self.status_wavelength.setValue(wavelength)
             if set_startup:
                 self.status_wavelength.setTargetValue(wavelength)
@@ -314,11 +321,13 @@ class PowerMeterVBoxLayout(QVBoxLayout):
 
         self.device_wrapper.threaded_connection.callback(
             setWavelength,
-            self.device_wrapper.threaded_connection.getWavelength(TLPMxValues.Attribute.SetValue)
+            self.device_wrapper.threaded_connection.getWavelength(TLPMxValues.Attribute.SET_VALUE)
         )
 
         # get attenuation
         def setAttenuation(attenuation: float):
+            """Shows the attenuation of the power meter"""
+
             self.status_attenuation.setValue(attenuation)
             if set_startup:
                 self.status_attenuation.setTargetValue(attenuation)
@@ -326,11 +335,13 @@ class PowerMeterVBoxLayout(QVBoxLayout):
 
         self.device_wrapper.threaded_connection.callback(
             setAttenuation,
-            self.device_wrapper.threaded_connection.getAttenuation(TLPMxValues.Attribute.SetValue)
+            self.device_wrapper.threaded_connection.getAttenuation(TLPMxValues.Attribute.SET_VALUE)
         )
 
         # get averaging
         def setAveraging(averaging: int):
+            """Shows the averaging of the power meter"""
+
             self.status_averaging.setValue(averaging)
             if set_startup:
                 self.status_averaging.setTargetValue(averaging)
@@ -343,6 +354,8 @@ class PowerMeterVBoxLayout(QVBoxLayout):
 
         # get beam diameter
         def setBeamDiameter(diameter: float):
+            """Shows the beam diameter of the power meter (converted from the Gaussian circular beam)"""
+
             diameter *= sqrt(2)  # conversion from gauss circular beam
             self.status_beam_diameter.setValue(diameter)
             if set_startup:
@@ -351,11 +364,13 @@ class PowerMeterVBoxLayout(QVBoxLayout):
 
         self.device_wrapper.threaded_connection.callback(
             setBeamDiameter,
-            self.device_wrapper.threaded_connection.getBeamDiameter(TLPMxValues.Attribute.SetValue)
+            self.device_wrapper.threaded_connection.getBeamDiameter(TLPMxValues.Attribute.SET_VALUE)
         )
 
         # get display value
-        def setDisplayValue(values: [float, float]):
+        def setDisplayValue(values: tuple[float, float]):
+            """Shows the measured value in the selected display parameter"""
+
             if not isinstance(values, (tuple, list)) or len(values) != 2:
                 GlobalConf.logger.error(f'Power meter: invalid measurement {values}')
                 return
@@ -387,7 +402,8 @@ class PowerMeterVBoxLayout(QVBoxLayout):
     def updateDisplayParameterUnit(self):
         """Updates the display parameter unit"""
 
-        self.display_parameter_unit = self.combobox_display_parameter_table[self.combobox_display_parameter.currentIndex()][1]
+        selected = self.combobox_display_parameter.currentIndex()
+        self.display_parameter_unit = self.combobox_display_parameter_table[selected][1]
         self.status_display_power_min.setUnit(self.display_parameter_unit)
         self.status_display_power_max.setUnit(self.display_parameter_unit)
 
@@ -542,9 +558,19 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         port = bytes(port)
         if port in (b'', b'-1'):
             if messagebox and self.driver_missing:
-                showMessageBox(None, QMessageBox.Icon.Warning, 'No power meter driver!', DRIVER_HINT.format(dll=TLPMxConnection.dll_name_list[64]))
+                showMessageBox(
+                    None,
+                    QMessageBox.Icon.Warning,
+                    'No power meter driver!',
+                    DRIVER_HINT.format(dll=TLPMxConnection.dll_name_list[64])
+                )
             elif messagebox:
-                showMessageBox(None, QMessageBox.Icon.Warning, 'No power meter!', 'No ThorLabs Power Meter was found, please refresh the list first!')
+                showMessageBox(
+                    None,
+                    QMessageBox.Icon.Warning,
+                    'No power meter!',
+                    'No ThorLabs Power Meter was found, please refresh the list first!'
+                )
             return
 
         # opening takes ~1.3 s (identification query), the GUI must not hang
@@ -612,7 +638,12 @@ class PowerMeterVBoxLayout(QVBoxLayout):
             self.auto_reconnect.logManualResult(False)
             self.showDriverMissing(error)
             if messagebox:
-                showMessageBox(None, QMessageBox.Icon.Warning, 'No power meter driver!', DRIVER_HINT.format(dll=TLPMxConnection.dll_name_list[64]))
+                showMessageBox(
+                    None,
+                    QMessageBox.Icon.Warning,
+                    'No power meter driver!',
+                    DRIVER_HINT.format(dll=TLPMxConnection.dll_name_list[64])
+                )
             self.updateAllValues()
             return
 
@@ -671,13 +702,17 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         self.connection = None
 
         def close():
-            # the worker closes the connection itself if it is running
+            """Closes the connection in the background (the worker closes it itself if it is running)"""
+
             threaded_connection.close()
             if connection is not None and not threaded_connection.worker.close_called:
                 connection.close()
 
         if connection is not None or not threaded_connection.isDummy():
-            self.background.run(close, on_failed=lambda error: GlobalConf.logger.error(f'Power Meter: error while closing the connection: {error}'))
+            self.background.run(
+                close,
+                on_failed=lambda error: GlobalConf.logger.error(f'Power Meter: error while closing the connection: {error}')
+            )
 
         comport = self.combobox_connection.getValue(text=True)
         self.reset()
@@ -690,7 +725,9 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         :param port: resource name (bytes or text) or name of the power meter
         """
 
-        def text(value) -> str:
+        def text(value: bytes | bytearray | str) -> str:
+            """Lower case text of a resource name or a name"""
+
             if isinstance(value, (bytes, bytearray)):
                 return bytes(value).decode(DefaultParams.TLPMx_encoding, errors='replace').lower()
             return str(value).lower()
@@ -765,7 +802,8 @@ class PowerMeterVBoxLayout(QVBoxLayout):
             return
         GlobalConf.logger.error(f'Power Meter: could not search the power meters: {error}')
         if not self.closing:
-            self.button_connection_refresh.setEnabled(self.device_wrapper.threaded_connection.isDummy() and not self.connecting)
+            disconnected = self.device_wrapper.threaded_connection.isDummy()
+            self.button_connection_refresh.setEnabled(disconnected and not self.connecting)
 
     def setPortsComboBoxFinished(self, resources: dict[bytearray, tuple[bytearray, bytearray, bytearray, int]]):
         """
@@ -790,9 +828,10 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         descriptions = []
 
         for resource, resource_info in resources.items():
-            names.append(resource_info[0].decode(DefaultParams.TLPMx_encoding))
+            name, serial_number, manufacturer = (part.decode(DefaultParams.TLPMx_encoding) for part in resource_info[:3])
+            names.append(name)
             resource_names.append(resource)
-            descriptions.append(f'{resource_info[0].decode(DefaultParams.TLPMx_encoding)}: {resource_info[2].decode(DefaultParams.TLPMx_encoding)} [SN: {resource_info[1].decode(DefaultParams.TLPMx_encoding)}]')
+            descriptions.append(f'{name}: {manufacturer} [SN: {serial_number}]')
 
         if not names:
             names = ['None']
@@ -857,8 +896,7 @@ class PowerMeterVBoxLayout(QVBoxLayout):
 
 
 def main():
-    import sys
-    from PyQt6.QtWidgets import QApplication, QWidget
+    """Shows the panel in its own window"""
 
     app = QApplication(sys.argv)
     window = QWidget()

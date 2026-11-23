@@ -1,5 +1,10 @@
+from __future__ import annotations
+from typing import TYPE_CHECKING
+
+
 from PyQt6.QtWidgets import QSplitter, QWidget, QBoxLayout
 from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QCloseEvent
 
 
 from DB.db import DB
@@ -10,6 +15,9 @@ from Windows.PowerMeter import PowerMeterVBoxLayout
 from Windows.Camera import CameraVBoxLayout
 from Windows.Electrometer import ElectrometerVBoxLayout
 
+if TYPE_CHECKING:
+    from Windows.Main import MainWindow
+
 
 class MonitorWindow(TabWidget):
     """
@@ -18,8 +26,7 @@ class MonitorWindow(TabWidget):
     :param parent: parent widget
     """
 
-
-    def __init__(self, parent):
+    def __init__(self, parent: MainWindow):
         super().__init__(parent)
 
         self.main_layout = QBoxLayout(QBoxLayout.Direction.TopToBottom)
@@ -70,8 +77,9 @@ class MonitorWindow(TabWidget):
         self.splitter.setStretchFactor(1, 30)
         self.splitter.setStretchFactor(2, 40)
 
-    def closeEvent(self, event):
+    def closeEvent(self, event: QCloseEvent):
         """Closes all connections"""
+
         self.power_meter_group_vbox.closeEvent()
         self.camera_group_vbox.closeEvent()
         self.electrometer_group_vbox.closeEvent()

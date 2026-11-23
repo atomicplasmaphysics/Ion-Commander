@@ -153,7 +153,6 @@ class CoboldVBoxLayout(QVBoxLayout):
         self.updatePreview()
         self.connect()
 
-    # ------------------------------------------------------------------ connection
     def connect(self):
         """Creates the (threaded) connection to CoboldPC if it is installed"""
 
@@ -210,7 +209,6 @@ class CoboldVBoxLayout(QVBoxLayout):
 
         threaded.callback(started, threaded.startCobold())
 
-    # ------------------------------------------------------------------ measurement
     def nextFile(self) -> Path | None:
         """Returns the list mode file of the next measurement (None if no folder is selected)"""
 

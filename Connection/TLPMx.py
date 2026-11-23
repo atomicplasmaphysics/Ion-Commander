@@ -1,6 +1,10 @@
 from os import path
-from ctypes import c_int, c_int16, c_uint16, c_uint32, c_long, c_double, c_char_p, c_bool, create_string_buffer, byref, cdll
+from ctypes import (
+    c_int, c_int16, c_uint16, c_uint32, c_long, c_double, c_char_p, c_bool, create_string_buffer, byref, cdll, Array
+)
 from enum import IntEnum
+from time import time
+
 
 from Config.GlobalConf import GlobalConf
 
@@ -11,65 +15,85 @@ class TLPMxValues:
     """
 
     class Attribute(IntEnum):
-        SetValue = 0
-        MinimumValue = 1
-        MaximumValue = 2
-        DefaultValue = 3
+        """Which value of a setting is read"""
+
+        SET_VALUE = 0
+        MINIMUM_VALUE = 1
+        MAXIMUM_VALUE = 2
+        DEFAULT_VALUE = 3
 
     class AdapterTypes(IntEnum):
-        PhotodiodeSensor = 1
-        ThermopileSensor = 2
-        PyroelectricSensor = 3
-        QuadrantSensor = 4
+        """Sensor types of an input adapter"""
+
+        PHOTODIODE_SENSOR = 1
+        THERMOPILE_SENSOR = 2
+        PYROELECTRIC_SENSOR = 3
+        QUADRANT_SENSOR = 4
 
     class PowerUnit(IntEnum):
-        Watt = 0
-        dBm = 1
+        """Units of the power"""
+
+        WATT = 0
+        DBM = 1
 
     class AnalogRoute(IntEnum):
-        RoutePur = 0
-        RouteCBA = 1
-        RouteCMA = 2
+        """Routes of the analog output"""
+
+        ROUTE_PUR = 0
+        ROUTE_CBA = 1
+        ROUTE_CMA = 2
 
     class I2C(IntEnum):
-        Intermediate = 0
-        Slow = 1
-        Fast = 2
+        """Speeds of the I2C bus"""
+
+        INTERMEDIATE = 0
+        SLOW = 1
+        FAST = 2
 
     class FanMode(IntEnum):
-        Off = 0
-        Full = 1
-        OpenLoop = 2
-        ClosedLoop = 3
-        TemperatureControl = 4
+        """Modes of the fan"""
+
+        OFF = 0
+        FULL = 1
+        OPEN_LOOP = 2
+        CLOSED_LOOP = 3
+        TEMPERATURE_CONTROL = 4
 
     class FanTemperatureSource(IntEnum):
-        Head = 0
-        ExternalNTC = 1
+        """Temperature source of the fan control"""
+
+        HEAD = 0
+        EXTERNAL_NTC = 1
 
     class Registers(IntEnum):
-        ServiceRequestEnable = 1
-        StandardEventEnable = 3
-        OperationEventEnable = 6
-        OperationPositiveTransition = 7
-        OperationNegativeTransition = 8
-        QuestionableEventEnable = 11
-        QuestionablePositiveTransition = 12
-        QuestionableNegativeTransition = 13
-        MeasurementEventEnable = 16
-        MeasurementPositiveTransition = 17
-        MeasurementNegativeTransition = 18
-        AuxiliaryEventEnable = 21
-        AuxiliaryPositiveTransition = 22
-        AuxiliaryNegativeTransition = 23
+        """Status registers of the instrument"""
+
+        SERVICE_REQUEST_ENABLE = 1
+        STANDARD_EVENT_ENABLE = 3
+        OPERATION_EVENT_ENABLE = 6
+        OPERATION_POSITIVE_TRANSITION = 7
+        OPERATION_NEGATIVE_TRANSITION = 8
+        QUESTIONABLE_EVENT_ENABLE = 11
+        QUESTIONABLE_POSITIVE_TRANSITION = 12
+        QUESTIONABLE_NEGATIVE_TRANSITION = 13
+        MEASUREMENT_EVENT_ENABLE = 16
+        MEASUREMENT_POSITIVE_TRANSITION = 17
+        MEASUREMENT_NEGATIVE_TRANSITION = 18
+        AUXILIARY_EVENT_ENABLE = 21
+        AUXILIARY_POSITIVE_TRANSITION = 22
+        AUXILIARY_NEGATIVE_TRANSITION = 23
 
     class LineFrequency(IntEnum):
-        Frequency50 = 50
-        Frequency60 = 60
+        """Frequency of the power line"""
+
+        FREQUENCY_50 = 50
+        FREQUENCY_60 = 60
 
     class FrequencyMode(IntEnum):
+        """Measurement modes of the frequency"""
+
         CW = 0
-        Peak = 1
+        PEAK = 1
 
 
 class DriverNotFoundError(FileNotFoundError):
@@ -77,11 +101,7 @@ class DriverNotFoundError(FileNotFoundError):
 
 
 # what a missing driver means (log and tooltip of the power meter panel)
-DRIVER_HINT = (
-    'The Thorlabs power meter driver ({dll}) is not installed, so the Power Meter panel cannot search or connect '
-    'power meters. All other devices work normally. Install the Thorlabs "Optical Power Monitor" software (it '
-    'contains the TLPMX driver) and press the refresh button of the panel.'
-)
+DRIVER_HINT = 'The Thorlabs power meter driver ({dll}) is not installed, so the Power Meter panel cannot search or connect power meters. All other devices work normally. Install the Thorlabs "Optical Power Monitor" software (it contains the TLPMX driver) and press the refresh button of the panel.'
 
 
 class TLPMxConnection:
@@ -160,15 +180,15 @@ class TLPMxConnection:
             )
             self.checkError(result)
 
-    def __enter__(self):
+    def __enter__(self) -> 'TLPMxConnection':
         """Enter connection"""
         return self.open()
 
-    def __exit__(self, exception_type, exception_value, exception_traceback):
+    def __exit__(self, exception_type: type | None, exception_value: Exception | None, exception_traceback: object):
         """Closes connection"""
         self.close()
 
-    def open(self):
+    def open(self) -> 'TLPMxConnection':
         """Opens the connection"""
         return self
 
@@ -190,7 +210,14 @@ class TLPMxConnection:
         self.writeRaw(command)
         return self.readRaw(size)
 
-    def checkError(self, status: int):
+    def checkError(self, status: int) -> int:
+        """
+        Raises the error message of the driver if the status is an error
+
+        :param status: status returned by a function of the driver
+        :return: status
+        """
+
         if status < 0:
             msg = create_string_buffer(1024)
             self.dll.TLPMX_errorMessage(self.devSession, c_int(status), msg)
@@ -257,7 +284,15 @@ class TLPMxConnection:
 
     def setTime(self, year: int, month: int, day: int, hour: int, minute: int, second: int):
         """Set the system date and time of the powermeter"""
-        result = self.dll.TLPMX_setTime(self.devSession, c_int16(year), c_int16(month), c_int16(day), c_int16(hour), c_int16(minute), c_int16(second))
+        result = self.dll.TLPMX_setTime(
+            self.devSession,
+            c_int16(year),
+            c_int16(month),
+            c_int16(day),
+            c_int16(hour),
+            c_int16(minute),
+            c_int16(second)
+        )
         self.checkError(result)
 
     def getTime(self) -> tuple[int, int, int, int, int, int]:
@@ -268,7 +303,15 @@ class TLPMxConnection:
         hour = c_int16(0)
         minute = c_int16(0)
         second = c_int16(0)
-        result = self.dll.TLPMX_getTime(self.devSession, byref(year), byref(month), byref(day), byref(hour), byref(minute), byref(second))
+        result = self.dll.TLPMX_getTime(
+            self.devSession,
+            byref(year),
+            byref(month),
+            byref(day),
+            byref(hour),
+            byref(minute),
+            byref(second)
+        )
         self.checkError(result)
         return year.value, month.value, day.value, hour.value, minute.value, second.value
 
@@ -361,7 +404,7 @@ class TLPMxConnection:
         result = self.dll.TLPMX_setAccelMode(self.devSession, c_int16(acceleration_auto_mode), c_uint16(channel))
         self.checkError(result)
 
-    def getAccelerationAutoMode(self, channel: int = 1):
+    def getAccelerationAutoMode(self, channel: int = 1) -> int:
         """Returns the thermopile acceleration mode"""
         acceleration_auto_mode = c_int16(0)
         result = self.dll.TLPMX_getAccelMode(self.devSession, byref(acceleration_auto_mode), c_uint16(channel))
@@ -376,7 +419,12 @@ class TLPMxConnection:
     def getAccelerationTimeConstant(self, attribute: TLPMxValues.Attribute, channel: int = 1) -> float:
         """Returns the thermopile acceleration time constant in seconds [s]"""
         acceleration_time_constant = c_double(0)
-        result = self.dll.TLPMX_getAccelTau(self.devSession, c_int16(attribute), byref(acceleration_time_constant), c_uint16(channel))
+        result = self.dll.TLPMX_getAccelTau(
+            self.devSession,
+            c_int16(attribute),
+            byref(acceleration_time_constant),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return acceleration_time_constant.value
 
@@ -489,7 +537,12 @@ class TLPMxConnection:
     def getPhotodiodeResponsivity(self, attribute: TLPMxValues.Attribute, channel: int = 1) -> float:
         """Returns the photodiode responsivity in ampere per watt [A/W]"""
         responsivity = c_double(0)
-        result = self.dll.TLPMX_getPhotodiodeResponsivity(self.devSession, c_int16(attribute), byref(responsivity), c_uint16(channel))
+        result = self.dll.TLPMX_getPhotodiodeResponsivity(
+            self.devSession,
+            c_int16(attribute),
+            byref(responsivity),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return responsivity.value
 
@@ -501,7 +554,12 @@ class TLPMxConnection:
     def getThermopileResponsivity(self, attribute: TLPMxValues.Attribute, channel: int = 1) -> float:
         """Returns the thermopile responsivity in volt per watt [V/W]"""
         responsivity = c_double(0)
-        result = self.dll.TLPMX_getThermopileResponsivity(self.devSession, c_int16(attribute), byref(responsivity), c_uint16(channel))
+        result = self.dll.TLPMX_getThermopileResponsivity(
+            self.devSession,
+            c_int16(attribute),
+            byref(responsivity),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return responsivity.value
 
@@ -513,7 +571,12 @@ class TLPMxConnection:
     def getPyrosensorResponsivity(self, attribute: TLPMxValues.Attribute, channel: int = 1) -> float:
         """Returns the pyrosensor responsivity in volt per joule [V/J]"""
         responsivity = c_double(0)
-        result = self.dll.TLPMX_getPyrosensorResponsivity(self.devSession, c_int16(attribute), byref(responsivity), c_uint16(channel))
+        result = self.dll.TLPMX_getPyrosensorResponsivity(
+            self.devSession,
+            c_int16(attribute),
+            byref(responsivity),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return responsivity.value
 
@@ -537,11 +600,16 @@ class TLPMxConnection:
     def getCurrentRange(self, attribute: TLPMxValues.Attribute, channel: int = 1) -> float:
         """Returns the actual current range value"""
         current_to_measure = c_double(0)
-        result = self.dll.TLPMX_getCurrentRange(self.devSession, c_int16(attribute), byref(current_to_measure), c_uint16(channel))
+        result = self.dll.TLPMX_getCurrentRange(
+            self.devSession,
+            c_int16(attribute),
+            byref(current_to_measure),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return current_to_measure.value
 
-    def getCurrentRanges(self, current_value, channel: int = 1) -> int:
+    def getCurrentRanges(self, current_value: Array, channel: int = 1) -> int:
         """Returns the actual voltage range value"""
         count = c_uint16(0)
         result = self.dll.TLPMX_getCurrentRanges(self.devSession, current_value, byref(count), c_uint16(channel))
@@ -561,7 +629,12 @@ class TLPMxConnection:
     def getCurrentReference(self, attribute: TLPMxValues.Attribute, channel: int = 1) -> float:
         """Returns the current reference value"""
         current_reference_value = c_double(0)
-        result = self.dll.TLPMX_getCurrentRef(self.devSession, c_int16(attribute), byref(current_reference_value), c_uint16(channel))
+        result = self.dll.TLPMX_getCurrentRef(
+            self.devSession,
+            c_int16(attribute),
+            byref(current_reference_value),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return current_reference_value.value
 
@@ -597,7 +670,12 @@ class TLPMxConnection:
     def getEnergyReference(self, attribute: TLPMxValues.Attribute, channel: int = 1) -> float:
         """Returns the specified pyro sensor's energy reference value"""
         energy_reference_value = c_double(0)
-        result = self.dll.TLPMX_getEnergyRef(self.devSession, c_int16(attribute), byref(energy_reference_value), c_uint16(channel))
+        result = self.dll.TLPMX_getEnergyRef(
+            self.devSession,
+            c_int16(attribute),
+            byref(energy_reference_value),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return energy_reference_value.value
 
@@ -665,7 +743,12 @@ class TLPMxConnection:
     def getPowerReference(self, attribute: TLPMxValues.Attribute, channel: int = 1) -> float:
         """Returns the power reference value"""
         power_reference_value = c_double(0)
-        result = self.dll.TLPMX_getPowerRef(self.devSession, c_int16(attribute), byref(power_reference_value), c_uint16(channel))
+        result = self.dll.TLPMX_getPowerRef(
+            self.devSession,
+            c_int16(attribute),
+            byref(power_reference_value),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return power_reference_value.value
 
@@ -700,31 +783,81 @@ class TLPMxConnection:
         calibration_points_count = c_uint16(0)
         author = create_string_buffer(1024)
         sensor_position = c_uint16(0)
-        result = self.dll.TLPMX_getPowerCalibrationPointsInformation(self.devSession, c_uint16(index), serial_number, calibration_date, byref(calibration_points_count), author, byref(sensor_position), c_uint16(channel))
+        result = self.dll.TLPMX_getPowerCalibrationPointsInformation(
+            self.devSession,
+            c_uint16(index),
+            serial_number,
+            calibration_date,
+            byref(calibration_points_count),
+            author,
+            byref(sensor_position),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return c_char_p(serial_number.raw).value, c_char_p(calibration_date.raw).value, calibration_points_count.value, c_char_p(author.raw).value, sensor_position.value
 
     def getPowerCalibrationPointsState(self, index: int, channel: int = 1) -> int:
         """Queries the state if the power calibration of this sensor is activated"""
         state = c_int16(0)
-        result = self.dll.TLPMX_getPowerCalibrationPointsState(self.devSession, c_uint16(index), byref(state), c_uint16(channel))
+        result = self.dll.TLPMX_getPowerCalibrationPointsState(
+            self.devSession,
+            c_uint16(index),
+            byref(state),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return state.value
 
     def setPowerCalibrationPointsState(self, index: int, state: int, channel: int = 1):
         """Activates/inactivates the power calibration of this sensor"""
-        result = self.dll.TLPMX_setPowerCalibrationPointsState(self.devSession, c_uint16(index), c_int16(state), c_uint16(channel))
+        result = self.dll.TLPMX_setPowerCalibrationPointsState(
+            self.devSession,
+            c_uint16(index),
+            c_int16(state),
+            c_uint16(channel)
+        )
         self.checkError(result)
 
-    def setPowerCalibrationPoints(self, index: int, point_counts: int, wavelengths, power_correction_factors, channel: int = 1):
+    def setPowerCalibrationPoints(
+        self,
+        index: int,
+        point_counts: int,
+        wavelengths: Array,
+        power_correction_factors: Array,
+        channel: int = 1
+    ):
         """Sets a list of wavelength and the corresponding power correction factor"""
-        result = self.dll.TLPMX_setPowerCalibrationPoints(self.devSession, c_uint16(index), c_uint16(point_counts), wavelengths, power_correction_factors, c_uint16(channel))
+        result = self.dll.TLPMX_setPowerCalibrationPoints(
+            self.devSession,
+            c_uint16(index),
+            c_uint16(point_counts),
+            wavelengths,
+            power_correction_factors,
+            c_uint16(channel)
+        )
         self.checkError(result)
 
-    def getPowerCalibrationPoints(self, index: int, point_counts: int, wavelengths, power_correction_factors, sensor_position: int, channel: int = 1) -> bytearray:
+    def getPowerCalibrationPoints(
+        self,
+        index: int,
+        point_counts: int,
+        wavelengths: Array,
+        power_correction_factors: Array,
+        sensor_position: int,
+        channel: int = 1
+    ) -> bytearray:
         """Returns the author of wavelength and the corresponding power correction factor"""
         author = create_string_buffer(1024)
-        result = self.dll.TLPMX_getPowerCalibrationPoints(self.devSession, c_uint16(index), c_uint16(point_counts), wavelengths, power_correction_factors, author, c_uint16(sensor_position), c_uint16(channel))
+        result = self.dll.TLPMX_getPowerCalibrationPoints(
+            self.devSession,
+            c_uint16(index),
+            c_uint16(point_counts),
+            wavelengths,
+            power_correction_factors,
+            author,
+            c_uint16(sensor_position),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return c_char_p(author.raw).value
 
@@ -757,7 +890,7 @@ class TLPMxConnection:
         self.checkError(result)
         return voltage_range.value
 
-    def getVoltageRanges(self, voltage_ranges, channel: int = 1):
+    def getVoltageRanges(self, voltage_ranges: Array, channel: int = 1) -> int:
         """Returns the actual voltage range value"""
         range_count = c_uint16(0)
         result = self.dll.TLPMX_getVoltageRanges(self.devSession, voltage_ranges, byref(range_count), c_uint16(channel))
@@ -777,7 +910,12 @@ class TLPMxConnection:
     def getVoltageReference(self, attribute: TLPMxValues.Attribute, channel: int = 1) -> float:
         """Returns the voltage reference value"""
         voltage_reference_value = c_double(0)
-        result = self.dll.TLPMX_getVoltageRef(self.devSession, c_int16(attribute), byref(voltage_reference_value), c_uint16(channel))
+        result = self.dll.TLPMX_getVoltageRef(
+            self.devSession,
+            c_int16(attribute),
+            byref(voltage_reference_value),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return voltage_reference_value.value
 
@@ -786,7 +924,7 @@ class TLPMxConnection:
         result = self.dll.TLPMX_setVoltageRefState(self.devSession, c_int16(voltage_reference_state), c_uint16(channel))
         self.checkError(result)
 
-    def getVoltageReferenceState(self, channel: int = 1):
+    def getVoltageReferenceState(self, channel: int = 1) -> int:
         """Returns the voltage reference state"""
         voltage_reference_state = c_int16(0)
         result = self.dll.TLPMX_getVoltageRefState(self.devSession, byref(voltage_reference_state), c_uint16(channel))
@@ -801,7 +939,12 @@ class TLPMxConnection:
     def getPeakThreshold(self, attribute: TLPMxValues.Attribute, channel: int = 1) -> float:
         """Returns the peak detector threshold"""
         peak_threshold = c_double(0)
-        result = self.dll.TLPMX_getPeakThreshold(self.devSession, c_int16(attribute), byref(peak_threshold), c_uint16(channel))
+        result = self.dll.TLPMX_getPeakThreshold(
+            self.devSession,
+            c_int16(attribute),
+            byref(peak_threshold),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return peak_threshold.value
 
@@ -831,14 +974,25 @@ class TLPMxConnection:
 
     def setExternalNtcParameter(self, r0_coefficient: float, beta_coefficient: float, channel: int = 1):
         """Sets the temperature calculation coefficients for the NTC sensor externally connected to the instrument (NTC IN)"""
-        result = self.dll.TLPMX_setExtNtcParameter(self.devSession, c_double(r0_coefficient), c_double(beta_coefficient), c_uint16(channel))
+        result = self.dll.TLPMX_setExtNtcParameter(
+            self.devSession,
+            c_double(r0_coefficient),
+            c_double(beta_coefficient),
+            c_uint16(channel)
+        )
         self.checkError(result)
 
-    def getExternalNtcParameter(self, attribute, channel: int = 1) -> tuple[float, float]:
+    def getExternalNtcParameter(self, attribute: TLPMxValues.Attribute, channel: int = 1) -> tuple[float, float]:
         """Gets the temperature calculation coefficients for the NTC sensor externally connected to the instrument (NTC IN)"""
         r0_coefficient = c_double(0)
         beta_coefficient = c_double(0)
-        result = self.dll.TLPMX_getExtNtcParameter(self.devSession, c_int16(attribute), byref(r0_coefficient), byref(beta_coefficient), c_uint16(channel))
+        result = self.dll.TLPMX_getExtNtcParameter(
+            self.devSession,
+            c_int16(attribute),
+            byref(r0_coefficient),
+            byref(beta_coefficient),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return r0_coefficient.value, beta_coefficient.value
 
@@ -870,7 +1024,12 @@ class TLPMxConnection:
         """Returns range of the responsivity in volts per watt [V/W] for the analog output (min, max)"""
         slope_min = c_double(0)
         slope_max = c_double(0)
-        result = self.dll.TLPMX_getAnalogOutputSlopeRange(self.devSession, byref(slope_min), byref(slope_max), c_uint16(channel))
+        result = self.dll.TLPMX_getAnalogOutputSlopeRange(
+            self.devSession,
+            byref(slope_min),
+            byref(slope_max),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return slope_min.value, slope_max.value
 
@@ -890,14 +1049,24 @@ class TLPMxConnection:
         """Returns the range in Volt [V] of the analog output (min, max)"""
         voltage_min = c_double(0)
         voltage_max = c_double(0)
-        result = self.dll.TLPMX_getAnalogOutputVoltageRange(self.devSession, byref(voltage_min), byref(voltage_max), c_uint16(channel))
+        result = self.dll.TLPMX_getAnalogOutputVoltageRange(
+            self.devSession,
+            byref(voltage_min),
+            byref(voltage_max),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return voltage_min.value, voltage_max.value
 
     def getAnalogOutputVoltage(self, attribute: TLPMxValues.Attribute, channel: int = 1) -> float:
         """Returns the analog output in Volt [V]"""
         voltage = c_double(0)
-        result = self.dll.TLPMX_getAnalogOutputVoltage(self.devSession, c_int16(attribute), byref(voltage), c_uint16(channel))
+        result = self.dll.TLPMX_getAnalogOutputVoltage(
+            self.devSession,
+            c_int16(attribute),
+            byref(voltage),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return voltage.value
 
@@ -929,7 +1098,12 @@ class TLPMxConnection:
         """Returns range of the responsivity in volts per µm [V/µm] for the analog output (min, max)"""
         slope_min = c_double(0)
         slope_max = c_double(0)
-        result = self.dll.TLPMX_getPositionAnalogOutputSlopeRange(self.devSession, byref(slope_min), byref(slope_max), c_uint16(channel))
+        result = self.dll.TLPMX_getPositionAnalogOutputSlopeRange(
+            self.devSession,
+            byref(slope_min),
+            byref(slope_max),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return slope_min.value, slope_max.value
 
@@ -938,10 +1112,15 @@ class TLPMxConnection:
         result = self.dll.TLPMX_setPositionAnalogOutputSlope(self.devSession, c_double(slope), c_uint16(channel))
         self.checkError(result)
 
-    def getPositionAnalogOutputSlope(self, attribute: TLPMxValues.Attribute, channel: int = 1):
+    def getPositionAnalogOutputSlope(self, attribute: TLPMxValues.Attribute, channel: int = 1) -> float:
         """Returns the responsivity in volts per µm [V/µm] for the analog output channels"""
         slope = c_double(0)
-        result = self.dll.TLPMX_getPositionAnalogOutputSlope(self.devSession, c_int16(attribute), byref(slope), c_uint16(channel))
+        result = self.dll.TLPMX_getPositionAnalogOutputSlope(
+            self.devSession,
+            c_int16(attribute),
+            byref(slope),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return slope.value
 
@@ -949,7 +1128,12 @@ class TLPMxConnection:
         """Returns the range in Volt [V] of the analog output (min, max)"""
         voltage_min = c_double(0)
         voltage_max = c_double(0)
-        result = self.dll.TLPMX_getPositionAnalogOutputVoltageRange(self.devSession, byref(voltage_min), byref(voltage_max), c_uint16(channel))
+        result = self.dll.TLPMX_getPositionAnalogOutputVoltageRange(
+            self.devSession,
+            byref(voltage_min),
+            byref(voltage_max),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return voltage_min.value, voltage_max.value
 
@@ -957,7 +1141,13 @@ class TLPMxConnection:
         """Returns the analog output in Volt [V] (x, y)-direction"""
         voltage_x = c_double(0)
         voltage_y = c_double(0)
-        result = self.dll.TLPMX_getPositionAnalogOutputVoltage(self.devSession, c_int16(attribute), byref(voltage_x), byref(voltage_y), c_uint16(channel))
+        result = self.dll.TLPMX_getPositionAnalogOutputVoltage(
+            self.devSession,
+            c_int16(attribute),
+            byref(voltage_x),
+            byref(voltage_y),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return voltage_x.value, voltage_y.value
 
@@ -1007,7 +1197,7 @@ class TLPMxConnection:
         result = self.dll.TLPMX_setNegativeDutyCycle(self.devSession, c_double(duty_cycle), c_uint16(channel))
         self.checkError(result)
 
-    def setPositiveDutyCycle(self, duty_cycle, channel: int = 1):
+    def setPositiveDutyCycle(self, duty_cycle: float, channel: int = 1):
         """Sets the high duty cycle in [%]"""
         result = self.dll.TLPMX_setPositiveDutyCycle(self.devSession, c_double(duty_cycle), c_uint16(channel))
         self.checkError(result)
@@ -1026,14 +1216,14 @@ class TLPMxConnection:
         self.checkError(result)
         return voltage.value
 
-    def measurePower(self, channel: int = 1):
+    def measurePower(self, channel: int = 1) -> float:
         """Obtain power readings from the instrument"""
         power = c_double(0)
         result = self.dll.TLPMX_measPower(self.devSession, byref(power), c_uint16(channel))
         self.checkError(result)
         return power.value
 
-    def measureEnergy(self, channel: int = 1):
+    def measureEnergy(self, channel: int = 1) -> float:
         """Obtain energy readings from the instrument in [J]"""
         energy = c_double(0)
         result = self.dll.TLPMX_measEnergy(self.devSession, byref(energy), c_uint16(channel))
@@ -1131,7 +1321,14 @@ class TLPMxConnection:
         voltage_2 = c_double(0)
         voltage_3 = c_double(0)
         voltage_4 = c_double(0)
-        result = self.dll.TLPMX_meas4QVoltages(self.devSession, byref(voltage_1), byref(voltage_2), byref(voltage_3), byref(voltage_4), c_uint16(channel))
+        result = self.dll.TLPMX_meas4QVoltages(
+            self.devSession,
+            byref(voltage_1),
+            byref(voltage_2),
+            byref(voltage_3),
+            byref(voltage_4),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return voltage_1.value, voltage_2.value, voltage_3.value, voltage_4.value
 
@@ -1156,7 +1353,7 @@ class TLPMxConnection:
         self.checkError(result)
         return duty_cycle.value
 
-    def measurePosDutyCycle(self, channel: int = 1):
+    def measurePosDutyCycle(self, channel: int = 1) -> float:
         """Returns the positive duty cycle in [%]"""
         duty_cycle = c_double(0)
         result = self.dll.TLPMX_measPosDutyCycle(self.devSession, byref(duty_cycle), c_uint16(channel))
@@ -1170,7 +1367,12 @@ class TLPMxConnection:
 
     def measurePowerMeasurementSequenceHWTrigger(self, base_time: int, h_pos: int, channel: int = 1):
         """Set up power measurement sequence with HW trigger"""
-        result = self.dll.TLPMX_measPowerMeasurementSequenceHWTrigger(self.devSession, c_uint32(base_time), c_uint32(h_pos), c_uint16(channel))
+        result = self.dll.TLPMX_measPowerMeasurementSequenceHWTrigger(
+            self.devSession,
+            c_uint32(base_time),
+            c_uint32(h_pos),
+            c_uint16(channel)
+        )
         self.checkError(result)
 
     def measureCurrentMeasurementSequence(self, base_time: int, channel: int = 1):
@@ -1180,7 +1382,12 @@ class TLPMxConnection:
 
     def measureCurrentMeasurementSequenceHWTrigger(self, base_time: int, h_pos: int, channel: int = 1):
         """Set up current measurement sequence with HW trigger"""
-        result = self.dll.TLPMX_measureCurrentMeasurementSequenceHWTrigger(self.devSession, c_uint32(base_time), c_uint32(h_pos), c_uint16(channel))
+        result = self.dll.TLPMX_measureCurrentMeasurementSequenceHWTrigger(
+            self.devSession,
+            c_uint32(base_time),
+            c_uint32(h_pos),
+            c_uint16(channel)
+        )
         self.checkError(result)
 
     def measureVoltageMeasurementSequence(self, base_time: int, channel: int = 1):
@@ -1190,7 +1397,12 @@ class TLPMxConnection:
 
     def measureVoltageMeasurementSequenceHWTrigger(self, base_time: int, h_pos: int, channel: int = 1):
         """Set up voltage measurement sequence with HW trigger"""
-        result = self.dll.TLPMX_measureVoltageMeasurementSequenceHWTrigger(self.devSession, c_uint32(base_time), c_uint32(h_pos), c_uint16(channel))
+        result = self.dll.TLPMX_measureVoltageMeasurementSequenceHWTrigger(
+            self.devSession,
+            c_uint32(base_time),
+            c_uint32(h_pos),
+            c_uint16(channel)
+        )
         self.checkError(result)
 
     def getFetchState(self, channel: int = 1) -> int:
@@ -1235,10 +1447,17 @@ class TLPMxConnection:
         result = self.dll.TLPMX_confEDensityFastArrayMeasurement(self.devSession, c_uint16(channel))
         self.checkError(result)
 
-    def getNextFastArrayMeasurement(self, timestamps, values_1, values_2, channel: int = 1) -> int:
+    def getNextFastArrayMeasurement(self, timestamps: Array, values_1: Array, values_2: Array, channel: int = 1) -> int:
         """Obtain measurements from the instrument"""
         count = c_uint16(0)
-        result = self.dll.TLPMX_getNextFastArrayMeasurement(self.devSession, byref(count), timestamps, values_1, values_2, c_uint16(channel))
+        result = self.dll.TLPMX_getNextFastArrayMeasurement(
+            self.devSession,
+            byref(count),
+            timestamps,
+            values_1,
+            values_2,
+            c_uint16(channel)
+        )
         self.checkError(result)
         return count.value
 
@@ -1256,7 +1475,13 @@ class TLPMxConnection:
 
     def configurePowerMeasurementSequenceHWTrigger(self, trig_src: int, base_time: int, h_pos: int, channel: int = 1):
         """Configure the power measurement sequence with HW trigger"""
-        result = self.dll.TLPMX_confPowerMeasurementSequenceHWTrigger(self.devSession, c_uint16(trig_src), c_uint32(base_time), c_uint32(h_pos), c_uint16(channel))
+        result = self.dll.TLPMX_confPowerMeasurementSequenceHWTrigger(
+            self.devSession,
+            c_uint16(trig_src),
+            c_uint32(base_time),
+            c_uint32(h_pos),
+            c_uint16(channel)
+        )
         self.checkError(result)
 
     def configureCurrentMeasurementSequence(self, base_time: int, channel: int = 1):
@@ -1266,7 +1491,13 @@ class TLPMxConnection:
 
     def configureCurrentMeasurementSequenceHWTrigger(self, trig_src: int, base_time: int, h_pos: int, channel: int = 1):
         """Configure the current measurement sequence with HW trigger"""
-        result = self.dll.TLPMX_confCurrentMeasurementSequenceHWTrigger(self.devSession, c_uint16(trig_src), c_uint32(base_time), c_uint32(h_pos), c_uint16(channel))
+        result = self.dll.TLPMX_confCurrentMeasurementSequenceHWTrigger(
+            self.devSession,
+            c_uint16(trig_src),
+            c_uint32(base_time),
+            c_uint32(h_pos),
+            c_uint16(channel)
+        )
         self.checkError(result)
 
     def configureVoltageMeasurementSequence(self, base_time: int, channel: int = 1):
@@ -1276,24 +1507,63 @@ class TLPMxConnection:
 
     def configureVoltageMeasurementSequenceHWTrigger(self, trig_src: int, base_time: int, h_pos: int, channel: int = 1):
         """Configure the voltage measurement sequence with HW trigger"""
-        result = self.dll.TLPMX_confVolatgeMeasurementSequenceHWTrigger(self.devSession, c_uint16(trig_src), c_uint32(base_time), c_uint32(h_pos), c_uint16(channel))
+        result = self.dll.TLPMX_confVolatgeMeasurementSequenceHWTrigger(
+            self.devSession,
+            c_uint16(trig_src),
+            c_uint32(base_time),
+            c_uint32(h_pos),
+            c_uint16(channel)
+        )
         self.checkError(result)
 
     def startMeasurementSequence(self, auto_trigger_delay: int, channel: int = 1) -> int:
         """Starts the measurement sequence"""
         trigger_forced = c_int16(0)
-        result = self.dll.TLPMX_startMeasurementSequence(self.devSession, c_uint32(auto_trigger_delay), byref(trigger_forced), c_uint16(channel))
+        result = self.dll.TLPMX_startMeasurementSequence(
+            self.devSession,
+            c_uint32(auto_trigger_delay),
+            byref(trigger_forced),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return trigger_forced.value
 
-    def getMeasurementSequence(self, base_time: int, time_stamps, values_1, values_2, channel: int = 1):
+    def getMeasurementSequence(
+        self,
+        base_time: int,
+        time_stamps: Array,
+        values_1: Array,
+        values_2: Array,
+        channel: int = 1
+    ):
         """Get measurement sequence"""
-        result = self.dll.TLPMX_getMeasurementSequence(self.devSession, c_uint32(base_time), time_stamps, values_1, values_2, c_uint16(channel))
+        result = self.dll.TLPMX_getMeasurementSequence(
+            self.devSession,
+            c_uint32(base_time),
+            time_stamps,
+            values_1,
+            values_2,
+            c_uint16(channel)
+        )
         self.checkError(result)
 
-    def getMeasurementSequenceHWTrigger(self, base_time: int, time_stamps, values_1, values_2, channel: int = 1):
+    def getMeasurementSequenceHWTrigger(
+        self,
+        base_time: int,
+        time_stamps: Array,
+        values_1: Array,
+        values_2: Array,
+        channel: int = 1
+    ):
         """Get measurement sequence with HW trigger"""
-        result = self.dll.TLPMX_getMeasurementSequenceHWTrigger(self.devSession, c_uint32(base_time), time_stamps, values_1, values_2, c_uint16(channel))
+        result = self.dll.TLPMX_getMeasurementSequenceHWTrigger(
+            self.devSession,
+            c_uint32(base_time),
+            time_stamps,
+            values_1,
+            values_2,
+            c_uint16(channel)
+        )
         self.checkError(result)
 
     def configureBurstArrayMeasurementChannel(self, channel: int = 1):
@@ -1303,12 +1573,22 @@ class TLPMxConnection:
 
     def configureBurstArrayMeasurementPowerTrigger(self, init_delay: int, burst_count: int, averaging: int):
         """Configure the burst array measurement with power trigger"""
-        result = self.dll.TLPMX_confBurstArrayMeasPowerTrigger(self.devSession, c_uint32(init_delay), c_uint32(burst_count), c_uint32(averaging))
+        result = self.dll.TLPMX_confBurstArrayMeasPowerTrigger(
+            self.devSession,
+            c_uint32(init_delay),
+            c_uint32(burst_count),
+            c_uint32(averaging)
+        )
         self.checkError(result)
 
     def configureBurstArrayMeasurementCurrentTrigger(self, init_delay: int, burst_count: int, averaging: int):
         """Configure the burst array measurement with current trigger"""
-        result = self.dll.TLPMX_confBurstArrayMeasCurrentTrigger(self.devSession, c_uint32(init_delay), c_uint32(burst_count), c_uint32(averaging))
+        result = self.dll.TLPMX_confBurstArrayMeasCurrentTrigger(
+            self.devSession,
+            c_uint32(init_delay),
+            c_uint32(burst_count),
+            c_uint32(averaging)
+        )
         self.checkError(result)
 
     def startBurstArrayMeasurement(self):
@@ -1323,14 +1603,34 @@ class TLPMxConnection:
         self.checkError(result)
         return count.value
 
-    def getBurstArraySamples(self, start_index: int, sample_count: int, time_stamps, values_1, values_2):
+    def getBurstArraySamples(
+        self,
+        start_index: int,
+        sample_count: int,
+        time_stamps: Array,
+        values_1: Array,
+        values_2: Array
+    ):
         """Read scope buffer content at index """
-        result = self.dll.TLPMX_getBurstArraySamples(self.devSession, c_uint32(start_index), c_uint32(sample_count), time_stamps, values_1, values_2)
+        result = self.dll.TLPMX_getBurstArraySamples(
+            self.devSession,
+            c_uint32(start_index),
+            c_uint32(sample_count),
+            time_stamps,
+            values_1,
+            values_2
+        )
         self.checkError(result)
 
     def setDigIoDirection(self, io_0: int, io_1: int, io_2: int, io_3: int):
         """Sets the digital I/O port direction (0 - in; 1 - out)"""
-        result = self.dll.TLPMX_setDigIoDirection(self.devSession, c_int16(io_0), c_int16(io_1), c_int16(io_2), c_int16(io_3))
+        result = self.dll.TLPMX_setDigIoDirection(
+            self.devSession,
+            c_int16(io_0),
+            c_int16(io_1),
+            c_int16(io_2),
+            c_int16(io_3)
+        )
         self.checkError(result)
 
     def getDigIoDirection(self) -> tuple[int, int, int, int]:
@@ -1451,7 +1751,13 @@ class TLPMxConnection:
     def I2CWriteRead(self, address: int, hex_send_data: str, count: int) -> int:
         """Transmits given data to slave with given address following a bus reception from same device if transmission was successful"""
         data = c_uint32(0)
-        result = self.dll.TLPMX_I2CWriteRead(self.devSession, c_uint32(address), c_char_p(hex_send_data.encode('utf-8')), c_uint32(count), byref(data))
+        result = self.dll.TLPMX_I2CWriteRead(
+            self.devSession,
+            c_uint32(address),
+            c_char_p(hex_send_data.encode('utf-8')),
+            c_uint32(count),
+            byref(data)
+        )
         self.checkError(result)
         return data.value
 
@@ -1520,7 +1826,14 @@ class TLPMxConnection:
 
     def setFanAdjustParameters(self, voltage_min: float, voltage_max: float, temperature_min: float, temperature_max: float, channel: int = 1):
         """Sets fan parameters"""
-        result = self.dll.TLPMX_setFanAdjustParameters(self.devSession, c_double(voltage_min), c_double(voltage_max), c_double(temperature_min), c_double(temperature_max), c_uint16(channel))
+        result = self.dll.TLPMX_setFanAdjustParameters(
+            self.devSession,
+            c_double(voltage_min),
+            c_double(voltage_max),
+            c_double(temperature_min),
+            c_double(temperature_max),
+            c_uint16(channel)
+        )
         self.checkError(result)
 
     def getFanAdjustParameters(self, channel: int = 1) -> tuple[float, float, float, float]:
@@ -1529,7 +1842,14 @@ class TLPMxConnection:
         voltage_max = c_double(0)
         temperature_min = c_double(0)
         temperature_max = c_double(0)
-        result = self.dll.TLPMX_getFanAdjustParameters(self.devSession, byref(voltage_min), byref(voltage_max), byref(temperature_min), byref(temperature_max), c_uint16(channel))
+        result = self.dll.TLPMX_getFanAdjustParameters(
+            self.devSession,
+            byref(voltage_min),
+            byref(voltage_max),
+            byref(temperature_min),
+            byref(temperature_max),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return voltage_min.value, voltage_max.value, temperature_min.value, temperature_max.value
 
@@ -1587,7 +1907,13 @@ class TLPMxConnection:
         device_name = create_string_buffer(1024)
         serial_number = create_string_buffer(1024)
         firmware_revision = create_string_buffer(1024)
-        result = self.dll.TLPMX_identificationQuery(self.devSession, manufacturer_name, device_name, serial_number, firmware_revision)
+        result = self.dll.TLPMX_identificationQuery(
+            self.devSession,
+            manufacturer_name,
+            device_name,
+            serial_number,
+            firmware_revision
+        )
         self.checkError(result)
         return c_char_p(manufacturer_name.raw).value, c_char_p(device_name.raw).value, c_char_p(serial_number.raw).value, c_char_p(firmware_revision.raw).value
 
@@ -1627,7 +1953,16 @@ class TLPMxConnection:
         sensor_type = c_int16(0)
         sensor_stype = c_int16(0)
         sensor_flags = c_int16(0)
-        result = self.dll.TLPMX_getSensorInfo(self.devSession, name, snr, message, byref(sensor_type), byref(sensor_stype), byref(sensor_flags), c_uint16(channel))
+        result = self.dll.TLPMX_getSensorInfo(
+            self.devSession,
+            name,
+            snr,
+            message,
+            byref(sensor_type),
+            byref(sensor_stype),
+            byref(sensor_flags),
+            c_uint16(channel)
+        )
         self.checkError(result)
         return c_char_p(name.raw).value, c_char_p(snr.raw).value, c_char_p(message.raw).value, sensor_type.value, sensor_stype.value, sensor_flags.value
 
@@ -1759,7 +2094,7 @@ class TLPMxConnection:
         result = self.dll.TLPMX_setDriverBaudrate(self.devSession, c_uint32(baudrate))
         self.checkError(result)
 
-    def getDriverBaudrate(self):
+    def getDriverBaudrate(self) -> int:
         """Gets driver baudrate [in Bd/s]"""
         baudrate = c_uint32(0)
         result = self.dll.TLPMX_getDriverBaudrate(self.devSession, byref(baudrate))
@@ -1804,7 +2139,7 @@ class TLPMxConnection:
             self.measureCurrent(channel)
         )
 
-    def close(self):
+    def close(self) -> int:
         """Closes the connection"""
         result = self.dll.TLPMX_close(self.devSession)
         return result
@@ -1842,7 +2177,7 @@ def getResources() -> dict[bytearray, tuple[bytearray, bytearray, bytearray, int
 
 
 def main():
-    from time import time
+    """Searches the power meters and reads the first one (only reads)"""
 
     with TLPMxConnection() as tlpmx:
         st_time = time()
@@ -1872,7 +2207,7 @@ def main():
         print(f'Took {time() - st_time}s\n')
 
         st_time = time()
-        print('getBeamDiameter', tlpmx.getBeamDiameter(TLPMxValues.Attribute.SetValue))
+        print('getBeamDiameter', tlpmx.getBeamDiameter(TLPMxValues.Attribute.SET_VALUE))
         print(f'Took {time() - st_time}s\n')
 
         st_time = time()
@@ -1880,7 +2215,7 @@ def main():
         print(f'Took {time() - st_time}s\n')
 
         st_time = time()
-        print('getWavelength', tlpmx.getWavelength(TLPMxValues.Attribute.SetValue))
+        print('getWavelength', tlpmx.getWavelength(TLPMxValues.Attribute.SET_VALUE))
         print(f'Took {time() - st_time}s\n')
 
         st_time = time()
@@ -1888,7 +2223,7 @@ def main():
         print(f'Took {time() - st_time}s\n')
 
         st_time = time()
-        print('range', tlpmx.getRange(TLPMxValues.Attribute.SetValue))
+        print('range', tlpmx.getRange(TLPMxValues.Attribute.SET_VALUE))
         print(f'Took {time() - st_time}s\n')
 
         st_time = time()

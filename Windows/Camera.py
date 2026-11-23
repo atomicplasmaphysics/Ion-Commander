@@ -19,12 +19,17 @@ from DB.db import DB
 
 from Socket.CommandServer import DeviceCameraWrapper
 
-from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, SpinBox, ComboBox, ReadingAgeLabel, IndicatorLedButton, ConnectionStatusLabel
+from Utility.Layouts import (
+    ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, SpinBox, ComboBox, ReadingAgeLabel,
+    IndicatorLedButton, ConnectionStatusLabel
+)
 from Utility.AutoReconnect import AutoReconnect, EventLog
 from Utility.Dialogs import showMessageBox
 from Utility.Icons import getIcon
 
-from Connection.Camera import CameraConnection, listCameras, backendHelp, availableBackend, beamStatistics, saveImageFiles, IMAGE_FOLDER
+from Connection.Camera import (
+    CameraConnection, listCameras, backendHelp, availableBackend, beamStatistics, saveImageFiles, IMAGE_FOLDER
+)
 from Connection.Threaded import ThreadedCameraConnection, ThreadedDummyConnection
 
 
@@ -171,31 +176,33 @@ class CameraVBoxLayout(QVBoxLayout):
         self.button_crosshair.setToolTip('Show the centroid of the beam')
         self.button_crosshair.clicked.connect(self.updateCrosshair)
         self.button_log = IndicatorLedButton('Log beam', initial_state=False)
-        self.button_log.setToolTip(
-            'Store the centroid (crosshair), FWHM, maximum and saturation of the beam in the database at every logging interval\n'
-            '(History tab, table "Camera"). Only new images are logged, so the live image must run. Off after a restart.'
-        )
+        self.button_log.setToolTip('Store the centroid (crosshair), FWHM, maximum and saturation of the beam in the database at every logging interval\n(History tab, table "Camera"). Only new images are logged, so the live image must run. Off after a restart.')
         self.button_log.clicked.connect(self.logToggled)
         self.button_beam_file = IndicatorLedButton('Beam file', initial_state=False)
         self.button_beam_file.setToolTip(self.beamFileToolTip())
         self.button_beam_file.clicked.connect(self.beamFileToggled)
-        self.settings_grid.addWidgets(self.button_auto_levels, self.button_crosshair, self.button_log, self.button_beam_file)
+        self.settings_grid.addWidgets(
+            self.button_auto_levels,
+            self.button_crosshair,
+            self.button_log,
+            self.button_beam_file
+        )
 
         # options of the beam file (used when it is started in the panel, scripts pass their own)
         self.label_beam_every = QLabel('Beam file: every')
         self.spinbox_beam_every = SpinBox(
             default=GlobalConf.settings.value(GlobalConf.camera_beam_every_name, defaultValue=1, type=int),
-            step_size=1, input_range=(1, 10000), buttons=True
+            step_size=1,
+            input_range=(1, 10000),
+            buttons=True
         )
-        self.spinbox_beam_every.setToolTip(
-            'Only every n-th image is written into the beam file (1: every image).\n'
-            f'The live image runs with about {1000 / max(DefaultParams.camera_live_interval, 1):.0f} images/s (or slower with a long exposure),\n'
-            'e.g. 10 gives about 3 rows per second. Scripts: CAMERA:startBeamLog(name, every=10)'
-        )
+        images_per_second = 1000 / max(DefaultParams.camera_live_interval, 1)
+        self.spinbox_beam_every.setToolTip(f'Only every n-th image is written into the beam file (1: every image).\nThe live image runs with about {images_per_second:.0f} images/s (or slower with a long exposure),\ne.g. 10 gives about 3 rows per second. Scripts: CAMERA:startBeamLog(name, every=10)')
         self.spinbox_beam_every.valueChanged.connect(self.saveBeamFileOptions)
         self.label_beam_every_unit = QLabel('. image')
         self.button_beam_images = IndicatorLedButton(
-            'Raw images', initial_state=GlobalConf.settings.value(GlobalConf.camera_beam_images_name, defaultValue=False, type=bool)
+            'Raw images',
+            initial_state=GlobalConf.settings.value(GlobalConf.camera_beam_images_name, defaultValue=False, type=bool)
         )
         self.button_beam_images.setToolTip(
             'Also save the raw values of every logged image as NPY into a folder next to the beam file\n'
@@ -204,7 +211,12 @@ class CameraVBoxLayout(QVBoxLayout):
             'Scripts: CAMERA:startBeamLog(name, every=10, save_images=True)'
         )
         self.button_beam_images.clicked.connect(self.saveBeamFileOptions)
-        self.settings_grid.addWidgets(self.label_beam_every, self.spinbox_beam_every, self.label_beam_every_unit, self.button_beam_images)
+        self.settings_grid.addWidgets(
+            self.label_beam_every,
+            self.spinbox_beam_every,
+            self.label_beam_every_unit,
+            self.button_beam_images
+        )
 
         # Beam statistics
         self.statistics_group_box = QGroupBox('Beam')
@@ -245,7 +257,6 @@ class CameraVBoxLayout(QVBoxLayout):
         if last_connection and last_connection in (self.combobox_connection.entries_save or []):
             self.connect(last_connection, False)
 
-    # ------------------------------------------------------------------ connection
     def manualConnect(self):
         """Connect/disconnect button pressed by the user (stops automatic reconnecting, logged as event)"""
 
@@ -265,7 +276,7 @@ class CameraVBoxLayout(QVBoxLayout):
             self.auto_reconnect.start()
 
     def reconnect(self) -> bool:
-        """Tries to reconnect silently to the last camera, returns True if connected (and starts the live image again if it was running)"""
+        """Tries to reconnect silently to the last camera (and starts a running live image again), True if connected"""
 
         if not self.device_wrapper.threaded_connection.isDummy():
             return True
@@ -282,14 +293,24 @@ class CameraVBoxLayout(QVBoxLayout):
 
         if self.recover_count >= self.max_recovers:
             GlobalConf.logger.error(f'Camera: still no image after {self.recover_count} reconnects, live image stopped')
-            EventLog.log('Camera', 'live_stopped', f'Still no image after {self.recover_count} reconnects, live image stopped (check the camera/USB)', self.recover_count)
+            EventLog.log(
+                'Camera',
+                'live_stopped',
+                f'Still no image after {self.recover_count} reconnects, live image stopped (check the camera/USB)',
+                self.recover_count
+            )
             self.stopLive()
             self.failed_grabs = 0
             self.recover_count = 0
             return
         self.recover_count += 1
         GlobalConf.logger.warning(f'Camera: still no image after restarting the acquisition, reconnecting')
-        EventLog.log('Camera', 'reconnect', f'Still no image after restarting the acquisition ({self.failed_grabs} failed images), reconnecting', self.failed_grabs)
+        EventLog.log(
+            'Camera',
+            'reconnect',
+            f'Still no image after restarting the acquisition ({self.failed_grabs} failed images), reconnecting',
+            self.failed_grabs
+        )
 
         self.resume_live = self.resume_live or self.live_timer.isActive()
         camera_id = self.last_port
@@ -408,11 +429,15 @@ class CameraVBoxLayout(QVBoxLayout):
             return True
         if messagebox and not self.active_message_box:
             self.active_message_box = True
-            showMessageBox(None, QMessageBox.Icon.Warning, 'Connection warning!', 'Camera is not connected, please connect first!')
+            showMessageBox(
+                None,
+                QMessageBox.Icon.Warning,
+                'Connection warning!',
+                'Camera is not connected, please connect first!'
+            )
             self.active_message_box = False
         return False
 
-    # ------------------------------------------------------------------ settings
     def setExposure(self):
         """Sets the exposure time of the input field"""
 
@@ -437,7 +462,6 @@ class CameraVBoxLayout(QVBoxLayout):
             threaded.getGain()
         )
 
-    # ------------------------------------------------------------------ images
     def toggleLive(self):
         """Starts/stops the live image"""
 
@@ -474,14 +498,17 @@ class CameraVBoxLayout(QVBoxLayout):
     def grabImage(self):
         """Requests one image (only one request at a time, so slow cameras do not fill the queue)"""
 
-        self.status_reading_age.setAge(self.device_wrapper.threaded_connection.secondsSinceLastResult(), self.indicator_connection.value())
+        self.status_reading_age.setAge(
+            self.device_wrapper.threaded_connection.secondsSinceLastResult(),
+            self.indicator_connection.value()
+        )
         if self.grab_pending or not self.checkConnection(not self.live_timer.isActive()):
             return
         self.grab_pending = True
         threaded = self.device_wrapper.threaded_connection
         threaded.callback(self.showImage, threaded.grabImage())
 
-    def showImage(self, image):
+    def showImage(self, image: np.ndarray | Exception):
         """Shows an image and its statistics"""
 
         self.grab_pending = False
@@ -523,12 +550,13 @@ class CameraVBoxLayout(QVBoxLayout):
         now = monotonic()
         self.frame_times = [t for t in self.frame_times if now - t < 2] + [now]
         if len(self.frame_times) > 1:
-            self.status_fps.setText(f'{(len(self.frame_times) - 1) / (self.frame_times[-1] - self.frame_times[0]):.1f} fps')
+            fps = (len(self.frame_times) - 1) / (self.frame_times[-1] - self.frame_times[0])
+            self.status_fps.setText(f'{fps:.1f} fps')
 
-    def grabFailed(self, error):
+    def grabFailed(self, error: Exception | object):
         """
-        No image (usually a timeout). A camera that stopped sending images does not recover by itself (it happened after many
-        hours of live image), so the acquisition is restarted and if that does not help, the camera is reconnected.
+        No image (usually a timeout): the acquisition is restarted and if that does not help, the camera is reconnected
+        (a camera that stopped sending images does not recover by itself)
 
         :param error: exception (or invalid result) instead of the image
         """
@@ -539,7 +567,12 @@ class CameraVBoxLayout(QVBoxLayout):
 
         if self.failed_grabs == self.restart_after:
             GlobalConf.logger.warning(f'Camera: no image {self.failed_grabs} times in a row, restarting the acquisition')
-            EventLog.log('Camera', 'stalled', f'No image {self.failed_grabs} times in a row ({error}), restarting the acquisition', self.failed_grabs)
+            EventLog.log(
+                'Camera',
+                'stalled',
+                f'No image {self.failed_grabs} times in a row ({error}), restarting the acquisition',
+                self.failed_grabs
+            )
             self.device_wrapper.threaded_connection.restartAcquisition()
 
         elif self.failed_grabs >= self.reconnect_after:
@@ -564,8 +597,8 @@ class CameraVBoxLayout(QVBoxLayout):
         GlobalConf.logger.info(f'Camera image saved as {base}.png/.npy')
         return path
 
-    def showCapturedImage(self, callback_id: int, result):
-        """Shows the image of CAMERA:captureImage (script), if the live image is not running (it shows the next image anyway)"""
+    def showCapturedImage(self, callback_id: int, result: dict | Exception):
+        """Shows the image of CAMERA:captureImage (script) if the live image is not running"""
 
         if not isinstance(result, dict) or 'file' not in result or self.connection is None:
             return
@@ -590,15 +623,24 @@ class CameraVBoxLayout(QVBoxLayout):
         GlobalConf.updateConnections(camera=last_connection)
 
     @staticmethod
-    def beamFileToolTip(path=None, images: int = 0, seen: int = 0, every: int = 1, image_folder=None) -> str:
-        """Tooltip of the beam file switch (state of a running log if a path is given)"""
+    def beamFileToolTip(
+        path: Path | None = None,
+        images: int = 0,
+        seen: int = 0,
+        every: int = 1,
+        image_folder: Path | None = None
+    ) -> str:
+        """
+        Tooltip of the beam file switch
 
-        text = (
-            'Write the beam of every image or of every n-th image (centroid, FWHM, maximum, saturation) into a CSV file in\n'
-            '"Images/beam", e.g. during a measurement (scripts: CAMERA:startBeamLog(name, every, save_images) / CAMERA:stopBeamLog()).\n'
-            'The live image is started for it and stopped again afterwards (if it was not running before).\n'
-            'The options below are used when it is switched on here.'
-        )
+        :param path: file of a running log (None: not running)
+        :param images: logged images
+        :param seen: images since the start of the log
+        :param every: every n-th image is logged
+        :param image_folder: folder of the raw images
+        """
+
+        text = 'Write the beam of every image or of every n-th image (centroid, FWHM, maximum, saturation) into a CSV file in\n"Images/beam", e.g. during a measurement (scripts: CAMERA:startBeamLog(name, every, save_images) / CAMERA:stopBeamLog()).\nThe live image is started for it and stopped again afterwards (if it was not running before).\nThe options below are used when it is switched on here.'
         if path is not None:
             text += f'\n\nRunning: "{path}"\n{images} images logged of {seen} (every {every}. image)'
             if image_folder:
@@ -629,15 +671,18 @@ class CameraVBoxLayout(QVBoxLayout):
 
     def checkBeamLog(self):
         """
-        Shows the state of the beam log (started in the panel or by a script) and runs the live image while it is active, so
-        the file gets every image
+        Shows the state of the beam log (started in the panel or by a script)
+        and runs the live image while it is active, so the file gets every image
         """
 
         connection = self.connection
         active = connection is not None and connection.isBeamLogging()
         if active:
             self.button_beam_file.setToolTip(self.beamFileToolTip(
-                connection.beam_log_path, connection.beam_log_images, connection.beam_log_seen, connection.beam_log_every,
+                connection.beam_log_path,
+                connection.beam_log_images,
+                connection.beam_log_seen,
+                connection.beam_log_every,
                 connection.beam_log_image_folder
             ))
         if active == self.beam_log_active:
@@ -649,11 +694,10 @@ class CameraVBoxLayout(QVBoxLayout):
         if not active:
             self.button_beam_file.setToolTip(self.beamFileToolTip())
         if active:
-            EventLog.log(
-                'Camera', 'beam_log_started',
-                f'Beam of every {connection.beam_log_every}. image into "{connection.beam_log_path}"'
-                + (f', raw images into "{connection.beam_log_image_folder}"' if connection.beam_log_image_folder is not None else '')
-            )
+            message = f'Beam of every {connection.beam_log_every}. image into "{connection.beam_log_path}"'
+            if connection.beam_log_image_folder is not None:
+                message += f', raw images into "{connection.beam_log_image_folder}"'
+            EventLog.log('Camera', 'beam_log_started', message)
             if not self.live_timer.isActive():
                 self.live_for_beam_log = True
                 self.startLive()
@@ -674,7 +718,7 @@ class CameraVBoxLayout(QVBoxLayout):
             EventLog.log('Camera', 'logging_stopped', 'Logging of the beam stopped')
 
     def log(self, db: DB):
-        """Logs the beam of the latest image if "Log beam" is on (an old image, e.g. of a stopped live image, is not logged again)"""
+        """Logs the beam of the latest image if "Log beam" is on (an old image is not logged again)"""
 
         if not self.button_log.value() or not self.checkConnection(False) or self.beam_statistics is None:
             return

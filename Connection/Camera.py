@@ -25,8 +25,7 @@ IMAGE_FOLDER = Path(__file__).resolve().parents[1] / DefaultParams.camera_folder
 
 def saveImageFiles(image: np.ndarray, base: Path) -> Path:
     """
-    Saves an image as NPY (raw values) and PNG (8 bit, scaled to the maximum, for viewing). QImage can be used outside of
-    the GUI thread.
+    Saves an image as NPY (raw values) and PNG (8 bit, scaled to the maximum, for viewing), also outside of the GUI thread
 
     :param image: 2D image
     :param base: path without suffix
@@ -111,7 +110,8 @@ def hiddenProducerMessages():
     lines = output.decode(errors='replace').splitlines(keepends=True)
     hidden = [line.strip() for line in lines if line.startswith(PRODUCER_MESSAGE)]
     if hidden:
-        GlobalConf.logger.debug(f'Camera: {PRODUCER_MESSAGE} (optional functions, not needed): {", ".join(line.split()[-1] for line in hidden)}')
+        functions = ', '.join(line.split()[-1] for line in hidden)
+        GlobalConf.logger.debug(f'Camera: {PRODUCER_MESSAGE} (optional functions, not needed): {functions}')
     other = ''.join(line for line in lines if not line.startswith(PRODUCER_MESSAGE))
     if other:
         os.write(2, other.encode())
@@ -228,14 +228,15 @@ class CameraConnection:
         self._harvester = None
         self._acquirer = None
 
-    def __enter__(self):
+    def __enter__(self) -> 'CameraConnection':
+        """Opens the connection"""
         return self.open()
 
-    def __exit__(self, exception_type, exception_value, exception_traceback):
+    def __exit__(self, exception_type: type | None, exception_value: Exception | None, exception_traceback: object):
+        """Closes the connection"""
         self.close()
 
-    # ------------------------------------------------------------------ connection
-    def open(self):
+    def open(self) -> 'CameraConnection':
         """Opens the connection (raises ConnectionError if not possible)"""
 
         if not self.backend:
@@ -342,14 +343,14 @@ class CameraConnection:
         """Returns model and serial number"""
 
         if self.backend == 'pyspin' and self._camera is not None:
-            return f'{self._camera.TLDevice.DeviceModelName.GetValue()} (S/N {self._camera.TLDevice.DeviceSerialNumber.GetValue()})'
+            device = self._camera.TLDevice
+            return f'{device.DeviceModelName.GetValue()} (S/N {device.DeviceSerialNumber.GetValue()})'
         if self.backend == 'harvesters' and self._acquirer is not None:
             info = self._acquirer.remote_device.node_map
             return f'{info.DeviceModelName.value} (S/N {info.DeviceSerialNumber.value})'
         return self.camera_id
 
-    # ------------------------------------------------------------------ parameters
-    def _node(self, name: str):
+    def _node(self, name: str) -> object:
         """Returns node of the harvesters node map"""
         return getattr(self._acquirer.remote_device.node_map, name)
 
@@ -455,7 +456,6 @@ class CameraConnection:
                 return 65535
         return 4095
 
-    # ------------------------------------------------------------------ acquisition
     def startAcquisition(self):
         """Starts the continuous acquisition"""
 
@@ -523,12 +523,9 @@ class CameraConnection:
 
     def grabImage(self) -> np.ndarray:
         """
-        Returns the next image as 2D numpy array (starts the acquisition if needed), raises TimeoutError if there is none within
-        the timeout.
-
-        The camera libraries (genicam of harvesters, maybe also PySpin) keep the Python GIL while they wait for an image, so
-        a long wait inside them freezes all other threads, also the GUI (a camera that stopped sending images made the GUI lag
-        for hours). Here the waiting is done in short steps with a sleep in between, which releases the GIL.
+        Returns the next image as 2D numpy array (starts the acquisition if needed), TimeoutError if there is none.
+        The camera libraries keep the GIL while they wait, so the waiting is done in short steps with a sleep in between
+        (a long wait inside them froze the GUI).
         """
 
         self.startAcquisition()
@@ -578,7 +575,6 @@ class CameraConnection:
         }
 
 
-    # ------------------------------------------------------------------ beam log (every image into a file)
     beam_log_header = ['time', 'datetime', 'frame', 'x_px', 'y_px', 'fwhm_x_px', 'fwhm_y_px', 'maximum', 'saturation_percent', 'image']
 
     def startBeamLog(self, name: str = 'beam', folder: str = '', every: int = 1, save_images: bool = False) -> str:
@@ -621,9 +617,8 @@ class CameraConnection:
         self.beam_log_seen = 0
         self.beam_log_every = every
         self.beam_log_image_folder = image_folder
-        GlobalConf.logger.info(
-            f'Camera: beam log started: {path} (every {every}. image' + (f', raw images into {image_folder})' if image_folder else ')')
-        )
+        images_text = f', raw images into {image_folder}' if image_folder else ''
+        GlobalConf.logger.info(f'Camera: beam log started: {path} (every {every}. image{images_text})')
         return str(path)
 
     def stopBeamLog(self) -> dict:
@@ -633,7 +628,8 @@ class CameraConnection:
         :returns: {'file': path ('' if no log was running), 'images': number of logged images}
         """
 
-        result = {'file': str(self.beam_log_path) if self.beam_log_path is not None else '', 'images': self.beam_log_images}
+        path = str(self.beam_log_path) if self.beam_log_path is not None else ''
+        result = {'file': path, 'images': self.beam_log_images}
         if self._beam_file is not None:
             try:
                 self._beam_file.close()
@@ -679,6 +675,7 @@ class CameraConnection:
         beam = bool(np.isfinite(statistics['x']))
 
         def number(value: float, digits: int = 2) -> str:
+            """Value as text for the CSV, empty without a beam"""
             return f'{value:.{digits}f}' if beam else ''
 
         try:
@@ -715,7 +712,8 @@ def beamStatistics(image: np.ndarray, maximum_value: int, background_percentile:
 
     # background and noise from the border of the image (5 % on every side), where usually no beam is
     border = max(1, int(min(image.shape) * 0.05))
-    frame = np.concatenate([image[:border].ravel(), image[-border:].ravel(), image[:, :border].ravel(), image[:, -border:].ravel()]).astype(np.float32)
+    borders = [image[:border].ravel(), image[-border:].ravel(), image[:, :border].ravel(), image[:, -border:].ravel()]
+    frame = np.concatenate(borders).astype(np.float32)
     background = float(np.median(frame))
     noise = float(np.std(frame))
     if background_percentile is not None and frame.size < 10:
@@ -756,6 +754,8 @@ def beamStatistics(image: np.ndarray, maximum_value: int, background_percentile:
 
 
 def main():
+    """Lists the cameras and grabs one image of the first one"""
+
     print(backendHelp())
     print('Cameras:', listCameras())
     with CameraConnection(listCameras()[0][0]) as camera:

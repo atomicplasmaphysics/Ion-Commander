@@ -19,7 +19,10 @@ from DB.db import DB
 
 from Socket.CommandServer import DeviceKeithleyWrapper
 
-from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, ComboBox, ReadingAgeLabel, IndicatorLedButton, ConnectionStatusLabel, TimeCanvas
+from Utility.Layouts import (
+    ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, ComboBox, ReadingAgeLabel,
+    IndicatorLedButton, ConnectionStatusLabel, TimeCanvas
+)
 from Utility.Functions import getPrefix, isSaneNumber
 from Utility.AutoReconnect import AutoReconnect
 from Utility.BackgroundConnect import BackgroundConnect
@@ -36,7 +39,10 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
     Panel for the Keithley 6514 electrometer (current measurement): live reading, range, NPLC, zero check/correct
     """
 
-    current_ranges = ['AUTO'] + [member.value for name, member in KeithleyPAmeterConnection.CurrentRange.__members__.items() if name != 'AUTO']
+    current_ranges = ['AUTO']
+    for range_name, range_member in KeithleyPAmeterConnection.CurrentRange.__members__.items():
+        if range_name != 'AUTO':
+            current_ranges.append(range_member.value)
     history_seconds = 60
 
     def __init__(self, *args, **kwargs):
@@ -105,7 +111,10 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.settings_grid = InsertingGridLayout()
         self.settings_hbox.addLayout(self.settings_grid)
 
-        self.combobox_range = ComboBox(entries=[self.rangeText(current_range) for current_range in self.current_ranges], entries_save=self.current_ranges)
+        self.combobox_range = ComboBox(
+            entries=[self.rangeText(current_range) for current_range in self.current_ranges],
+            entries_save=self.current_ranges
+        )
         self.combobox_range.setToolTip('Current range (AUTO: auto range)')
         self.combobox_range.currentIndexChanged.connect(self.setRange)
         self.spinbox_nplc = DoubleSpinBox(default=1, step_size=0.1, input_range=(0.01, 10), decimals=2, buttons=False)
@@ -124,7 +133,12 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.button_zero_correct.pressed.connect(self.zeroCorrect)
         self.button_live = IndicatorLedButton('Live', initial_state=True)
         self.button_live.setToolTip('Read the current continuously (also logged to the database)')
-        self.settings_grid.addWidgets(self.button_damping, self.button_zero_check, self.button_zero_correct, self.button_live)
+        self.settings_grid.addWidgets(
+            self.button_damping,
+            self.button_zero_check,
+            self.button_zero_correct,
+            self.button_live
+        )
 
         # Display
         self.display_group_box = QGroupBox('Current')
@@ -163,7 +177,6 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
         value, prefix = getPrefix(float(current_range))
         return f'{value:g} {prefix}A'
 
-    # ------------------------------------------------------------------ connection
     def manualConnect(self):
         """Connect/disconnect button pressed by the user (stops automatic reconnecting, logged as event)"""
 
@@ -213,7 +226,13 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
             return
 
         # opening (serial port, identification) runs in the background, the GUI does not hang
-        self.openInBackground(KeithleyPAmeterConnection(comport, strict='MODEL 6514'), comport, messagebox, self.connectFinished, self.connectFailed)
+        self.openInBackground(
+            KeithleyPAmeterConnection(comport, strict='MODEL 6514'),
+            comport,
+            messagebox,
+            self.connectFinished,
+            self.connectFailed
+        )
 
     def connectFinished(self, connection: KeithleyPAmeterConnection, comport: str):
         """Called in the GUI thread when the connection was opened in the background"""
@@ -231,7 +250,12 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
 
         # current measurement with the selected settings
         threaded = self.device_wrapper.threaded_connection
-        threaded.configureCurrent(self.combobox_range.getValue(save=True), self.spinbox_nplc.value(), self.button_damping.value(), True)
+        threaded.configureCurrent(
+            self.combobox_range.getValue(save=True),
+            self.spinbox_nplc.value(),
+            self.button_damping.value(),
+            True
+        )
         threaded.callback(self.showZeroCheck, threaded.getZeroCheck())
 
     def connectFailed(self, error: Exception, comport: str, messagebox: bool):
@@ -307,11 +331,15 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
             return True
         if messagebox and not self.active_message_box:
             self.active_message_box = True
-            showMessageBox(None, QMessageBox.Icon.Warning, 'Connection warning!', 'Electrometer is not connected, please connect first!')
+            showMessageBox(
+                None,
+                QMessageBox.Icon.Warning,
+                'Connection warning!',
+                'Electrometer is not connected, please connect first!'
+            )
             self.active_message_box = False
         return False
 
-    # ------------------------------------------------------------------ settings
     def setRange(self):
         """Sets the selected current range"""
         if self.checkConnection(False):
@@ -332,8 +360,9 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
         if self.checkConnection(False):
             self.device_wrapper.threaded_connection.setZeroCheck(self.button_zero_check.value())
 
-    def showZeroCheck(self, state):
+    def showZeroCheck(self, state: bool | Exception):
         """Shows the zero check state of the instrument"""
+
         if isinstance(state, bool):
             self.button_zero_check.indicator_led.setValue(state)
 
@@ -348,19 +377,19 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.combobox_range.setCurrentIndex(0)  # zero correct ends with auto range
         threaded.callback(self.showZeroCheck, threaded.getZeroCheck())
 
-    # ------------------------------------------------------------------ readings
     def updateLoop(self):
         """Called by timer; requests a new reading (only one request at a time)"""
 
         connected = self.indicator_connection.value()
-        self.status_reading_age.setAge(self.device_wrapper.threaded_connection.secondsSinceLastResult(), connected)
+        reading_age = self.device_wrapper.threaded_connection.secondsSinceLastResult()
+        self.status_reading_age.setAge(reading_age, connected)
         if not connected or self.read_pending or not self.button_live.value():
             return
         self.read_pending = True
         threaded = self.device_wrapper.threaded_connection
         threaded.callback(self.showReading, threaded.read())
 
-    def showReading(self, reading):
+    def showReading(self, reading: KeithleyReading | Exception):
         """Shows a reading"""
 
         self.read_pending = False
@@ -395,13 +424,18 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
         while self.history_time and now - self.history_time[0] > self.history_seconds:
             self.history_time.pop(0)
             self.history_value.pop(0)
-        self.time_canvas.graph_curves[0].setData(np.array(self.history_time), np.array(self.history_value), connect='finite')
+        self.time_canvas.graph_curves[0].setData(
+            np.array(self.history_time),
+            np.array(self.history_value),
+            connect='finite'
+        )
 
     def currentForLog(self) -> float | None:
         """Returns the current of the last reading if it is valid (no overflow, no zero check), else None"""
 
         reading = self.reading
-        if reading is None or reading.overflow or reading.zero_check or reading.function != 'CURR' or not isSaneNumber(reading.value):
+        invalid = reading is None or reading.overflow or reading.zero_check
+        if invalid or reading.function != 'CURR' or not isSaneNumber(reading.value):
             return None
         return reading.value
 
