@@ -1,3 +1,4 @@
+import ctypes
 import importlib
 import re
 import sys
@@ -138,7 +139,8 @@ def checkPackages(requirements: list[Requirement] | None = None, optional: dict 
             continue
         failed = [f'{op}{wanted}' for op, wanted in requirement.specifiers if not fulfills(version, op, wanted)]
         if failed:
-            problems.append(Problem(requirement.name, 'version', f'{requirement.name} {version} is installed, needed is {",".join(failed)}', required=False))
+            text = f'{requirement.name} {version} is installed, needed is {",".join(failed)}'
+            problems.append(Problem(requirement.name, 'version', text, required=False))
 
     for name, (module, purpose) in optional.items():
         error = tryImport(module)
@@ -152,7 +154,9 @@ def installCommand(problems: list[Problem]) -> str:
     """pip command that installs/repairs the packages of the problems"""
 
     names = []
-    requirements = {r.name: r for r in parseRequirements(REQUIREMENTS_FILE.read_text(encoding='utf-8'))} if REQUIREMENTS_FILE.exists() else {}
+    requirements = {}
+    if REQUIREMENTS_FILE.exists():
+        requirements = {r.name: r for r in parseRequirements(REQUIREMENTS_FILE.read_text(encoding='utf-8'))}
     for problem in problems:
         requirement = requirements.get(problem.name)
         spec = ','.join(op + wanted for op, wanted in requirement.specifiers) if requirement is not None else ''
@@ -183,7 +187,6 @@ def report(problems: list[Problem], message_box: bool = True) -> bool:
         print(text, file=sys.stderr)
         if message_box and sys.platform == 'win32':
             try:
-                import ctypes
                 ctypes.windll.user32.MessageBoxW(None, text, 'Ion Commander: missing package', 0x10)
             except Exception:
                 pass
@@ -193,6 +196,8 @@ def report(problems: list[Problem], message_box: bool = True) -> bool:
 
 
 def main():
+    """Checks the installed packages and prints the problems"""
+
     problems = checkPackages()
     for problem in problems:
         print(f'{problem.kind:8s} required={problem.required}: {problem.text}')

@@ -17,6 +17,7 @@ from Utility.Layouts import TabWidget, VBoxTitleLayout
 from Utility.AutoReconnect import EventLog
 from Utility.Dialogs import showMessageBox
 from Utility.GuiWatchdog import GuiWatchdog
+from Utility.ChannelRows import VoltageChannelRow
 
 from Windows.Control import ControlWindow
 from Windows.Monitor import MonitorWindow
@@ -153,9 +154,7 @@ class MainWindow(QMainWindow):
         self.action_legacy_pressure.triggered.connect(self.showLegacyPressure)
         self.action_legacy_pressure.setVisible(bool(self.database.legacyPressureTables()))
         self.menu_database.aboutToShow.connect(self.updateDatabaseSize)
-        self.menu_database.aboutToShow.connect(
-            lambda: self.action_legacy_pressure.setVisible(bool(self.database.legacyPressureTables()) or (self.legacy_pressure is not None and self.legacy_pressure.isBusy()))
-        )
+        self.menu_database.aboutToShow.connect(self.updateLegacyPressureAction)
         self.updateDatabaseSize()
 
         self.menu_settings = self.menuBar().addMenu('Settings')
@@ -176,10 +175,7 @@ class MainWindow(QMainWindow):
 
         # permanent CommandServer status (running, connected clients)
         self.label_server_status = QLabel()
-        self.label_server_status.setToolTip(
-            'Status of the CommandServer that forwards commands from scripts/other programs to the devices\n'
-            f'Devices: {", ".join(self.server.devices.keys())}'
-        )
+        self.label_server_status.setToolTip(f'Status of the CommandServer that forwards commands from scripts/other programs to the devices\nDevices: {", ".join(self.server.devices.keys())}')
         self.statusBar().addPermanentWidget(self.label_server_status)
         self.updateServerStatus()
 
@@ -224,8 +220,7 @@ class MainWindow(QMainWindow):
                 None,
                 QMessageBox.Icon.Warning,
                 'Old pressure data not moved!',
-                'The old pressure data is not shown in the History tab, it is unchanged in the database. '
-                'New readings are logged normally. It is tried again at the next start.',
+                'The old pressure data is not shown in the History tab, it is unchanged in the database. New readings are logged normally. It is tried again at the next start.',
                 self.database.migration_error
             )
 
@@ -251,7 +246,7 @@ class MainWindow(QMainWindow):
         psu = control.psu_group_vbox
         settings['PSU'] = {
             'connected': psu.indicator_connection.value(),
-            'channels': {row.name: {'set_V': row.spinbox_voltage.value(), 'voltage_V': row.status_voltage.value, 'current_A': row.status_current.value, 'on': row.indicator.value()} for row in psu.channel_rows}
+            'channels': {row.name: self.channelSettings(row) for row in psu.channel_rows}
         }
 
         if control.ebis_enabled:
@@ -259,7 +254,7 @@ class MainWindow(QMainWindow):
             settings['EBIS'] = {
                 'connected': ebis.indicator_connection.value(),
                 'high_voltage': ebis.indicator_high_voltage.value(),
-                'channels': {row.name: {'set_V': row.spinbox_voltage.value(), 'voltage_V': row.status_voltage.value, 'current_A': row.status_current.value if row.status_current is not None else None, 'on': row.indicator.value()} for row in ebis.channel_rows},
+                'channels': {row.name: self.channelSettings(row) for row in ebis.channel_rows},
                 'heating_current_set_A': ebis.spinbox_current_6.value(),
                 'heating_current_A': ebis.status_current_6.value,
                 'interlock': ebis.interlock.state.text(),
@@ -303,6 +298,27 @@ class MainWindow(QMainWindow):
         }
         return settings
 
+    def updateLegacyPressureAction(self):
+        """Shows the menu entry of the old pressure tables if there are some (or if their check is running)"""
+
+        busy = self.legacy_pressure is not None and self.legacy_pressure.isBusy()
+        self.action_legacy_pressure.setVisible(bool(self.database.legacyPressureTables()) or busy)
+
+    @staticmethod
+    def channelSettings(row: VoltageChannelRow) -> dict:
+        """
+        Settings of a channel of the PSU or the EBIS for the metadata of a measurement
+
+        :param row: row of the channel in the panel
+        """
+
+        return {
+            'set_V': row.spinbox_voltage.value(),
+            'voltage_V': row.status_voltage.value,
+            'current_A': row.status_current.value if row.status_current is not None else None,
+            'on': row.indicator.value()
+        }
+
     def updateDatabaseLabels(self):
         """Stores the current labels of the logged columns in the database (only changed labels are written)"""
 
@@ -325,7 +341,10 @@ class MainWindow(QMainWindow):
         """Opens the dialog to assign the readings of the pressure gauges to names"""
 
         pressure = self.control_window.pressure_group_vbox
-        dialog = GaugeNamesDialog(self.database, pressure.databaseGauges(self.database.getLabels(self.database.pressure_table.name)))
+        dialog = GaugeNamesDialog(
+            self.database,
+            pressure.databaseGauges(self.database.getLabels(self.database.pressure_table.name))
+        )
         if dialog.exec() == QDialog.DialogCode.Accepted:
             pressure.setGaugeNames(dialog.currentNames())
             self.updateDatabaseLabels()
@@ -346,7 +365,8 @@ class MainWindow(QMainWindow):
         """Shows the last hour of a pressure gauge in the History tab (click on the small graph of the gauge)"""
 
         now = datetime.now()
-        if not self.history_window.showName(self.database.pressure_table.name, name, now - timedelta(hours=1), now, log_y=True):
+        table_name = self.database.pressure_table.name
+        if not self.history_window.showName(table_name, name, now - timedelta(hours=1), now, log_y=True):
             self.writeStatusBar(f'"{name}" has no logged pressures yet')
             return
         self.tabs.setCurrentWidget(self.history_window)

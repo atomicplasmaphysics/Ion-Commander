@@ -1,18 +1,21 @@
+from __future__ import annotations
+from typing import TYPE_CHECKING
 import re
 import threading
-import numpy as np
 from math import ceil
 from datetime import datetime, timedelta
 
+
+import numpy as np
+
 import pyqtgraph as pg
 
-
 from PyQt6.QtWidgets import (
-    QSplitter, QWidget, QBoxLayout, QHBoxLayout, QVBoxLayout, QPushButton, QGroupBox, QListWidget, QListWidgetItem, QApplication,
-    QLabel, QMessageBox, QGraphicsPathItem, QToolButton, QSpinBox
+    QSplitter, QWidget, QBoxLayout, QHBoxLayout, QVBoxLayout, QPushButton, QGroupBox, QListWidget, QListWidgetItem,
+    QApplication, QLabel, QMessageBox, QGraphicsPathItem, QToolButton, QSpinBox
 )
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QPainterPath
+from PyQt6.QtGui import QPainterPath, QCloseEvent, QColor
 
 
 from Config.GlobalConf import GlobalConf, DefaultParams
@@ -26,6 +29,9 @@ from Utility.Dialogs import showMessageBox
 from Utility.Layouts import TabWidget, TimeCanvas, IndicatorLedButton, DateTimeEdit, FilePath, ComboBox
 from Utility.PressureFit import FitModel, PressureFitResult
 
+if TYPE_CHECKING:
+    from Windows.Main import MainWindow
+
 
 class HistoryWindow(TabWidget):
     """
@@ -37,7 +43,7 @@ class HistoryWindow(TabWidget):
     # result of a fit from the fit thread: (request id, model, curve label, PressureFitResult or exception)
     fitFinished = pyqtSignal(object)
 
-    def __init__(self, parent, database: DB):
+    def __init__(self, parent: MainWindow, database: DB):
         super().__init__(parent)
 
         self.database = database
@@ -201,10 +207,7 @@ class HistoryWindow(TabWidget):
 
         # Min/max envelope button
         self.button_envelope_preview = IndicatorLedButton('Min/Max')
-        self.button_envelope_preview.setToolTip(
-            'Show the minimum and maximum of every time bucket as shaded band (only for downsampled data),\n'
-            'so short spikes (e.g. of the pressure) are not averaged away'
-        )
+        self.button_envelope_preview.setToolTip('Show the minimum and maximum of every time bucket as shaded band (only for downsampled data),\nso short spikes (e.g. of the pressure) are not averaged away')
         self.button_envelope_preview.clicked.connect(self.replot)
         self.export_title_hbox.addWidget(self.button_envelope_preview, alignment=Qt.AlignmentFlag.AlignRight)
 
@@ -310,7 +313,7 @@ class HistoryWindow(TabWidget):
     splitter_state_name = 'history_splitter_state'
     auto_minutes_name = 'history_auto_update_minutes'
 
-    def closeEvent(self, event):
+    def closeEvent(self, event: QCloseEvent):
         """Stores the splitter sizes (only if the selection is shown, otherwise the sizes before it was hidden stay)"""
 
         if self.selection_widget.isVisible() or self.button_selection.isChecked():
@@ -352,7 +355,10 @@ class HistoryWindow(TabWidget):
         :param selection_listwidget: selection of the table
         """
 
-        checked = {item.data(Qt.ItemDataRole.UserRole) for item in self.listItems(selection_listwidget) if item.checkState() == Qt.CheckState.Checked}
+        checked = set()
+        for item in self.listItems(selection_listwidget):
+            if item.checkState() == Qt.CheckState.Checked:
+                checked.add(item.data(Qt.ItemDataRole.UserRole))
         selection_listwidget.clear()
         for name, periods in self.database.getNamePeriods(table_name).items():
             unit = periods[0][1]
@@ -377,7 +383,16 @@ class HistoryWindow(TabWidget):
         """Returns all items of a selection"""
         return [selection_listwidget.item(row) for row in range(selection_listwidget.count())]
 
-    def nameData(self, table_index: int, name: str, start_time: int, end_time: int, bucket_seconds: int = 1, envelope: bool = False, gaps: bool = True) -> np.ndarray | None:
+    def nameData(
+        self,
+        table_index: int,
+        name: str,
+        start_time: int,
+        end_time: int,
+        bucket_seconds: int = 1,
+        envelope: bool = False,
+        gaps: bool = True
+    ) -> np.ndarray | None:
         """
         Returns the readings of a name: only the times when a gauge had this name
 
@@ -392,7 +407,8 @@ class HistoryWindow(TabWidget):
         """
 
         parts = []
-        for column_name, _, period_start, period_end in self.database.getNamePeriods(self.database.tables[table_index].name).get(name, []):
+        periods = self.database.getNamePeriods(self.database.tables[table_index].name).get(name, [])
+        for column_name, _, period_start, period_end in periods:
             # the next name starts at <period_end>
             first = max(start_time, period_start)
             last = end_time if period_end is None else min(end_time, period_end - 1)
@@ -462,7 +478,14 @@ class HistoryWindow(TabWidget):
             if not item.isHidden():
                 item.setCheckState(state)
 
-    def showName(self, table_name: str, name: str, start_time: datetime, end_time: datetime, log_y: bool | None = None) -> bool:
+    def showName(
+        self,
+        table_name: str,
+        name: str,
+        start_time: datetime,
+        end_time: datetime,
+        log_y: bool | None = None
+    ) -> bool:
         """
         Shows only one curve (e.g. a pressure gauge) in a time range: all other curves are deselected, the auto update is
         switched off and the preview is updated
@@ -485,6 +508,7 @@ class HistoryWindow(TabWidget):
         columns = [] if table.track_names else list(table.structure.keys())[1:]
 
         def matches(row: int, item: QListWidgetItem) -> bool:
+            """Returns if the entry of the list is the column (or the name) to select"""
             return item.data(Qt.ItemDataRole.UserRole) == name if table.track_names else columns[row] == name
 
         listwidget = self.selection_listwidgets[index]
@@ -543,7 +567,14 @@ class HistoryWindow(TabWidget):
                 for item in self.listItems(self.selection_listwidgets[i]):
                     if item.checkState() != Qt.CheckState.Checked:
                         continue
-                    values = self.nameData(i, item.data(Qt.ItemDataRole.UserRole), start_time, end_time, bucket_seconds, envelope)
+                    values = self.nameData(
+                        i,
+                        item.data(Qt.ItemDataRole.UserRole),
+                        start_time,
+                        end_time,
+                        bucket_seconds,
+                        envelope
+                    )
                     if values is not None:
                         series.append((f'{table.title}: {self.nameLabel(item)}', *values.T))
                 continue
@@ -565,7 +596,13 @@ class HistoryWindow(TabWidget):
                 label = f'{table.name}: {self.columnLabel(table.name, column_name)}'
                 if envelope:
                     column = 1 + 3 * index
-                    series.append((label, column_values[:, 0], column_values[:, column], column_values[:, column + 1], column_values[:, column + 2]))
+                    series.append((
+                        label,
+                        column_values[:, 0],
+                        column_values[:, column],
+                        column_values[:, column + 1],
+                        column_values[:, column + 2]
+                    ))
                 else:
                     series.append((label, column_values[:, 0], column_values[:, index + 1]))
         return series
@@ -658,7 +695,8 @@ class HistoryWindow(TabWidget):
 
             self.loaded_range = (start_time, end_time)
             self.loaded_bucket = bucket_seconds
-            self.label_resolution.setText(f'Resolution: {bucket_seconds} s' if bucket_seconds > 1 else 'Resolution: all data')
+            resolution = f'{bucket_seconds} s' if bucket_seconds > 1 else 'all data'
+            self.label_resolution.setText(f'Resolution: {resolution}')
             self.updateValueLabels()
         finally:
             self.plotting = False
@@ -711,9 +749,11 @@ class HistoryWindow(TabWidget):
             return
 
         def toScene(y: float) -> float:
+            """Value of the plot to the position in the scene"""
             return rect.bottom() - (y - y_min) / (y_max - y_min) * rect.height()
 
         def toView(scene_y: float) -> float:
+            """Position in the scene to the value of the plot"""
             return y_min + (rect.bottom() - scene_y) / rect.height() * (y_max - y_min)
 
         height = max(label.boundingRect().height() for label, _, _ in self.value_labels)
@@ -721,7 +761,8 @@ class HistoryWindow(TabWidget):
         positions = {}
         previous = None
         for index in order:
-            scene_y = min(max(toScene(self.value_labels[index][2]), rect.top() + height / 2), rect.bottom() - height / 2)
+            scene_y = toScene(self.value_labels[index][2])
+            scene_y = min(max(scene_y, rect.top() + height / 2), rect.bottom() - height / 2)
             if previous is not None and scene_y < previous + height:
                 scene_y = previous + height
             positions[index] = scene_y
@@ -744,10 +785,10 @@ class HistoryWindow(TabWidget):
         for x, minima, maxima, color in self.envelope_data:
             self.addEnvelope(x, minima, maxima, color)
 
-    def addEnvelope(self, x: np.ndarray, minima: np.ndarray, maxima: np.ndarray, color):
+    def addEnvelope(self, x: np.ndarray, minima: np.ndarray, maxima: np.ndarray, color: QColor | str):
         """
-        Adds a shaded band between minima and maxima. The band is drawn in the coordinates of the plot, so with a logarithmic y-axis it needs
-        the logarithm of the values. There is no band in gaps of the data.
+        Adds a shaded band between minima and maxima in the coordinates of the plot (logarithm with a logarithmic y-axis),
+        no band in gaps of the data
 
         :param x: time values
         :param minima: minimum of every bucket
@@ -898,7 +939,8 @@ class HistoryWindow(TabWidget):
         )
         # an older result is still shown if it belongs to the selected curve and model (with auto update and a slow
         # fit there is always a newer request waiting)
-        if self.button_fit_enable.value() and (model, label) == (self.combobox_fit_model.getValue(save=True), selected_label):
+        selected = (self.combobox_fit_model.getValue(save=True), selected_label)
+        if self.button_fit_enable.value() and (model, label) == selected:
             self.showFit(model, label, outcome)
         if pending is not None and self.button_fit_enable.value():
             self.startFit(pending)

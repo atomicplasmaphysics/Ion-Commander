@@ -19,7 +19,7 @@ duckdb      1.3.2 (< 2, see requirements.txt)
 **Close Ion Commander before updating packages**: Windows cannot replace files of packages that are loaded by a running
 program, pip then leaves half-installed packages behind (e.g. `No module named 'matplotlib.backends.registry'`).
 Repair: delete the broken package folder and the `~...` folders in `venv/Lib/site-packages` and install the package again.
-At every start `main.py` checks the packages of `requirements.txt` (`Utility/Requirements.py`, test: `python -m Utility.Requirements`):
+At every start `main.py` checks the packages of `requirements.txt` (`Utility/Requirements.py`, test: start the file):
 a missing or broken package stops the start with a message box that shows the `pip install` command, a wrong version or a
 missing optional package is only logged as warning.
 
@@ -170,10 +170,7 @@ Laser delay with a stepper motor (Arduino with an A4988 driver board) and a lead
 - **Disconnecting or closing the GUI** stops the motor and switches it off. Connecting never switches it on.
 
 ## Changelog
-All changes are listed in [CHANGELOG.md](CHANGELOG.md), which is created from the commit messages with
-```bash
->> python -m Utility.Changelog
-```
+All changes are listed in [CHANGELOG.md](CHANGELOG.md), which is created from the commit messages by starting `Utility/Changelog.py`.
 Commit messages start with the version (e.g. `v0.1.151 Short title`) followed by a few short lines.
 The version itself is set in `GlobalConf.version`.
 

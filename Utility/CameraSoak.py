@@ -1,5 +1,5 @@
-import argparse
 import csv
+import ctypes
 import faulthandler
 import json
 import logging
@@ -7,18 +7,41 @@ import os
 import sys
 import threading
 import traceback
-from datetime import datetime, timedelta
+from ctypes import wintypes
+from datetime import datetime
 from pathlib import Path
 from time import monotonic, sleep, time
+from types import TracebackType
+from typing import Callable
+
 
 import numpy as np
 
 from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import QImage, QPixmap, QFont
+from PyQt6.QtGui import QImage, QPixmap, QFont, QCloseEvent
 from PyQt6.QtWidgets import QApplication, QWidget, QLabel, QVBoxLayout, QHBoxLayout, QGridLayout, QPlainTextEdit
 
+
 from Config.GlobalConf import GlobalConf, DefaultParams
+
 from Connection.Camera import CameraConnection, listCameras
+
+
+class ProcessMemoryCounters(ctypes.Structure):
+    """PROCESS_MEMORY_COUNTERS of the Windows API (GetProcessMemoryInfo)"""
+
+    _fields_ = [
+        ('cb', wintypes.DWORD),
+        ('PageFaultCount', wintypes.DWORD),
+        ('PeakWorkingSetSize', ctypes.c_size_t),
+        ('WorkingSetSize', ctypes.c_size_t),
+        ('QuotaPeakPagedPoolUsage', ctypes.c_size_t),
+        ('QuotaPagedPoolUsage', ctypes.c_size_t),
+        ('QuotaPeakNonPagedPoolUsage', ctypes.c_size_t),
+        ('QuotaNonPagedPoolUsage', ctypes.c_size_t),
+        ('PagefileUsage', ctypes.c_size_t),
+        ('PeakPagefileUsage', ctypes.c_size_t)
+    ]
 
 
 def formatDuration(seconds: float) -> str:
@@ -108,7 +131,13 @@ class Soak:
     def event(self, kind: str, message: str, **data):
         """Logs an event (events.jsonl, soak.log, window)"""
 
-        entry = {'time': datetime.now().isoformat(timespec='seconds'), 'uptime_s': round(time() - self.started), 'event': kind, 'message': message, **data}
+        entry = {
+            'time': datetime.now().isoformat(timespec='seconds'),
+            'uptime_s': round(time() - self.started),
+            'event': kind,
+            'message': message,
+            **data
+        }
         with open(self.folder / 'events.jsonl', 'a', encoding='utf-8') as file:
             file.write(json.dumps(entry, default=str) + '\n')
         self.logger.info(f'{kind}: {message} {data if data else ""}')
@@ -159,18 +188,13 @@ class Soak:
 
         state = {'threads': threading.active_count()}
         try:
-            import ctypes
-            from ctypes import wintypes
-
-            class Counters(ctypes.Structure):
-                _fields_ = [('cb', wintypes.DWORD), ('PageFaultCount', wintypes.DWORD), ('PeakWorkingSetSize', ctypes.c_size_t),
-                            ('WorkingSetSize', ctypes.c_size_t), ('QuotaPeakPagedPoolUsage', ctypes.c_size_t),
-                            ('QuotaPagedPoolUsage', ctypes.c_size_t), ('QuotaPeakNonPagedPoolUsage', ctypes.c_size_t),
-                            ('QuotaNonPagedPoolUsage', ctypes.c_size_t), ('PagefileUsage', ctypes.c_size_t),
-                            ('PeakPagefileUsage', ctypes.c_size_t)]
-            counters = Counters()
-            counters.cb = ctypes.sizeof(Counters)
-            ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.windll.kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb)
+            counters = ProcessMemoryCounters()
+            counters.cb = ctypes.sizeof(ProcessMemoryCounters)
+            ctypes.windll.psapi.GetProcessMemoryInfo(
+                ctypes.windll.kernel32.GetCurrentProcess(),
+                ctypes.byref(counters),
+                counters.cb
+            )
             # PagefileUsage = private bytes (memory leaks show up here)
             state['process_mb'] = round(counters.PagefileUsage / 1e6, 1)
         except Exception:
@@ -182,8 +206,13 @@ class Soak:
 
         state = {**self.cameraState(), **self.processState()}
         row = {
-            'time': datetime.now().isoformat(timespec='seconds'), 'uptime_s': round(time() - self.started), 'frames': self.frames,
-            'fps': round(self.fps(), 2), 'failed_in_row': self.failed_in_row, 'stalls': self.stalls, **state
+            'time': datetime.now().isoformat(timespec='seconds'),
+            'uptime_s': round(time() - self.started),
+            'frames': self.frames,
+            'fps': round(self.fps(), 2),
+            'failed_in_row': self.failed_in_row,
+            'stalls': self.stalls,
+            **state
         }
         with open(self.stats_file, 'a', newline='', encoding='utf-8') as file:
             csv.writer(file).writerow([row.get(column, '') for column in self.stats_columns])
@@ -191,12 +220,14 @@ class Soak:
             self.last_camera_state = state
 
     def fps(self) -> float:
+        """Images per second of the last images"""
+
         times = self.frame_times
         if len(times) < 2 or times[-1] - times[0] <= 0:
             return 0.
         return (len(times) - 1) / (times[-1] - times[0])
 
-    def call(self, name: str, function, *args):
+    def call(self, name: str, function: Callable, *args) -> object:
         """Calls a camera function and remembers what runs (for the hang detection)"""
 
         self.call_name = name
@@ -283,10 +314,21 @@ class Soak:
             duration = now - self.stall_started
             method = self.stall_steps[-1] if self.stall_steps else 'by itself'
             self.recoveries[method] = self.recoveries.get(method, 0) + 1
-            self.event('recovered', f'images again after {duration:.1f} s, {self.failed_in_row} failed images, recovered {method}',
-                       duration_s=round(duration, 1), failed=self.failed_in_row, steps=self.stall_steps, method=method, state=self.cameraState())
+            self.event(
+                'recovered',
+                f'images again after {duration:.1f} s, {self.failed_in_row} failed images, recovered {method}',
+                duration_s=round(duration, 1),
+                failed=self.failed_in_row,
+                steps=self.stall_steps,
+                method=method,
+                state=self.cameraState()
+            )
             if self.last_stall is not None:
-                self.last_stall.update(recovered=datetime.now().isoformat(timespec='seconds'), duration_s=round(duration, 1), method=method)
+                self.last_stall.update(
+                    recovered=datetime.now().isoformat(timespec='seconds'),
+                    duration_s=round(duration, 1),
+                    method=method
+                )
             self.stall_started = None
             self.stall_steps = []
         self.failed_in_row = 0
@@ -308,7 +350,11 @@ class Soak:
             self.stalls += 1
             # the stall started with the last image
             self.stall_started = self.last_image_time or time()
-            self.last_stall = {'number': self.stalls, 'started': datetime.fromtimestamp(self.stall_started).isoformat(timespec='seconds'), 'error': self.firstError}
+            self.last_stall = {
+                'number': self.stalls,
+                'started': datetime.fromtimestamp(self.stall_started).isoformat(timespec='seconds'),
+                'error': self.firstError
+            }
             self.event(
                 'stall', f'no image {self.failed_in_row} times in a row ({self.firstError}), after {formatDuration(time() - self.started)} of soak, {self.frames} frames',
                 number=self.stalls, error=self.firstError, trace=self.firstErrorTrace, state_first=self.firstErrorState,
@@ -477,10 +523,9 @@ class SoakWindow(QWidget):
         self.values['Last stall'].setText('-' if not stall else ', '.join(f'{k}: {v}' for k, v in stall.items()))
         state = getattr(self.soak, 'last_camera_state', {})
         if state:
-            self.values['Camera'].setText(
-                f'{state.get("temperature_C", "?")} °C, {state.get("supply_V", "?")} V, {state.get("supply_A", "?")} A, {state.get("device_speed", "")}, '
-                f'dropped {state.get("dropped", "?")}, lost {state.get("lost", "?")}, incomplete {state.get("incomplete", "?")}, {state.get("process_mb", "?")} MB'
-            )
+            power = f'{state.get("temperature_C", "?")} °C, {state.get("supply_V", "?")} V, {state.get("supply_A", "?")} A'
+            stream = f'dropped {state.get("dropped", "?")}, lost {state.get("lost", "?")}, incomplete {state.get("incomplete", "?")}'
+            self.values['Camera'].setText(f'{power}, {state.get("device_speed", "")}, {stream}, {state.get("process_mb", "?")} MB')
         self.values['Call'].setText(f'{status["call"]} {status["call_running_s"]} s' if status['call'] else '-')
         self.soak.checkStuck()
 
@@ -515,32 +560,49 @@ class SoakWindow(QWidget):
         except PermissionError:
             pass
 
-    def closeEvent(self, event):
+    def closeEvent(self, event: QCloseEvent):
+        """Stops the soak test"""
+
         self.soak.running = False
         self.soak.thread.join(10)
         faulthandler.cancel_dump_traceback_later()
         super().closeEvent(event)
 
 
-def main():
-    parser = argparse.ArgumentParser(description='Camera soak test')
-    parser.add_argument('--interval', type=float, default=DefaultParams.camera_live_interval / 1000, help='time between two images in s')
-    parser.add_argument('--folder', default='Log/camera_soak', help='output folder')
-    parser.add_argument('--camera', default='', help='camera id (default: the first one)')
-    parser.add_argument('--buffers', type=int, default=None, help='number of stream buffers (default: CameraConnection.num_buffers)')
-    parser.add_argument('--frame-rate', type=float, default=None, help='frame rate limit of the camera in fps (default: CameraConnection.frame_rate_limit, 0 = no limit)')
-    arguments = parser.parse_args()
-    if arguments.buffers is not None:
-        CameraConnection.num_buffers = arguments.buffers
-    if arguments.frame_rate is not None:
-        CameraConnection.frame_rate_limit = arguments.frame_rate or None
+def main(
+    interval: float = DefaultParams.camera_live_interval / 1000,
+    folder: str = 'Log/camera_soak',
+    camera: str = '',
+    buffers: int | None = None,
+    frame_rate: float | None = None
+):
+    """
+    Camera soak test: live images for days outside of the GUI, with a window of the state
+
+    :param interval: time between two images in s
+    :param folder: output folder
+    :param camera: camera id (default: the first one)
+    :param buffers: number of stream buffers (default: CameraConnection.num_buffers)
+    :param frame_rate: frame rate limit of the camera in fps (default: CameraConnection.frame_rate_limit, 0: no limit)
+    """
+
+    if buffers is not None:
+        CameraConnection.num_buffers = buffers
+    if frame_rate is not None:
+        CameraConnection.frame_rate_limit = frame_rate or None
 
     app = QApplication(sys.argv)
-    soak = Soak(Path(arguments.folder).resolve(), arguments.interval, arguments.camera)
+    soak = Soak(Path(folder).resolve(), interval, camera)
 
     # PyQt aborts the process on an exception in a slot (without a trace if there is no console): log it instead
-    def logException(exception_type, exception, trace):
-        soak.event('exception', f'{exception_type.__name__}: {exception}', trace=''.join(traceback.format_exception(exception_type, exception, trace)))
+    def logException(exception_type: type, exception: BaseException, trace: TracebackType | None):
+        """Logs an exception as event instead of aborting"""
+
+        soak.event(
+            'exception',
+            f'{exception_type.__name__}: {exception}',
+            trace=''.join(traceback.format_exception(exception_type, exception, trace))
+        )
 
     sys.excepthook = logException
     threading.excepthook = lambda hook: logException(hook.exc_type, hook.exc_value, hook.exc_traceback)

@@ -19,7 +19,7 @@ class SettingsDialog(QDialog):
     :param parent: parent widget
     """
 
-    def __init__(self, parent=None):
+    def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
 
         self.setWindowTitle('Preferences')
@@ -28,11 +28,7 @@ class SettingsDialog(QDialog):
         self.main_layout = QVBoxLayout()
         self.setLayout(self.main_layout)
 
-        info = QLabel(
-            'Changes take effect after restarting the application. '
-            'Hover over a field to see its default value. '
-            'The allowed EBIS potential differences are set at the bottom of the EBIS panel.'
-        )
+        info = QLabel('Changes take effect after restarting the application. Hover over a field to see its default value. The allowed EBIS potential differences are set at the bottom of the EBIS panel.')
         info.setWordWrap(True)
         self.main_layout.addWidget(info)
 

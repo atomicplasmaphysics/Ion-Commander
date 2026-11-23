@@ -1,18 +1,26 @@
+from __future__ import annotations
+from typing import TYPE_CHECKING
+
+
 from PyQt6.QtWidgets import QSplitter, QWidget, QBoxLayout
 from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtGui import QCloseEvent, QResizeEvent
 
 
-from Config.GlobalConf import GlobalConf, DefaultParams
-
-from Utility.Layouts import TabWidget, VBoxTitleLayout
+from Config.GlobalConf import DefaultParams
 
 from DB.db import DB
+
+from Utility.Layouts import TabWidget, VBoxTitleLayout
 
 from Windows.PSU import PSUVBoxLayout
 from Windows.EBIS import EBISVBoxLayout
 from Windows.Laser import LaserVBoxLayout
 from Windows.Pressure import PressureVBoxLayout
 from Windows.DelayStage import DelayStageVBoxLayout
+
+if TYPE_CHECKING:
+    from Windows.Main import MainWindow
 
 
 class ControlWindow(TabWidget):
@@ -22,7 +30,7 @@ class ControlWindow(TabWidget):
     :param parent: parent widget
     """
 
-    def __init__(self, parent):
+    def __init__(self, parent: MainWindow):
         super().__init__(parent)
 
         self.main_layout = QBoxLayout(QBoxLayout.Direction.TopToBottom)
@@ -105,7 +113,14 @@ class ControlWindow(TabWidget):
 
         # PRESSURE CONTROL
         # the pressures are always fully visible in width (no horizontal scrollbar)
-        self.pressure_vbox = VBoxTitleLayout('Pressure', parent=self, add_stretch=True, popout_enable=True, scroll_horizontal=False, fit_content=True)
+        self.pressure_vbox = VBoxTitleLayout(
+            'Pressure',
+            parent=self,
+            add_stretch=True,
+            popout_enable=True,
+            scroll_horizontal=False,
+            fit_content=True
+        )
         self.pressure_group_vbox = PressureVBoxLayout()
 
         # Stretch to bottom
@@ -121,11 +136,15 @@ class ControlWindow(TabWidget):
 
         # the interlock follows renamed gauges and its gauge can not be removed
         if self.ebis_enabled:
-            self.pressure_group_vbox.interlock_gauge_function = lambda: self.ebis_group_vbox.combobox_pressure_gauge.getValue(text=True)
+            interlock_gauge = self.ebis_group_vbox.combobox_pressure_gauge
+            self.pressure_group_vbox.interlock_gauge_function = lambda: interlock_gauge.getValue(text=True)
             self.pressure_group_vbox.gauges_changed.connect(self.pressureGaugesChanged)
 
         # Division between columns: no panel gets wider than its content, only the leftmost panel takes the remaining width
-        self.title_layouts = [self.psu_vbox, self.ebis_vbox, self.laser_vbox, self.pressure_vbox] if self.ebis_enabled else [self.psu_vbox, self.laser_vbox, self.pressure_vbox]
+        if self.ebis_enabled:
+            self.title_layouts = [self.psu_vbox, self.ebis_vbox, self.laser_vbox, self.pressure_vbox]
+        else:
+            self.title_layouts = [self.psu_vbox, self.laser_vbox, self.pressure_vbox]
         for index, title_layout in enumerate(self.title_layouts):
             title_layout.updateBodyMinimumWidth()
             self.splitter.setStretchFactor(index, 1 if index == 0 else 0)
@@ -137,7 +156,7 @@ class ControlWindow(TabWidget):
         """The user changed the width of the panels: they are not fitted automatically anymore"""
         self.splitter_moved = True
 
-    def resizeEvent(self, event):
+    def resizeEvent(self, event: QResizeEvent):
         """The panels fit the window until the user changes their widths (the window gets its final size after it is shown)"""
 
         super().resizeEvent(event)
@@ -170,7 +189,10 @@ class ControlWindow(TabWidget):
         """
 
         selected = self.ebis_group_vbox.combobox_pressure_gauge.getValue(text=True)
-        self.ebis_group_vbox.setPressureGauges(self.pressure_group_vbox.gaugeNames(), new_name if selected == old_name else selected)
+        self.ebis_group_vbox.setPressureGauges(
+            self.pressure_group_vbox.gaugeNames(),
+            new_name if selected == old_name else selected
+        )
 
     def pressureCheck(self):
         """Feeds the EBIS pressure interlock periodically and logs every trip to the database"""
@@ -192,7 +214,7 @@ class ControlWindow(TabWidget):
         if database is not None:
             database.insertEvent('EBIS', f'interlock_{result.state.name.lower()}', message, result.value)
 
-    def closeEvent(self, event):
+    def closeEvent(self, event: QCloseEvent):
         """Closes all connections"""
         self.psu_group_vbox.closeEvent()
         self.delay_stage_group_vbox.closeEvent()

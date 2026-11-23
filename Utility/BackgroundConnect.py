@@ -24,11 +24,11 @@ class BackgroundConnect:
         # the application is closed: a connection that is opened after that is closed again
         self.closing = False
         # connection that is opened at the moment (closed by <finishBackgroundConnect> if the result does not arrive)
-        self.opening_connection = None
+        self.opening_connection: object | None = None
 
     def openInBackground(
         self,
-        connection,
+        connection: object,
         port: str,
         messagebox: bool,
         finished: Callable[[object, str], None],
@@ -52,7 +52,9 @@ class BackgroundConnect:
         if hasattr(self, 'status_connection'):
             self.status_connection.setText('Connecting...')
 
-        def done(_result):
+        def done(_result: object):
+            """The connection is open"""
+
             self.connecting = False
             self.opening_connection = None
             # after closeEvent the widgets may be deleted already: only close the connection
@@ -63,6 +65,8 @@ class BackgroundConnect:
             finished(connection, port)
 
         def error(exception: Exception):
+            """The connection could not be opened"""
+
             self.connecting = False
             self.opening_connection = None
             self._closeQuietly(connection)
@@ -74,7 +78,7 @@ class BackgroundConnect:
         self.background.run(connection.open, done, error)
 
     @staticmethod
-    def _closeQuietly(connection):
+    def _closeQuietly(connection: object):
         """Closes a connection, errors are only logged"""
 
         try:

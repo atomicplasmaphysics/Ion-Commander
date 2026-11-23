@@ -1,6 +1,7 @@
 from sys import argv, exit
 from platform import system
 import logging
+import ctypes
 
 # check the installed packages first (only the standard library is used): a missing or broken package gives a message
 # with the command to install it instead of a traceback
@@ -41,7 +42,6 @@ def main():
 
     # ctypes.windll only works in Windows
     if system() == 'Windows':
-        import ctypes
         # create unique app-id to show taskbar icon (Windows only)
         # in Linux this is not needed, the taskbar icon is set correctly
         app_id = f'TUWIEN.IAP.{GlobalConf.title.upper().replace(" ", ".")}.v1'
@@ -62,7 +62,13 @@ def main():
     splash_size = QSize(int(min(766., screen.width() * 0.5)), int(min(383., screen.height() * 0.5)))
 
     # show splashscreen on startup
-    pixmap = SplashPixmap('icons/splash.png', f'v{GlobalConf.version}', QRect(0, 1000, 2250, 150), font_size=100, color=Qt.GlobalColor.white)
+    pixmap = SplashPixmap(
+        'icons/splash.png',
+        f'v{GlobalConf.version}',
+        QRect(0, 1000, 2250, 150),
+        font_size=100,
+        color=Qt.GlobalColor.white
+    )
     pixmap = pixmap.scaled(splash_size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
     splash = QSplashScreen(pixmap)
     splash.show()

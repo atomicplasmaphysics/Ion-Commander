@@ -75,7 +75,7 @@ def convertInChannelString(channels: int | str | list, sort: bool = False) -> tu
     return ','.join([str(channel_out) for channel_out in channels_out]), len(channels_out)
 
 
-def convertToString(inp: float | int, precision: int = 6):
+def convertToString(inp: float | int, precision: int = 6) -> str:
     """Converts a float or integer to a scientific notation with given precision"""
     return f'{float(inp):.{precision}E}'
 
@@ -101,6 +101,8 @@ class ISEGConnection(COMConnection):
     }
 
     class EchoMode(Enum):
+        """Different echo modes"""
+
         ECHO_ENABLED = auto()
         ECHO_DISABLED = auto()
         ECHO_AUTO = auto()
@@ -125,8 +127,9 @@ class ISEGConnection(COMConnection):
             cleaning=cleaning
         )
 
-    def open(self):
+    def open(self) -> 'ISEGConnection':
         """Opens the connection"""
+
         super().open()
 
         # detect echo mode
@@ -216,8 +219,8 @@ class ISEGConnection(COMConnection):
         """Goto Local: Front panel buttons and rotary encoders are enabled"""
         self._queryAndReturn('*GTL')
 
-    def operationComplete(self):
-        """Query the operation complete status. The query returns “1” when all commands before this query have been processed."""
+    def operationComplete(self) -> str:
+        """Query the operation complete status, "1" when all commands before this query have been processed"""
         return self._queryAndReturn('*OPC?')
 
     def readModuleList(self) -> list:
@@ -256,7 +259,7 @@ class ISEGConnection(COMConnection):
         """Queries the Crate Controller Event Mask register"""
         return self._queryAndReturnInt(':CRATE:EVENT:MASK?')
 
-    def crateEventMaskSet(self, mask: int):
+    def crateEventMaskSet(self, mask: int) -> int:
         """Sets the Crate Controllers Event Mask register"""
         return self._queryAndReturnInt(f':CRATE:EVENT:MASK {mask}')
 
@@ -405,7 +408,8 @@ class ISEGConnection(COMConnection):
 
     def configureOutputPolarityList(self, channel: int) -> list[bool]:
         """Query the available channel output polarities"""
-        return [True if r.lower() == 'p' else False for r in self._queryAndReturnList(f':CONF:OUTPUT:POL:LIST? (@{channel})')]
+        polarities = self._queryAndReturnList(f':CONF:OUTPUT:POL:LIST? (@{channel})')
+        return [polarity.lower() == 'p' for polarity in polarities]
 
     def readVoltage(self, channel: int | str | list) -> float | list[float]:
         """Query the voltage set Vset in Volt"""
@@ -1018,6 +1022,8 @@ def assertionTest():
 
 
 def main():
+    """Reads the values of the ISEG crate"""
+
     with ISEGConnection(
         comport='COM5',
         echo=ISEGConnection.EchoMode.ECHO_AUTO,

@@ -1,18 +1,21 @@
 from typing import TYPE_CHECKING, Callable
 from threading import Event, Thread
 from time import time, sleep, monotonic
+import sys
 
 
 from serial import SerialException
 
 
 from PyQt6.QtCore import QObject, pyqtSignal, QRunnable, pyqtSlot, QThreadPool, QTimer
+from PyQt6.QtWidgets import QApplication, QWidget
 
 
 from Config.GlobalConf import GlobalConf, DefaultParams
 
 from Utility.AutoReconnect import EventLog
 
+from Connection.USBPorts import getComports
 from Connection.ISEG import ISEGConnection
 from Connection.TPG300 import TPG300Connection
 from Connection.Thyracont import ThyracontConnection
@@ -92,7 +95,7 @@ class ConnectionWorker(QRunnable):
 
     max_queue = 100
 
-    def __init__(self, connection, auto_delete: int | None = max_queue // 2):
+    def __init__(self, connection: object, auto_delete: int | None = max_queue // 2):
         super().__init__()
         self.connection: ISEGConnection | ThyracontConnection | MonacoConnection | TLPMxConnection = connection
         self.signal = ConnectionWorkerSignals()
@@ -152,7 +155,7 @@ class ConnectionWorker(QRunnable):
                 self.running = False
                 self.work = []
 
-    def execute(self, callback_id: int, name, *args, **kwargs):
+    def execute(self, callback_id: int, name: str, *args, **kwargs) -> int | list[int]:
         """
         Adds function call to connection
 
@@ -215,8 +218,8 @@ class ThreadedConnection(QObject):
 
     def __init__(
         self,
-        connection: ISEGConnection | ThyracontConnection | TPG300Connection | MixedPressureConnection | MonacoConnection | TLPMxConnection | None,
-        connection_aborted_function: Callable = None
+        connection: object | None,
+        connection_aborted_function: Callable | None = None
     ):
         super().__init__()
         self.connection = connection
@@ -339,6 +342,8 @@ class ThreadedConnection(QObject):
         device = self.deviceName()
 
         def closeConnection():
+            """Closes the connection of the abandoned worker"""
+
             try:
                 connection.close()
             except Exception as error:
@@ -387,7 +392,7 @@ class ThreadedConnection(QObject):
 
         del self.callbacks[callback_id]
 
-    def callback(self, function, callback_id):
+    def callback(self, function: Callable, callback_id: int | list[int]):
         """
         Calls function when second statement finishes. Expects a callback_id, which is a positive integer if successfull,
         a negative integer if not successfull and a list of integers of deleted callback_ids if queue is already too long
@@ -417,7 +422,7 @@ class ThreadedConnection(QObject):
         self.callbacks[callback_id] = function
 
     @pyqtSlot(int, object)
-    def executeCallback(self, callback_id: int, result):
+    def executeCallback(self, callback_id: int, result: object):
         """
         Executes callback function with given result
 
@@ -474,7 +479,7 @@ class ThreadedConnection(QObject):
                 return
             sleep(0.02)
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> Callable:
         """
         Gets name of accessed attribute on this class
 
@@ -484,7 +489,8 @@ class ThreadedConnection(QObject):
         if self.connection is None:
             raise ConnectionError('No connection established')
 
-        def func(*args, **kwargs):
+        def func(*args, **kwargs) -> int | list[int]:
+            """Queues the call of the function of the connection, returns its callback id"""
             return self.worker.execute(self.callback_id(), name, *args, **kwargs)
 
         return func
@@ -620,107 +626,122 @@ class ThreadedDummyConnection(ThreadedConnection):
         super().__init__(None)
 
 
-def stresstest_iseg():
-    from serial import SerialException
-    from Connection.USBPorts import getComports
-    from Connection.ISEG import ISEGConnection
-    from PyQt6.QtCore import QTimer
-    from PyQt6.QtWidgets import QApplication, QWidget
-    import sys
+class ISEGStressTest(QWidget):
+    """
+    Stress test of the threaded ISEG connection: connects and disconnects again and again while voltages are read
+    (only reads)
 
-    class TestISEG(QWidget):
-        def __init__(self, comport: str = 'COM4', update_time: int = 500, connect_time: int = 1100):
-            super().__init__()
-            self.comport = comport
-            self.connection: None | ISEGConnection = None
-            self.threaded_connection: ThreadedDummyConnection | ThreadedISEGConnection = ThreadedDummyConnection()
+    :param comport: comport of the ISEG crate
+    :param update_time: interval of the readings in ms
+    :param connect_time: interval of connecting/disconnecting in ms
+    """
 
-            self.counter_global = 1
+    def __init__(self, comport: str = 'COM4', update_time: int = 500, connect_time: int = 1100):
+        super().__init__()
+        self.comport = comport
+        self.connection: None | ISEGConnection = None
+        self.threaded_connection: ThreadedDummyConnection | ThreadedISEGConnection = ThreadedDummyConnection()
 
-            self.update_timer = QTimer()
-            self.update_timer.timeout.connect(self.do_update)
-            self.update_timer.setInterval(update_time)
-            self.update_timer.start()
+        self.counter_global = 1
 
-            self.connect_timer = QTimer()
-            self.connect_timer.timeout.connect(self.toggle_connect)
-            self.connect_timer.setInterval(connect_time)
-            self.connect_timer.start()
+        self.update_timer = QTimer()
+        self.update_timer.timeout.connect(self.doUpdate)
+        self.update_timer.setInterval(update_time)
+        self.update_timer.start()
 
-        def do_update(self):
-            if self.connection is None:
-                return
+        self.connect_timer = QTimer()
+        self.connect_timer.timeout.connect(self.toggleConnect)
+        self.connect_timer.setInterval(connect_time)
+        self.connect_timer.start()
 
-            def readVoltage0(voltage: float, i_glob: int, i_loc: int):
-                print(f'INFO: {i_glob=}, {i_loc=}: voltage @ channel 0 = {voltage}')
+    def doUpdate(self):
+        """Queues ten readings of the voltage of channel 0"""
 
-            for i in range(10):
-                print(f'INFO: queuing i_glob={self.counter_global}, i_loc={i}')
-                self.threaded_connection.callback(
-                    lambda x, j_glob=self.counter_global, j_loc=i: readVoltage0(x, j_glob, j_loc),
-                    self.threaded_connection.readVoltage(0)
-                )
+        if self.connection is None:
+            return
 
-            self.counter_global += 1
+        def readVoltage0(voltage: float, i_glob: int, i_loc: int):
+            """Prints a reading"""
+            print(f'INFO: {i_glob=}, {i_loc=}: voltage @ channel 0 = {voltage}')
 
-        def toggle_connect(self):
-            if self.threaded_connection.isDummy():
-                print('INFO: toggling connection -> connect')
-                self.do_connect()
-            else:
-                print('INFO: toggling connection -> disconnect')
-                self.do_unconnect()
+        for i in range(10):
+            print(f'INFO: queuing i_glob={self.counter_global}, i_loc={i}')
+            self.threaded_connection.callback(
+                lambda x, j_glob=self.counter_global, j_loc=i: readVoltage0(x, j_glob, j_loc),
+                self.threaded_connection.readVoltage(0)
+            )
 
-        def do_unconnect(self):
-            self.threaded_connection.close()
-            self.threaded_connection = ThreadedDummyConnection()
+        self.counter_global += 1
 
-            if self.connection is not None:
-                self.connection.close()
-                self.connection = None
-            self.do_reset()
+    def toggleConnect(self):
+        """Connects if disconnected and the other way round"""
 
-        def do_connect(self):
-            connect = self.threaded_connection.isDummy()
+        if self.threaded_connection.isDummy():
+            print('INFO: toggling connection -> connect')
+            self.doConnect()
+        else:
+            print('INFO: toggling connection -> disconnect')
+            self.doUnconnect()
 
-            self.do_unconnect()
+    def doUnconnect(self):
+        """Closes the connection"""
 
-            if connect:
-                self.connection = ISEGConnection(
-                    self.comport,
-                    echo=ISEGConnection.EchoMode.ECHO_AUTO,
-                    cleaning=True,
-                    strict='iseg Spezialelektronik GmbH,NR040060r4050000200,8200005,1.74'
-                )
+        self.threaded_connection.close()
+        self.threaded_connection = ThreadedDummyConnection()
+
+        if self.connection is not None:
+            self.connection.close()
+            self.connection = None
+        self.doReset()
+
+    def doConnect(self):
+        """Opens the connection"""
+
+        connect = self.threaded_connection.isDummy()
+
+        self.doUnconnect()
+
+        if connect:
+            self.connection = ISEGConnection(
+                self.comport,
+                echo=ISEGConnection.EchoMode.ECHO_AUTO,
+                cleaning=True,
+                strict='iseg Spezialelektronik GmbH,NR040060r4050000200,8200005,1.74'
+            )
+            try:
+                self.connection.open()
+                self.threaded_connection = ThreadedISEGConnection(self.connection)
+
+            except (SerialException, ConnectionError) as error:
                 try:
-                    self.connection.open()
-                    self.threaded_connection = ThreadedISEGConnection(self.connection)
+                    self.connection.close()
+                except ConnectionError:
+                    pass
+                self.connection = None
+                self.doReset()
 
-                except (SerialException, ConnectionError) as error:
-                    try:
-                        self.connection.close()
-                    except ConnectionError:
-                        pass
-                    self.connection = None
-                    self.do_reset()
+                print(f'Connection error! Could not connect to ISEG crate power supply on port "{self.comport}", because of: {error}')
 
-                    print(f'Connection error! Could not connect to ISEG crate power supply on port "{self.comport}", because of: {error}')
+    def doReset(self):
+        """Closes everything and reads the comports"""
 
-        def do_reset(self):
-            self.threaded_connection.close()
-            if self.connection is not None:
-                self.connection.close()
+        self.threaded_connection.close()
+        if self.connection is not None:
+            self.connection.close()
 
-            comports = getComports(not_available_entry=True)
+        getComports(not_available_entry=True)
 
-    # do test application
+
+def main():
+    """Runs the stress test of the threaded ISEG connection (only reads)"""
+
     app = QApplication(sys.argv)
-    test = TestISEG()
-    test.do_connect()
-    test.do_unconnect()
+    test = ISEGStressTest()
+    test.doConnect()
+    test.doUnconnect()
     test.show()
     app.exec()
 
 
 if __name__ == '__main__':
-    stresstest_iseg()
+    main()

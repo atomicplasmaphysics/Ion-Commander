@@ -44,7 +44,12 @@ class AutoReconnect(QObject):
     :param interval: time between attempts in ms
     """
 
-    def __init__(self, name: str, reconnect_function: Callable[[], bool], interval: int = DefaultParams.reconnect_interval_time):
+    def __init__(
+        self,
+        name: str,
+        reconnect_function: Callable[[], bool],
+        interval: int = DefaultParams.reconnect_interval_time
+    ):
         super().__init__()
         self.name = name
         self.reconnect_function = reconnect_function

@@ -19,7 +19,7 @@ class GuiWatchdog(QObject):
     :param parent: parent object (the watchdog must be created in the GUI thread)
     """
 
-    def __init__(self, limit: float = 0.5, beat_interval: int = 100, parent=None):
+    def __init__(self, limit: float = 0.5, beat_interval: int = 100, parent: QObject | None = None):
         super().__init__(parent)
         self.limit = limit
         self.beat_interval = beat_interval

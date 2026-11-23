@@ -1,4 +1,5 @@
 import re
+import tempfile
 import subprocess
 from datetime import datetime
 from glob import glob
@@ -96,10 +97,12 @@ class CoboldConnection:
         self.timeout = timeout
         self.lmf_file: Path | None = None
 
-    def __enter__(self):
+    def __enter__(self) -> 'CoboldConnection':
+        """Checks the installation"""
         return self.open()
 
-    def __exit__(self, exception_type, exception_value, exception_traceback):
+    def __exit__(self, exception_type: type | None, exception_value: Exception | None, exception_traceback: object):
+        """Closes the connection"""
         self.close()
 
     @property
@@ -118,7 +121,7 @@ class CoboldConnection:
                 return self.folder / name
         return None
 
-    def open(self):
+    def open(self) -> 'CoboldConnection':
         """Checks the installation (raises ConnectionError if CoboldPC is not installed)"""
 
         if self.cmd_exe is None or not self.cmd_exe.exists():
@@ -140,7 +143,11 @@ class CoboldConnection:
             ).stdout
         except (OSError, subprocess.SubprocessError) as error:
             raise ConnectionError(f'Could not list processes: {error}')
-        return any(line.lower().startswith('"coboldpc') and not line.lower().startswith('"coboldpccmd') for line in output.splitlines())
+        for line in output.splitlines():
+            name = line.lower()
+            if name.startswith('"coboldpc') and not name.startswith('"coboldpccmd'):
+                return True
+        return False
 
     def startCobold(self) -> bool:
         """
@@ -225,7 +232,8 @@ class CoboldConnection:
 
         self.command('stop')
         if DefaultParams.cobold_save_command and self.lmf_file is not None:
-            self.command(DefaultParams.cobold_save_command.format(dcf=str(self.lmf_file.with_suffix('.dcf')), lmf=str(self.lmf_file)))
+            dcf_file = str(self.lmf_file.with_suffix('.dcf'))
+            self.command(DefaultParams.cobold_save_command.format(dcf=dcf_file, lmf=str(self.lmf_file)))
         GlobalConf.logger.info(f'CoboldPC measurement stopped: {self.lmf_file}')
         return str(self.lmf_file) if self.lmf_file is not None else ''
 
@@ -234,10 +242,9 @@ class CoboldConnection:
         return f'CoboldPC in {self.folder}'
 
 
-def test():
+def main():
     """Tests the naming of measurements (CoboldPC is not called)"""
 
-    import tempfile
     with tempfile.TemporaryDirectory() as folder:
         now = datetime(2026, 10, 18, 15, 30, 0)
         path = buildMeasurementPath(folder, 'Ar 8+, 1 keV', '{date}_{name}', '{name}_{datetime}_{counter:03d}', now)
@@ -254,4 +261,4 @@ def test():
 
 
 if __name__ == '__main__':
-    test()
+    main()

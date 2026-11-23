@@ -73,12 +73,16 @@ class BackgroundRunner(QObject):
         task = BackgroundTask(function)
         self.tasks.append(task)
 
-        def finished(result):
+        def finished(result: object):
+            """The task is done"""
+
             self._remove(task)
             if on_finished is not None:
                 on_finished(result)
 
-        def failed(error):
+        def failed(error: Exception):
+            """The task raised an exception"""
+
             self._remove(task)
             if on_failed is not None:
                 on_failed(error)

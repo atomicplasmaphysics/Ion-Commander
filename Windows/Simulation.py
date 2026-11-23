@@ -78,7 +78,12 @@ class SimulationWindow(TabWidget):
         # MASS CALCULATOR
         #
 
-        self.mass_calculator_vbox = VBoxTitleLayout('<Simulation> Mass Calculator', parent=self, add_stretch=True, popout_enable=True)
+        self.mass_calculator_vbox = VBoxTitleLayout(
+            '<Simulation> Mass Calculator',
+            parent=self,
+            add_stretch=True,
+            popout_enable=True
+        )
         self.mass_calculator_group_vbox = MassCalculatorVBoxLayout(self.calculators)
 
         # Stretch to bottom
@@ -95,7 +100,12 @@ class SimulationWindow(TabWidget):
         # TOF CALCULATOR
         #
 
-        self.tof_calculator_vbox = VBoxTitleLayout('<Simulation> TOF Calculator', parent=self, add_stretch=True, popout_enable=True)
+        self.tof_calculator_vbox = VBoxTitleLayout(
+            '<Simulation> TOF Calculator',
+            parent=self,
+            add_stretch=True,
+            popout_enable=True
+        )
         self.tof_calculator_group_vbox = TOFCalculatorVBoxLayout(self.calculators)
 
         # Stretch to bottom

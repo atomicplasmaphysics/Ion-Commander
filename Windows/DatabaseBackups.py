@@ -5,8 +5,8 @@ from typing import Callable
 from PyQt6.QtCore import QThread, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QTableWidget, QTableWidgetItem, QAbstractItemView, QHeaderView, QMessageBox,
-    QCheckBox, QLabel, QProgressBar
+    QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QTableWidget, QTableWidgetItem, QAbstractItemView, QHeaderView,
+    QMessageBox, QCheckBox, QLabel, QProgressBar
 )
 
 
@@ -151,7 +151,11 @@ class DatabaseBackupsDialog(QDialog):
         for backup in self.backups:
             row = self.table.rowCount()
             self.table.insertRow(row)
-            texts = (f'{backup.time:%Y-%m-%d %H:%M:%S}', sizeText(backup.size), str(backup.path.relative_to(self.backup.folder)))
+            texts = (
+                f'{backup.time:%Y-%m-%d %H:%M:%S}',
+                sizeText(backup.size),
+                str(backup.path.relative_to(self.backup.folder))
+            )
             for column, text in enumerate(texts):
                 self.table.setItem(row, column, QTableWidgetItem(text))
         self.table.resizeColumnsToContents()
@@ -185,7 +189,9 @@ class DatabaseBackupsDialog(QDialog):
 
         self.status_label.setText(text)
 
-        def finished(result):
+        def finished(result: object):
+            """The background work is done"""
+
             self.worker.wait()
             self.worker = None
             finished_function(result)
@@ -208,19 +214,32 @@ class DatabaseBackupsDialog(QDialog):
             self.status_label.setText('Cancelled, nothing was changed.')
             return
         self.status_label.setText(f'{title} {error}')
-        showMessageBox(None, QMessageBox.Icon.Critical, title, 'Nothing was changed, the current database is still used.', str(error))
+        showMessageBox(
+            None,
+            QMessageBox.Icon.Critical,
+            title,
+            'Nothing was changed, the current database is still used.',
+            str(error)
+        )
 
     def createBackup(self):
         """Creates a backup in the background"""
 
         def created(result: Path | Exception):
+            """Shows the created backup or the error"""
+
             if isinstance(result, Exception):
                 self._failed('Backup failed!', result)
                 return
             self.status_label.setText(f'Backup created and checked: {result.name} ({sizeText(result.stat().st_size)})')
             self.updateTable()
 
-        self._start('Creating backup, the logging continues meanwhile...', created, self.backup.create, self.checkbox_compress.isChecked())
+        self._start(
+            'Creating backup, the logging continues meanwhile...',
+            created,
+            self.backup.create,
+            self.checkbox_compress.isChecked()
+        )
 
     def cancel(self):
         """Cancels the running backup"""
@@ -238,9 +257,7 @@ class DatabaseBackupsDialog(QDialog):
         answer = QMessageBox.question(
             self,
             'Restore backup',
-            f'Replace the database by this backup?\n\n{backup.path.name}\nfrom {backup.time:%Y-%m-%d %H:%M:%S}\n\n'
-            'Everything logged after this backup will not be in the database anymore. '
-            'The current database is not deleted, it is moved into the backup folder and also listed here.',
+            f'Replace the database by this backup?\n\n{backup.path.name}\nfrom {backup.time:%Y-%m-%d %H:%M:%S}\n\nEverything logged after this backup will not be in the database anymore. The current database is not deleted, it is moved into the backup folder and also listed here.',
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No
         )
@@ -248,7 +265,12 @@ class DatabaseBackupsDialog(QDialog):
             return
 
         self.restore_source = backup.path
-        self._start('Preparing and checking the backup, the current database is not touched yet...', self.restorePrepared, self.backup.prepareRestore, backup.path)
+        self._start(
+            'Preparing and checking the backup, the current database is not touched yet...',
+            self.restorePrepared,
+            self.backup.prepareRestore,
+            backup.path
+        )
 
     def restorePrepared(self, result: Path | Exception):
         """

@@ -1,3 +1,5 @@
+from __future__ import annotations
+from typing import TYPE_CHECKING
 import json
 from datetime import datetime
 from pathlib import Path
@@ -6,7 +8,7 @@ from typing import Callable
 
 
 from PyQt6.QtCore import Qt, QTimer, QUrl
-from PyQt6.QtGui import QDesktopServices
+from PyQt6.QtGui import QDesktopServices, QCloseEvent
 from PyQt6.QtWidgets import (
     QBoxLayout, QSplitter, QWidget, QVBoxLayout, QHBoxLayout, QGroupBox, QLabel, QPushButton, QLineEdit, QMessageBox,
     QProgressBar
@@ -26,7 +28,10 @@ from Utility.Dialogs import showMessageBox
 from Utility.AutoReconnect import EventLog
 
 from Connection.Cobold import CoboldConnection, DAqState, buildMeasurementPath, findCoboldFolder
-from Connection.Threaded import ThreadedCoboldConnection, ThreadedDummyConnection
+from Connection.Threaded import ThreadedCoboldConnection
+
+if TYPE_CHECKING:
+    from Windows.Main import MainWindow
 
 
 class CoboldVBoxLayout(QVBoxLayout):
@@ -100,7 +105,8 @@ class CoboldVBoxLayout(QVBoxLayout):
             function=lambda: selectFolderDialog(None, 'Select the folder for the measurements') or None
         )
         self.file_path_folder.setToolTip('Folder in which the measurement folders are created')
-        self.file_path_folder.setPath(GlobalConf.settings.value(GlobalConf.cobold_measurement_folder_name, defaultValue='', type=str))
+        folder = GlobalConf.settings.value(GlobalConf.cobold_measurement_folder_name, defaultValue='', type=str)
+        self.file_path_folder.setPath(folder)
         self.file_path_folder.path_display.textChanged.connect(self.updatePreview)
         self.measurement_grid.addWidgets(QLabel('Folder'), (self.file_path_folder, 3))
 
@@ -110,10 +116,7 @@ class CoboldVBoxLayout(QVBoxLayout):
 
         self.label_preview = QLabel('')
         self.label_preview.setWordWrap(True)
-        self.label_preview.setToolTip(
-            'File of the next measurement. The naming format can be changed in Settings > Preferences > CoboldPC\n'
-            f'(folder: "{DefaultParams.cobold_folder_pattern}", file: "{DefaultParams.cobold_file_pattern}")'
-        )
+        self.label_preview.setToolTip(f'File of the next measurement. The naming format can be changed in Settings > Preferences > CoboldPC\n(folder: "{DefaultParams.cobold_folder_pattern}", file: "{DefaultParams.cobold_file_pattern}")')
         self.measurement_grid.addWidgets(QLabel('Next file'), (self.label_preview, 3))
 
         buttons = QHBoxLayout()
@@ -176,7 +179,7 @@ class CoboldVBoxLayout(QVBoxLayout):
         self.state_pending = True
         threaded.callback(self.setState, threaded.daqState())
 
-    def setState(self, state):
+    def setState(self, state: int | Exception):
         """Shows the state of CoboldPC"""
 
         self.state_pending = False
@@ -199,7 +202,9 @@ class CoboldVBoxLayout(QVBoxLayout):
         if threaded.isDummy():
             return
 
-        def started(result):
+        def started(result: bool | Exception):
+            """Shows if CoboldPC was started"""
+
             if isinstance(result, Exception):
                 showMessageBox(None, QMessageBox.Icon.Critical, 'CoboldPC', f'CoboldPC could not be started: {result}')
             elif result is False:
@@ -266,13 +271,23 @@ class CoboldVBoxLayout(QVBoxLayout):
         if self.device_wrapper.threaded_connection.isDummy():
             return
         if not self.file_path_folder.path:
-            showMessageBox(None, QMessageBox.Icon.Information, 'No folder', 'Please select a folder for the measurements first.')
+            showMessageBox(
+                None,
+                QMessageBox.Icon.Information,
+                'No folder',
+                'Please select a folder for the measurements first.'
+            )
             return
 
         try:
             lmf_file = self.nextFile()
         except (KeyError, ValueError, IndexError, FileExistsError) as error:
-            showMessageBox(None, QMessageBox.Icon.Warning, 'Invalid naming format', f'The file name could not be created: {error}')
+            showMessageBox(
+                None,
+                QMessageBox.Icon.Warning,
+                'Invalid naming format',
+                f'The file name could not be created: {error}'
+            )
             return
 
         GlobalConf.settings.setValue(GlobalConf.cobold_measurement_folder_name, self.file_path_folder.path)
@@ -295,12 +310,17 @@ class CoboldVBoxLayout(QVBoxLayout):
         threaded = self.device_wrapper.threaded_connection
         threaded.callback(self.measurementStarted, threaded.startMeasurement(str(lmf_file), self.line_comment.text()))
 
-    def measurementStarted(self, result):
+    def measurementStarted(self, result: object):
         """Called when CoboldPC started the measurement"""
 
         if isinstance(result, Exception):
             GlobalConf.logger.error(f'CoboldPC measurement could not be started: {result}')
-            showMessageBox(None, QMessageBox.Icon.Critical, 'Measurement not started', f'The measurement could not be started: {result}')
+            showMessageBox(
+                None,
+                QMessageBox.Icon.Critical,
+                'Measurement not started',
+                f'The measurement could not be started: {result}'
+            )
             self.measurement_file = None
             self.label_measurement.setText(f'Start failed: {result}')
             self.updateButtons()
@@ -347,7 +367,7 @@ class CoboldVBoxLayout(QVBoxLayout):
             return
         threaded.callback(self.measurementStopped, threaded.stopMeasurement())
 
-    def measurementStopped(self, result):
+    def measurementStopped(self, result: object):
         """Called when CoboldPC stopped the measurement"""
 
         if isinstance(result, Exception):
@@ -396,7 +416,7 @@ class MeasureWindow(TabWidget):
     :param metadata_function: function returning the settings of all devices
     """
 
-    def __init__(self, parent, metadata_function: Callable[[], dict] | None = None):
+    def __init__(self, parent: MainWindow, metadata_function: Callable[[], dict] | None = None):
         super().__init__(parent)
 
         self.main_layout = QBoxLayout(QBoxLayout.Direction.TopToBottom)
@@ -416,7 +436,7 @@ class MeasureWindow(TabWidget):
         self.cobold_parent.setLayout(self.cobold_vbox)
         self.splitter.addWidget(self.cobold_parent)
 
-    def closeEvent(self, event):
+    def closeEvent(self, event: QCloseEvent):
         """Closes the connection"""
         self.cobold_group_vbox.closeEvent()
 

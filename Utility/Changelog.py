@@ -1,6 +1,5 @@
 import re
 import subprocess
-import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -71,7 +70,7 @@ def createChangelog(commits: list[tuple[str, str, str, str]]) -> str:
         entries.append(entry)
 
     text = '# Changelog\n\n'
-    text += '*Automatically created from the commit messages with `python -m Utility.Changelog` - do not edit by hand.*\n\n'
+    text += '*Automatically created from the commit messages by Utility/Changelog.py - do not edit by hand.*\n\n'
 
     if pending:
         text += '## Unversioned changes\n\n'
@@ -92,19 +91,23 @@ def createChangelog(commits: list[tuple[str, str, str, str]]) -> str:
     return text
 
 
-def main(arguments: list[str]) -> int:
+def main(next_message_file: Path | None = None):
+    """
+    Writes CHANGELOG.md from the commit messages
+
+    :param next_message_file: file with the message of the next commit (added as newest entry), None: only the commits
+    """
+
     commits = readCommits()
 
-    if '--next-message' in arguments:
-        message_file = Path(arguments[arguments.index('--next-message') + 1])
-        message = message_file.read_text(encoding='utf-8').strip()
+    if next_message_file is not None:
+        message = Path(next_message_file).read_text(encoding='utf-8').strip()
         subject, _, body = message.partition('\n')
         commits.insert(0, ('next', datetime.now().strftime('%Y-%m-%d'), subject.strip(), body.strip()))
 
     CHANGELOG_FILE.write_text(createChangelog(commits), encoding='utf-8', newline='\r\n')
     print(f'Changelog with {len(commits)} commits written to {CHANGELOG_FILE}')
-    return 0
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv[1:]))
+    main()

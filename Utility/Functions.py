@@ -7,13 +7,15 @@ import numpy as np
 class CyclicList(list):
     """Cyclic list"""
 
-    def __getitem__(self, index):
+    def __getitem__(self, index: int) -> object:
+        """Element at the index modulo the length"""
+
         if not len(self):
             raise IndexError(f'Cannot access elements in an empty list')
         return super().__getitem__(index % len(self))
 
 
-def isSaneNumber(number) -> bool:
+def isSaneNumber(number: object) -> bool:
     """
     Returns True if number is a real, finite number (int/float/numpy number, not bool, not nan, not +-inf)
 
@@ -25,7 +27,7 @@ def isSaneNumber(number) -> bool:
     return isfinite(number)
 
 
-def saneOrDefault(number, default=None):
+def saneOrDefault(number: object, default: object = None) -> object:
     """
     Returns number if it is a sane number (see <isSaneNumber>), otherwise the default value
 
@@ -91,7 +93,7 @@ def getIntIfInt(number: float) -> float | int:
     return number
 
 
-def mergeArraysFirstColumn(arrays: list[np.ndarray], missing_value: float = np.nan, step: int = 1):
+def mergeArraysFirstColumn(arrays: list[np.ndarray], missing_value: float = np.nan, step: int = 1) -> np.ndarray:
     """
     Merge numpy arrays in one, where first column will be the same (only integer steps)
 
@@ -116,8 +118,12 @@ def mergeArraysFirstColumn(arrays: list[np.ndarray], missing_value: float = np.n
     return result
 
 
-def assertionTests():
+def main():
+    """Tests of the number functions"""
+
     def getPrefixTest():
+        """Tests of getPrefix"""
+
         assert getPrefix(1E-24) == (1, 'y')
         assert getPrefix(1E-21) == (1, 'z')
         assert getPrefix(1E-18) == (1, 'a')
@@ -138,6 +144,8 @@ def assertionTests():
         assert getPrefix(123456789) == (123.456789, 'M')
 
     def getSignificantDigitsTest():
+        """Tests of getSignificantDigits"""
+
         assert getSignificantDigits(10/9) == 1.11
         assert getSignificantDigits(10/8) == 1.25
         assert getSignificantDigits(10/7) == 1.43
@@ -157,6 +165,8 @@ def assertionTests():
         assert getSignificantDigits(10/2, digits=5) == 5
 
     def getIntIfIntTest():
+        """Tests of getIntIfInt"""
+
         assert getIntIfInt(1.0) == 1
         assert getIntIfInt(111.0) == 111
         assert getIntIfInt(1.1) == 1.1
@@ -168,4 +178,4 @@ def assertionTests():
 
 
 if __name__ == '__main__':
-    assertionTests()
+    main()
