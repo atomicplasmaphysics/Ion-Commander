@@ -1,9 +1,12 @@
+from __future__ import annotations
+from typing import TYPE_CHECKING
 from os import listdir, makedirs
 from os.path import join, abspath
 
 
 from PyQt6.QtWidgets import QSplitter, QWidget, QBoxLayout, QVBoxLayout, QPushButton, QLabel
 from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QCloseEvent
 
 
 from Config.GlobalConf import GlobalConf, DefaultParams
@@ -12,6 +15,9 @@ from Utility.Layouts import TabWidget, VBoxTitleLayout, ButtonGridLayout, TextEd
 from Utility.Dialogs import TipNameDialog
 
 
+if TYPE_CHECKING:
+    from Windows.Main import MainWindow
+
 class TipsWindow(TabWidget):
     """
     Widget for tip information
@@ -19,7 +25,7 @@ class TipsWindow(TabWidget):
     :param parent: parent widget
     """
 
-    def __init__(self, parent):
+    def __init__(self, parent: MainWindow):
         super().__init__(parent)
 
         self.main_layout = QBoxLayout(QBoxLayout.Direction.TopToBottom)
@@ -173,7 +179,7 @@ class TipsWindow(TabWidget):
         self.tip_editor.setDisabled(False)
         self.tip_editor.setToolTip('')
 
-    def closeEvent(self, event):
+    def closeEvent(self, event: QCloseEvent):
         """Save current tip editor"""
 
         if self.tip_editor_path:

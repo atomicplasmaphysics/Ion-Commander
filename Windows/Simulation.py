@@ -1,7 +1,10 @@
+from __future__ import annotations
+from typing import TYPE_CHECKING
 from os import listdir, path
 
 
 from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QCloseEvent
 from PyQt6.QtWidgets import QVBoxLayout, QHBoxLayout, QPushButton, QGridLayout, QSplitter, QWidget, QApplication
 
 
@@ -13,6 +16,9 @@ from Utility.FileDialogs import selectFolderDialog
 from Windows.SimulatonCalculator import SimulationCalculator, MassCalculatorVBoxLayout, TOFCalculatorVBoxLayout
 
 
+if TYPE_CHECKING:
+    from Windows.Main import MainWindow
+
 class SimulationWindow(TabWidget):
     """
     Widget for Simulation Evaluation
@@ -20,7 +26,7 @@ class SimulationWindow(TabWidget):
     :param parent: parent widget
     """
 
-    def __init__(self, parent):
+    def __init__(self, parent: MainWindow):
         super().__init__(parent)
 
         #
@@ -180,6 +186,6 @@ class SimulationWindow(TabWidget):
 
         QApplication.restoreOverrideCursor()
 
-    def closeEvent(self, event):
+    def closeEvent(self, event: QCloseEvent):
         """Save to global configuration"""
         GlobalConf.updateSimulationPathsParameter([del_item.path for del_item in self.list_folders.containedItems()])

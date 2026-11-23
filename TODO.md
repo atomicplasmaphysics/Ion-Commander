@@ -28,9 +28,9 @@
 - [x] Delay stage and calibration
 - [x] Electrometer, power meter, camera
 - [x] ScriptServer, script editor, Scripts tab
-- [ ] History, Measure/Cobold, Main and the rest
+- [x] History, Measure/Cobold, Main and the rest
 - [ ] ARIS
-- [ ] Test tools (`ARISTest`, `CameraSoak`, `Interlock`, `Requirements`, `Changelog`) as `main()` blocks, no `python -m`
+- [x] Test tools (`CameraSoak`, `Interlock`, `Requirements`, `Changelog`) as `main()` blocks, no `python -m` (ARISTest with ARIS)
 - [ ] Review every file together in PyCharm
 
 ## Safety (EBIS interlock)

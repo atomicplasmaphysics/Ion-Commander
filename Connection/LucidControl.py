@@ -104,20 +104,20 @@ class LucidControlConnection:
 
     class DeviceType(Enum):
         """Device types"""
-        NONE = (0x0000, "Not identified")
-        V0_5 = (0x1000, "0 V ~ 5 V")
-        V0_10 = (0x1001, "0 V ~ 10 V")
-        V0_12 = (0x1002, "0 V ~ 12 V")
-        V0_15 = (0x1003, "0 V ~ 15 V")
-        V0_20 = (0x1004, "0 V ~ 20 V")
-        V0_24 = (0x1005, "0 V ~ 24 V")
-        V5_5 = (0x1010, "-5 V ~ 5 V")
-        V10_10 = (0x1011, "-10 V ~ 10 V")
-        V12_12 = (0x1012, "-12 V ~ 12 V")
-        V15_15 = (0x1013, "-15 V ~ 15 V")
-        V20_20 = (0x1014, "-20 V ~ 20 V")
-        V24_24 = (0x1015, "-24 V ~ 24 V")
-        V0_20MA_500 = (0x1110, "0 A ~ 0.02 A")
+        NONE = (0x0000, 'Not identified')
+        V0_5 = (0x1000, '0 V ~ 5 V')
+        V0_10 = (0x1001, '0 V ~ 10 V')
+        V0_12 = (0x1002, '0 V ~ 12 V')
+        V0_15 = (0x1003, '0 V ~ 15 V')
+        V0_20 = (0x1004, '0 V ~ 20 V')
+        V0_24 = (0x1005, '0 V ~ 24 V')
+        V5_5 = (0x1010, '-5 V ~ 5 V')
+        V10_10 = (0x1011, '-10 V ~ 10 V')
+        V12_12 = (0x1012, '-12 V ~ 12 V')
+        V15_15 = (0x1013, '-15 V ~ 15 V')
+        V20_20 = (0x1014, '-20 V ~ 20 V')
+        V24_24 = (0x1015, '-24 V ~ 24 V')
+        V0_20MA_500 = (0x1110, '0 A ~ 0.02 A')
 
     def __init__(
         self,
@@ -137,17 +137,17 @@ class LucidControlConnection:
 
         self.serial: Serial | None = None
 
-    def __enter__(self):
+    def __enter__(self) -> 'LucidControlConnection':
         """Enter serial connection and clean possible outputs"""
         return self.open()
 
-    def open(self):
+    def open(self) -> 'LucidControlConnection':
         """Opens the connection"""
         self.serial = Serial(self.comport, baudrate=self.baudrate, timeout=self.timeout)
         self.identify()
         return self
 
-    def __exit__(self, exception_type, exception_value, exception_traceback):
+    def __exit__(self, exception_type: type | None, exception_value: Exception | None, exception_traceback: object):
         """Closes the connection"""
         self.close()
 
@@ -254,7 +254,7 @@ class LucidControlConnection:
             raise ValueError(f'Channel {channel} out of range, must be in [0-{self.channels}]')
 
         data_write = bytearray()
-        data_write += bytearray(struct.pack("<H", p_addr))
+        data_write += bytearray(struct.pack('<H', p_addr))
 
         return self.query(self.OpCode.GETPARAM, channel, 0, data=data_write)
 
@@ -307,11 +307,11 @@ class LucidControlConnection:
 
         query = self.query(self.OpCode.GETID, 0, options)
         self.id.set(
-            revision_fw=struct.unpack("<H", query[0:2])[0],
-            revision_hw=struct.unpack("B", query[2:3])[0],
-            device_class=struct.unpack("<H", query[3:5])[0],
-            device_type=struct.unpack("<H", query[5:7])[0],
-            device_snr=struct.unpack("<I", query[7:11])[0]
+            revision_fw=struct.unpack('<H', query[0:2])[0],
+            revision_hw=struct.unpack('B', query[2:3])[0],
+            device_class=struct.unpack('<H', query[3:5])[0],
+            device_type=struct.unpack('<H', query[5:7])[0],
+            device_snr=struct.unpack('<I', query[7:11])[0]
         )
 
     def serialNumberGet(self) -> int:
@@ -357,7 +357,7 @@ class LucidControlConnection:
         if channel >= self.channels:
             raise ValueError(f'Channel {channel} out of range, must be in [0-{self.channels}]')
         query = self.query(self.OpCode.GETIO, channel, 0x1D)  # 0x1D is opcode for 4 byte voltage value
-        return struct.unpack("<i", query)[0] / 1000000.0
+        return struct.unpack('<i', query)[0] / 1000000.0
 
     def ioGroupGet(self, channels: tuple[bool, ...]) -> tuple[float, ...]:
         """Return voltage for multiple channels"""
@@ -384,7 +384,7 @@ class LucidControlConnection:
             if not channel:
                 output.append(0)
                 continue
-            output.append(struct.unpack("<i", query[4 * j: 4 * (j + 1)])[0] / 1000000.0)
+            output.append(struct.unpack('<i', query[4 * j: 4 * (j + 1)])[0] / 1000000.0)
             j = j + 1
 
         return tuple(output)
@@ -392,7 +392,7 @@ class LucidControlConnection:
     def valueGet(self, channel: int) -> int:
         """Returns the configuration parameter 'Value' for one channel"""
         data = self.parameterGet(self.ParamAddress.VALUE, channel)
-        return struct.unpack("<H", data)[0]
+        return struct.unpack('<H', data)[0]
 
     def modeSet(self, channel: int, mode: int, persistent: bool = False) -> bool:
         """Sets the mode for one channel"""
@@ -415,7 +415,7 @@ class LucidControlConnection:
         """Sets the number of samples for one channel"""
         if sample_number < 0:
             raise ValueError('Sample number must be above 0')
-        data = bytearray(struct.pack("<H", sample_number))
+        data = bytearray(struct.pack('<H', sample_number))
         return self.parameterSet(self.ParamAddress.NR_SAMPLES, channel, persistent, data=data)
 
     def sampleNumberSetDefault(self, channel: int, persistent: bool = False) -> bool:
@@ -428,13 +428,13 @@ class LucidControlConnection:
         if not data:
             return 0
         else:
-            return struct.unpack("<H", data)[0]
+            return struct.unpack('<H', data)[0]
 
     def offsetSet(self, channel: int, offset: int, persistent: bool = False) -> bool:
         """Sets the offset for one channel"""
         if offset < -pow(2, 15) or offset >= pow(2, 16):
             raise ValueError('Offset out of range [-2^15 to 2^16] are allowed')
-        data = bytearray(struct.pack("<h", offset))
+        data = bytearray(struct.pack('<h', offset))
         return self.parameterSet(self.ParamAddress.OFFSET, channel, persistent, data=data)
 
     def offsetSetDefault(self, channel: int, persistent: bool = False) -> bool:
@@ -447,10 +447,12 @@ class LucidControlConnection:
         if not data:
             return 0
         else:
-            return struct.unpack("<H", data)[0]
+            return struct.unpack('<H', data)[0]
 
 
 def main():
+    """Reads the voltages of all channels"""
+
     with LucidControlConnection('COM3') as lc:
         print(lc.ioGet(0))
         print(lc.ioGet(1))

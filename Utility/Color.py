@@ -51,9 +51,11 @@ def brightingColor(color: str) -> str:
     r, g, b = hexToRgb(color)
 
     def normalise(x: float) -> float:
+        """Color value 0-255 to 0-1"""
         return x / 255.0
 
     def deNormalise(x: float) -> int:
+        """Color value 0-1 to 0-255"""
         return int(x * 255.0)
 
     (h, l, s) = rgb_to_hls(normalise(r), normalise(g), normalise(b))

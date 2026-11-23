@@ -1,9 +1,11 @@
 import warnings
+import sys
+from os import listdir
 
 
 import numpy as np
 
-from PyQt6.QtWidgets import QVBoxLayout
+from PyQt6.QtWidgets import QVBoxLayout, QApplication, QMainWindow, QWidget
 
 
 from Utility.Layouts import DoubleSpinBox, SpinBox, SpinBoxRange, ComboBox, InputHBoxLayout
@@ -358,47 +360,44 @@ class TOFCalculatorVBoxLayout(QVBoxLayout):
         self.simulation_selection.setCurrentIndex(0)
 
 
-def simulation_calculator_test():
+class MassCalculatorWindow(QMainWindow):
+    """Window with the mass calculator of all simulations in a folder"""
+
+    def __init__(self, folder: str = 'D:\\Simion\\LSD - mit DTs\\mass_sweep'):
+        super().__init__()
+
+        calculators = dict()
+        for file in listdir(folder):
+            path = f'{folder}\\{file}'
+            try:
+                calculators[path] = SimulationCalculator(path)
+            except ValueError:
+                pass
+
+        central_widget = QWidget()
+        layout = MassCalculatorVBoxLayout()
+        central_widget.setLayout(layout)
+        layout.updateCalculators(calculators)
+        self.setCentralWidget(central_widget)
+
+
+def showMassCalculatorWindow():
+    """Shows the mass calculator of all simulations in a folder"""
+
+    app = QApplication(sys.argv)
+    main_window = MassCalculatorWindow()
+    main_window.show()
+    sys.exit(app.exec())
+
+
+def main():
+    """Prints the time of flight of the masses 1 to 999 of one simulation"""
+
     file = 'D:\\Simion\\LSD - mit DTs\\mass_sweep\\with DT (6500,-1850,-1850,-1950).txt'
     calculator = SimulationCalculator(file)
     for mass in range(1, 1000):
         print(f'{mass}: {calculator.getTofMean(mass)},')
 
 
-def main():
-    import sys
-    from os import listdir
-
-    from PyQt6.QtWidgets import QApplication, QMainWindow, QWidget
-
-    class MainWindow(QMainWindow):
-        def __init__(self):
-            super().__init__()
-
-            calculators = dict()
-            folder = 'D:\\Simion\\LSD - mit DTs\\mass_sweep'
-            files = listdir(folder)
-            for file in files:
-                path = f'{folder}\\{file}'
-                try:
-                    calculator = SimulationCalculator(path)
-                    calculators[path] = calculator
-                except ValueError:
-                    pass
-
-            central_widget = QWidget()
-            layout = MassCalculatorVBoxLayout()
-            # layout = TOFCalculatorVBoxLayout()
-            central_widget.setLayout(layout)
-            layout.updateCalculators(calculators)
-            self.setCentralWidget(central_widget)
-
-    app = QApplication(sys.argv)
-    main_window = MainWindow()
-    main_window.show()
-    sys.exit(app.exec())
-
-
 if __name__ == '__main__':
-    simulation_calculator_test()
-    #main()
+    main()

@@ -1,3 +1,5 @@
+from __future__ import annotations
+from typing import TYPE_CHECKING
 from copy import copy
 
 
@@ -15,6 +17,9 @@ from Utility.Fitting import getFileData, FitMethod, fittingFunctionsSingle, fitt
 from Utility.Icons import getIcon
 
 
+if TYPE_CHECKING:
+    from Windows.Main import MainWindow
+
 class AnalyseWindow(TabWidget):
     """
     Widget for Analysis
@@ -22,7 +27,7 @@ class AnalyseWindow(TabWidget):
     :param parent: parent widget
     """
 
-    def __init__(self, parent):
+    def __init__(self, parent: MainWindow):
         super().__init__(parent)
 
         #

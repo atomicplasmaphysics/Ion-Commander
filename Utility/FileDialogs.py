@@ -1,12 +1,12 @@
 from PyQt6.QtCore import QDir, QFileInfo
-from PyQt6.QtWidgets import QFileDialog
+from PyQt6.QtWidgets import QFileDialog, QWidget
 
 
 def selectFileDialog(
-    parent,
+    parent: QWidget | None,
     for_saving: bool,
     instruction: str,
-    start_dir: str = None,
+    start_dir: str | None = None,
     file_filter: str = '',
     multiple: bool = False
 ) -> None | str | list[str]:
@@ -52,9 +52,9 @@ def selectFileDialog(
 
 
 def selectFolderDialog(
-    parent,
+    parent: QWidget | None,
     instruction: str,
-    start_dir: str = None
+    start_dir: str | None = None
 ) -> str:
     """
     Dialog window for selecting a folder

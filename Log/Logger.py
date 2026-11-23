@@ -2,6 +2,7 @@ import logging
 import logging.config
 import logging.handlers
 from contextlib import contextmanager
+from typing import Iterator
 import json
 from pathlib import Path
 from os import makedirs
@@ -31,7 +32,7 @@ class CustomFormatter(logging.Formatter):
         logging.CRITICAL: bold_red + format + reset
     }
 
-    def format(self, record):
+    def format(self, record: logging.LogRecord) -> str:
         """Returns formatted record"""
 
         log_fmt = self.FORMATS.get(record.levelno)
@@ -58,7 +59,7 @@ def setupLogging(level: int = logging.WARNING):
 
 
 @contextmanager
-def matplotlibLogLevel(level):
+def matplotlibLogLevel(level: int) -> Iterator[None]:
     """
     Contextmanager for matplotlib log levels
 

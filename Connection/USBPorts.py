@@ -61,7 +61,7 @@ class COMConnection:
         baudrate: int = 9600,
         echo: bool = True,
         cleaning: bool = True,
-        tx_term = '\r\n',
+        tx_term: str = '\r\n',
         auto_tx_term: bool = True,
         init_sleep: int = 0,
         debug: bool = False
@@ -79,11 +79,11 @@ class COMConnection:
 
         self.serial: Serial | None = None
 
-    def __enter__(self):
+    def __enter__(self) -> 'COMConnection':
         """Enter serial connection and clean possible outputs"""
         return self.open()
 
-    def open(self):
+    def open(self) -> 'COMConnection':
         """Opens the connection"""
         if self.serial is None:
             if self.comport != 'virtual':
@@ -96,7 +96,7 @@ class COMConnection:
         self.clean()
         return self
 
-    def __exit__(self, exception_type, exception_value, exception_traceback):
+    def __exit__(self, exception_type: type | None, exception_value: Exception | None, exception_traceback: object):
         """Clean possible outputs and close connection"""
         self.close()
 
@@ -179,6 +179,8 @@ class COMConnection:
 
 
 def main():
+    """Lists the comports"""
+
     for comport in getComports():
         print(comport)
 

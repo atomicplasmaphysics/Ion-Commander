@@ -1,3 +1,4 @@
+from __future__ import annotations
 from typing import TYPE_CHECKING
 from warnings import simplefilter
 
@@ -203,7 +204,7 @@ class FitMethod:
     title = 'No fit'
     tooltip = 'No fit at all'
 
-    def __init__(self, parent, no_qt: bool = False):
+    def __init__(self, parent: MainWindow, no_qt: bool = False):
         self.parent: MainWindow = parent
         self.no_qt = no_qt
         if self.no_qt:
@@ -236,7 +237,7 @@ class FitMethod:
         pass
 
     @staticmethod
-    def fitFunction(xdata, *args) -> np.ndarray:
+    def fitFunction(xdata: np.ndarray, *args) -> np.ndarray:
         """
         Fitting function
 
@@ -268,7 +269,7 @@ class FitGaussRange(FitMethod):
     title = 'Gauss (range)'
     tooltip = 'Makes Gaussian fit in given range'
 
-    def __init__(self, parent, **kwargs):
+    def __init__(self, parent: MainWindow, **kwargs):
         super().__init__(parent, **kwargs)
 
         if not self.no_qt:
@@ -300,7 +301,7 @@ class FitGaussRange(FitMethod):
         self.bars[1].setBounds((self.bars[0].value(), xrange[1]))
 
     @staticmethod
-    def fitFunction(xdata, sigma: float, mu: float, c: float) -> np.ndarray:
+    def fitFunction(xdata: np.ndarray, sigma: float, mu: float, c: float) -> np.ndarray:
         """
         Fitting function
 
@@ -370,7 +371,7 @@ class FitGaussCenter(FitMethod):
     title = 'Gauss (center)'
     tooltip = 'Makes Gaussian fit with provided center'
 
-    def __init__(self, parent, **kwargs):
+    def __init__(self, parent: MainWindow, **kwargs):
         super().__init__(parent, **kwargs)
 
         if not self.no_qt:
@@ -400,7 +401,7 @@ class FitGaussCenter(FitMethod):
         self.bars[0].setBounds((xrange[0], xrange[1]))
 
     @staticmethod
-    def fitFunction(xdata, sigma: float, mu: float, c: float) -> np.ndarray:
+    def fitFunction(xdata: np.ndarray, sigma: float, mu: float, c: float) -> np.ndarray:
         """
         Fitting function
 
@@ -495,7 +496,7 @@ class FitLogNormRange(FitMethod):
     # start values for sigma (skewness) that are tried
     sigma_starts = (0.05, 0.15, 0.3, 0.6, 1.0)
 
-    def __init__(self, parent, **kwargs):
+    def __init__(self, parent: MainWindow, **kwargs):
         super().__init__(parent, **kwargs)
 
         if not self.no_qt:
@@ -529,7 +530,7 @@ class FitLogNormRange(FitMethod):
         self.bars[1].setBounds((self.bars[0].value(), xrange[1]))
 
     @staticmethod
-    def fitFunction(xdata, sigma: float, mu: float, x0: float, c: float) -> np.ndarray:
+    def fitFunction(xdata: np.ndarray, sigma: float, mu: float, x0: float, c: float) -> np.ndarray:
         """
         Fitting function
 
@@ -645,7 +646,7 @@ class FitCountsRange(FitMethod):
     title = 'Counts (range)'
     tooltip = 'Counts in given range'
 
-    def __init__(self, parent, **kwargs):
+    def __init__(self, parent: MainWindow, **kwargs):
         super().__init__(parent, **kwargs)
 
         if not self.no_qt:
@@ -705,7 +706,7 @@ class FitGaussCountsRange(FitMethod):
     title = 'Gauss & Count (range)'
     tooltip = 'Makes Gaussian fit in given range and also outputs counts'
 
-    def __init__(self, parent, **kwargs):
+    def __init__(self, parent: MainWindow, **kwargs):
         super().__init__(parent, **kwargs)
 
         if not self.no_qt:
@@ -738,7 +739,7 @@ class FitGaussCountsRange(FitMethod):
         self.bars[1].setBounds((self.bars[0].value(), xrange[1]))
 
     @staticmethod
-    def fitFunction(xdata, sigma: float, mu: float, c: float) -> np.ndarray:
+    def fitFunction(xdata: np.ndarray, sigma: float, mu: float, c: float) -> np.ndarray:
         """
         Fitting function
 
@@ -810,7 +811,7 @@ class FitBarsX(FitMethod):
     title = 'Bars (range)'
     tooltip = 'Get x values of bars'
 
-    def __init__(self, parent, **kwargs):
+    def __init__(self, parent: MainWindow, **kwargs):
         super().__init__(parent, **kwargs)
 
         if not self.no_qt:

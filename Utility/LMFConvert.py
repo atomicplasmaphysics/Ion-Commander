@@ -1,9 +1,10 @@
 from typing import BinaryIO
 from datetime import datetime
 import struct
+from time import time
 
 
-def bits_to_dec(bits: list[bool]) -> int:
+def bitsToDec(bits: list[bool]) -> int:
     """Convert bits array to integer"""
     number = 0
     for i, bit in enumerate(bits):
@@ -13,7 +14,7 @@ def bits_to_dec(bits: list[bool]) -> int:
     return number
 
 
-def dec_to_bits(number: int, bits: int) -> list[bool]:
+def decToBits(number: int, bits: int) -> list[bool]:
     """Converts integer to bits array"""
     if number < 0:
         raise ValueError('Number must be non-negative')
@@ -22,25 +23,25 @@ def dec_to_bits(number: int, bits: int) -> list[bool]:
     return [bool((number >> i) & 1) for i in range(bits - 1, -1, -1)]
 
 
-def read_bits(file: BinaryIO, number_of_bytes: int) -> list[bool]:
+def readBits(file: BinaryIO, number_of_bytes: int) -> list[bool]:
     """Reads number of bytes and returns list of int"""
     bits_total = []
     for _ in range(number_of_bytes):
-        bits_total.extend(dec_to_bits(read_bytes(file, 1), 8))
+        bits_total.extend(decToBits(readBytes(file, 1), 8))
     return bits_total
 
 
-def read_double(file: BinaryIO) -> float:
+def readDouble(file: BinaryIO) -> float:
     """Reads double from file"""
     return struct.unpack('d', file.read(8))[0]
 
 
-def read_bool(file: BinaryIO) -> bool:
+def readBool(file: BinaryIO) -> bool:
     """Reads bool from file"""
     return bool(struct.unpack('B', file.read(1))[0])
 
 
-def read_bytes(file: BinaryIO, number_of_bytes: int, byte_char: str = '') -> int:
+def readBytes(file: BinaryIO, number_of_bytes: int, byte_char: str = '') -> int:
     """Reads bytes from file"""
 
     byte_chars = {
@@ -58,25 +59,26 @@ def read_bytes(file: BinaryIO, number_of_bytes: int, byte_char: str = '') -> int
     return struct.unpack(byte_char, file.read(number_of_bytes))[0]
 
 
-def read_char(file: BinaryIO, errors: str = 'ignore') -> str:
+def readChar(file: BinaryIO, errors: str = 'ignore') -> str:
     """Reads character from file"""
     return file.read(1).decode(errors=errors)
 
 
-def read_Cstring(file: BinaryIO, errors: str = 'ignore') -> str:
+def readCString(file: BinaryIO, errors: str = 'ignore') -> str:
     """Reads CString from file"""
-    return read_string(file, length_bits=1, errors=errors)
+    return readString(file, length_bits=1, errors=errors)
 
 
-def read_string(file: BinaryIO, length_bits: int = 4, errors: str = 'ignore') -> str:
+def readString(file: BinaryIO, length_bits: int = 4, errors: str = 'ignore') -> str:
     """Reads CString from file"""
     string = ''
-    for _ in range(read_bytes(file, length_bits)):
-        string += read_char(file, errors=errors)
+    for _ in range(readBytes(file, length_bits)):
+        string += readChar(file, errors=errors)
     return string
 
 
 class TDC:
+    """Settings of the TDC in the header of a LMF file"""
 
     def __init__(self):
 
@@ -131,17 +133,17 @@ class TDC:
     def _readTDC8HP(self, file: BinaryIO):
         """Reads TDC data from TDC8HP"""
 
-        self.frequency = read_double(file)
-        self.IOAddress = read_bytes(file, 4)
-        self.timestampFormat = read_bytes(file, 4)
+        self.frequency = readDouble(file)
+        self.IOAddress = readBytes(file, 4)
+        self.timestampFormat = readBytes(file, 4)
 
-        self.DAQInfo = read_string(file)
+        self.DAQInfo = readString(file)
 
         if self.DAQVersion > 20080000:
             self.UserHeaderVersion = 4
 
         if self.UserHeaderVersion >= 1:
-            self.LMFVersion = read_bytes(file, 4)
+            self.LMFVersion = readBytes(file, 4)
             if self.LMFVersion == 8:
                 self.UserHeaderVersion = 5
             elif self.LMFVersion == 9:
@@ -152,46 +154,48 @@ class TDC:
                 self.UserHeaderVersion = 8
 
         if self.UserHeaderVersion >= 7:
-            self._readTDC8HP_LMFV_10(file)
+            self._readTDC8HPLMFV10(file)
         else:
             raise NotImplementedError(f'Not implemented for UserHeaderVersion of {self.UserHeaderVersion} yet.')
 
         self._Initialized = True
 
-    def _readTDC8HP_LMFV_10(self, file: BinaryIO):
+    def _readTDC8HPLMFV10(self, file: BinaryIO):
         """Reads TDC data from TDC8HP for LMF Version 10"""
 
         if self.ignore_DAQ:
-            for _ in range(read_bytes(file, 4)):
-                file.seek(file.tell() + 4 + read_bytes(file, 4))
+            for _ in range(readBytes(file, 4)):
+                file.seek(file.tell() + 4 + readBytes(file, 4))
         else:
-            for _ in range(read_bytes(file, 4)):
-                self.DAQSourceCode_list.append(read_string(file))
+            for _ in range(readBytes(file, 4)):
+                self.DAQSourceCode_list.append(readString(file))
 
-        self.timeReference = read_bytes(file, 4)
-        self.TDCResolution = read_double(file)
-        self.TDCDataType = read_bytes(file, 4)
-        self.NumberOfChannels = read_bytes(file, 8)
-        self.maxNumberOfHits = read_bytes(file, 8)
-        self.DataFormatUserHeader = read_bytes(file, 4)
+        self.timeReference = readBytes(file, 4)
+        self.TDCResolution = readDouble(file)
+        self.TDCDataType = readBytes(file, 4)
+        self.NumberOfChannels = readBytes(file, 8)
+        self.maxNumberOfHits = readBytes(file, 8)
+        self.DataFormatUserHeader = readBytes(file, 4)
 
-        self.NoConfigFileRead = read_bool(file)
-        self.RisingEnable = read_bytes(file, 8)
-        self.FallingEnable = read_bytes(file, 8)
-        self.TriggerEdge = read_bytes(file, 4)
-        self.TriggerChannel = read_bytes(file, 4)
-        self.OutputLevel = read_bool(file)
-        self.GroupingEnable = read_bool(file)
-        self.AllowOverlap = read_bool(file)
-        self.TriggerDeadTime = read_double(file)
-        self.GroupRangeStart = read_double(file)
-        self.GroupRangeEnd = read_double(file)
-        self.ExternalClock = read_bool(file)
-        self.OutputRollOvers = read_bool(file)
+        self.NoConfigFileRead = readBool(file)
+        self.RisingEnable = readBytes(file, 8)
+        self.FallingEnable = readBytes(file, 8)
+        self.TriggerEdge = readBytes(file, 4)
+        self.TriggerChannel = readBytes(file, 4)
+        self.OutputLevel = readBool(file)
+        self.GroupingEnable = readBool(file)
+        self.AllowOverlap = readBool(file)
+        self.TriggerDeadTime = readDouble(file)
+        self.GroupRangeStart = readDouble(file)
+        self.GroupRangeEnd = readDouble(file)
+        self.ExternalClock = readBool(file)
+        self.OutputRollOvers = readBool(file)
 
         # TODO: maybe also get other parameters if needed
 
-    def __repr__(self):
+    def __repr__(self) -> str:
+        """Settings as text"""
+
         if not self._Initialized:
             raise RuntimeError('TDC not initialized yet')
         output_dict = {
@@ -226,6 +230,7 @@ class TDC:
 
 
 class LM:
+    """Reader of LMF files of CoboldPC (header and events)"""
 
     def __init__(self):
 
@@ -275,51 +280,51 @@ class LM:
         try:
             with open(self._filepath, 'rb') as file:
                 # get general header
-                self.HeaderVersion = read_bytes(file, 4)
+                self.HeaderVersion = readBytes(file, 4)
                 self._updateHeaderVersion()
-                self.DataFormat = read_bytes(file, 4)
-                self.NumberOfCoordinates = read_bytes(file, self.int_size)
-                self.HeaderSize = read_bytes(file, self.int_size)
-                self.UserHeaderSize = read_bytes(file, self.int_size)
-                self.NumberOfEvents = read_bytes(file, self.int_size)
+                self.DataFormat = readBytes(file, 4)
+                self.NumberOfCoordinates = readBytes(file, self.int_size)
+                self.HeaderSize = readBytes(file, self.int_size)
+                self.UserHeaderSize = readBytes(file, self.int_size)
+                self.NumberOfEvents = readBytes(file, self.int_size)
 
                 file.read(4)
-                self.StartTime = read_bytes(file, 4)
+                self.StartTime = readBytes(file, 4)
                 file.read(4)
 
                 file.read(4)
-                self.StopTime = read_bytes(file, 4)
+                self.StopTime = readBytes(file, 4)
                 file.read(4)
 
-                self.VersionString = read_Cstring(file)
-                self.FilePathName = read_Cstring(file)
-                self.Comment = read_Cstring(file)
+                self.VersionString = readCString(file)
+                self.FilePathName = readCString(file)
+                self.Comment = readCString(file)
 
                 # CCF history strings
                 if self.CCFHistory:
-                    for _ in range(read_bytes(file, 4)):
-                        self.CCFHistory_list.append(read_string(file))
+                    for _ in range(readBytes(file, 4)):
+                        self.CCFHistory_list.append(readString(file))
 
                 # DAN source code strings
                 if self.DANSourceCode:
                     if ignore_DAN:
-                        for _ in range(read_bytes(file, 4)):
-                            file.seek(file.tell() + 4 + read_bytes(file, 4))
+                        for _ in range(readBytes(file, 4)):
+                            file.seek(file.tell() + 4 + readBytes(file, 4))
                     else:
-                        for _ in range(read_bytes(file, 4)):
-                            self.DANSourceCode_list.append(read_string(file))
+                        for _ in range(readBytes(file, 4)):
+                            self.DANSourceCode_list.append(readString(file))
 
                 # Sanity check
                 if self.int_size == 8:
-                    self.HeaderVersion = read_bytes(file, 4)
-                user_header_size_sanity = read_bytes(file, self.int_size)
+                    self.HeaderVersion = readBytes(file, 4)
+                user_header_size_sanity = readBytes(file, self.int_size)
 
                 if user_header_size_sanity != self.UserHeaderSize:
                     raise ValueError('Something is wrong in the user data section...')
 
                 # DAQ information
-                self.DAQVersion = read_bytes(file, 4)
-                self.DAQID = read_bytes(file, 4)
+                self.DAQVersion = readBytes(file, 4)
+                self.DAQID = readBytes(file, 4)
 
                 # TDC stuff
                 self.TDC.readTDC(file, self.DAQVersion, self.DAQID, ignore_DAQ)
@@ -330,22 +335,22 @@ class LM:
         except (FileNotFoundError, OSError):
             raise FileNotFoundError(f'File "{self._filepath}" could not be opened or found.')
 
-    def _readEventTDC8HPRawFormatNoGroupingNewUserHeaderLMFV11(self, file: BinaryIO):
+    def _readEventTDC8HPRawFormatNoGroupingNewUserHeaderLMFV11(self, file: BinaryIO) -> bool:
         """Read next event from file"""
         # TODO: not implemented fully yet - probably never needed since python would be too slow for reading anyways
 
         try:
             start_tell = file.tell()
 
-            bits = read_bits(file, read_bytes(file, 4) * 4)
+            bits = readBits(file, readBytes(file, 4) * 4)
             # TODO: do something with bits
 
-            changed_mask_read = read_bytes(file, 4)
+            changed_mask_read = readBytes(file, 4)
             if changed_mask_read:
                 for _ in range(32):
-                    read_double(file)
+                    readDouble(file)
 
-            for _ in range(read_bytes(file, 4)):
+            for _ in range(readBytes(file, 4)):
                 file.read(1)
 
             self._EventOffset += file.tell() - start_tell
@@ -354,7 +359,7 @@ class LM:
         except struct.error:
             return False
 
-    def readEvent(self):
+    def readEvent(self) -> bool:
         """Read next event from file"""
         # TODO: not implemented fully yet - probably never needed since python would be too slow for reading anyways
 
@@ -393,14 +398,14 @@ class LM:
         if not isinstance(self.HeaderVersion, int):
             raise ValueError('HeaderVersion has not yet been set')
 
-        header_bits = dec_to_bits(self.HeaderVersion, 32)
+        header_bits = decToBits(self.HeaderVersion, 32)
 
         self.DAQSourceCode = header_bits[31]
         self.DANSourceCode = header_bits[30]
         self.CCFHistory = header_bits[29]
 
         # get actual header version
-        actual_version = bits_to_dec(header_bits[3:])
+        actual_version = bitsToDec(header_bits[3:])
         if actual_version == 0 or actual_version == 0x74656:
             self.int_size = 4
         elif actual_version == 0x74657:
@@ -408,7 +413,9 @@ class LM:
         else:
             raise NotImplementedError(f'Unknown version with LMHeaderVersion = {hex(actual_version)}')
 
-    def __repr__(self):
+    def __repr__(self) -> str:
+        """Settings as text"""
+
         if not self._Initialized:
             raise RuntimeError('LM not initialized yet')
         output_dict = {
@@ -434,7 +441,7 @@ class LM:
 
 
 def main():
-    from time import time
+    """Reads the header and all events of a LMF file"""
 
     lm = LM()
     lm.readLMF(f'C:/Users/Alex/Uni/TU/Doktorat/Laser/Messungen/240618_Equal_inputs/from_picoTimingDiscriminator_16ns_100s.lmf', ignore_DAN=True, ignore_DAQ=True)

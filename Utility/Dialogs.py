@@ -6,7 +6,9 @@ from re import match
 
 
 from PyQt6.QtCore import Qt, QThreadPool, QObject, QRunnable, pyqtSignal, pyqtSlot, QProcess, QDir
-from PyQt6.QtWidgets import QDialog, QVBoxLayout, QLabel, QPushButton, QCheckBox, QHBoxLayout, QWidget, QProgressBar, QTextEdit, QMessageBox
+from PyQt6.QtWidgets import (
+    QDialog, QVBoxLayout, QLabel, QPushButton, QCheckBox, QHBoxLayout, QWidget, QProgressBar, QTextEdit, QMessageBox
+)
 from PyQt6.QtGui import QFont
 
 
@@ -16,7 +18,7 @@ from Utility.LMFConvert import LM
 
 
 def showMessageBox(
-    parent,
+    parent: QWidget | None,
     icon: QMessageBox.Icon,
     window_title: str,
     text: str,
@@ -25,7 +27,7 @@ def showMessageBox(
     standard_buttons: QMessageBox.StandardButton = QMessageBox.StandardButton.Ok,
     check_box_text: str = '',
     expand_details: bool = False
-):
+) -> tuple[QMessageBox, int]:
     """
     Displays message box
 
@@ -138,7 +140,7 @@ class LMFDialog(QDialog):
 
             result = pyqtSignal(object)
 
-        def __init__(self, filename):
+        def __init__(self, filename: str):
             super().__init__()
             self.filename = filename
             self.signals = self.WorkerSignals()
@@ -268,7 +270,7 @@ class LMFDialog(QDialog):
         except (ValueError, IndexError):
             pass
 
-    def _processError(self, error):
+    def _processError(self, error: QProcess.ProcessError | int):
         """Converting process had error"""
 
         if isinstance(error, int):
