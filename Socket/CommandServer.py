@@ -15,9 +15,8 @@ from Utility.AutoReconnect import EventLog
 
 from Connection.Threaded import (
     ThreadedISEGConnection, ThreadedThyracontConnection, ThreadedTPG300Connection, ThreadedMixedPressureConnection,
-    ThreadedMonacoConnection, ThreadedTLPMxConnection, ThreadedCameraConnection, ThreadedCoboldConnection, ThreadedKeithleyConnection,
-    ThreadedAdjustableDelayStage,
-    ThreadedDummyConnection
+    ThreadedMonacoConnection, ThreadedTLPMxConnection, ThreadedCameraConnection, ThreadedCoboldConnection,
+    ThreadedKeithleyConnection, ThreadedAdjustableDelayStage, ThreadedDummyConnection, ThreadedConnection
 )
 from Connection.ISEG import ISEGConnection
 from Connection.Thyracont import ThyracontConnection
@@ -76,7 +75,7 @@ class DeviceWrapper:
     # class of the device connection: its functions can be called by scripts (autocomplete of the script editor)
     connection_class: type | None = None
 
-    def __init__(self, threaded_connection = None):
+    def __init__(self, threaded_connection: ThreadedConnection | None = None):
         if threaded_connection is None:
             threaded_connection = ThreadedDummyConnection()
 
@@ -341,7 +340,7 @@ class CommandServer(QObject):
                 daemon=self.daemonic
             ).start()
 
-    def handleClient(self, client_socket: socket, client_address):
+    def handleClient(self, client_socket: socket, client_address: tuple[str, int]):
         """Handle client commands"""
 
         with self.clients_lock:
@@ -372,7 +371,7 @@ class CommandServer(QObject):
                     commands
                 )
 
-    def _handleClient(self, client_socket: socket, client_address) -> int:
+    def _handleClient(self, client_socket: socket, client_address: tuple[str, int]) -> int:
         """Handle client commands (loop until the client disconnects), returns the number of received commands"""
 
         commands = 0
@@ -408,7 +407,7 @@ class CommandServer(QObject):
         help_msg = 'Call Server via DEVICE:func(args), where the function and its arguments match the Classes in the Connection-folder\nCall DEVICE to see if device is connected\nReturns STATE:answer where STATE is a single digit (0=no error, all else=error)'
         self.answerCmd(help_msg, client_socket)
 
-    def answerCmd(self, answer, client_socket: socket, state: int = None):
+    def answerCmd(self, answer: object, client_socket: socket, state: int | None = None):
         """Answer client"""
 
         if state is None:

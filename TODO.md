@@ -27,7 +27,7 @@
 - [x] Laser and Monaco
 - [x] Delay stage and calibration
 - [x] Electrometer, power meter, camera
-- [ ] ScriptServer, script editor, Scripts tab
+- [x] ScriptServer, script editor, Scripts tab
 - [ ] History, Measure/Cobold, Main and the rest
 - [ ] ARIS
 - [ ] Test tools (`ARISTest`, `CameraSoak`, `Interlock`, `Requirements`, `Changelog`) as `main()` blocks, no `python -m`

@@ -1,3 +1,5 @@
+from __future__ import annotations
+from typing import TYPE_CHECKING
 from datetime import datetime
 from pathlib import Path
 from time import monotonic
@@ -12,11 +14,13 @@ from PyQt6.QtWidgets import (
     QHBoxLayout, QSizePolicy
 )
 from PyQt6.QtCore import Qt, QTimer, QUrl
-from PyQt6.QtGui import QDesktopServices
+from PyQt6.QtGui import QDesktopServices, QCloseEvent
 
 
 from Config.GlobalConf import GlobalConf, DefaultParams
 from Config.StylesConf import Colors
+
+from Socket.ScriptServer import ScriptServer, CommandQueue, formatDuration, dryRun, stepCommands, isWaitUntil
 
 from Utility.AutoReconnect import EventLog
 from Utility.Layouts import IconButton, TabWidget, VBoxTitleLayout, FilesList, FileEditor, FilePath
@@ -24,7 +28,8 @@ from Utility.FileDialogs import selectFolderDialog
 from Utility.Icons import getIcon
 from Utility.ScriptEditor import ScriptEditor, ScriptCatalog, FindReplaceBar
 
-from Socket.ScriptServer import ScriptServer, CommandQueue, formatDuration, dryRun, stepCommands, isWaitUntil
+if TYPE_CHECKING:
+    from Windows.Main import MainWindow
 
 
 class ScriptsWindow(TabWidget):
@@ -34,7 +39,7 @@ class ScriptsWindow(TabWidget):
     :param parent: parent widget
     """
 
-    def __init__(self, parent):
+    def __init__(self, parent: MainWindow):
         super().__init__(parent)
 
         self.main_layout = QBoxLayout(QBoxLayout.Direction.TopToBottom)
@@ -158,10 +163,7 @@ class ScriptsWindow(TabWidget):
 
         # Run script toolbar: dry run
         self.script_action_dry_run = self.toolbar.addAction(getIcon('list-checks.svg'), 'Dry run')
-        self.script_action_dry_run.setToolTip(
-            '<b>Dry run</b>: lists all steps of the script with their planned start time in the output below.<br>'
-            'Nothing is sent to the devices. Commands with an unknown function or wrong arguments are marked.'
-        )
+        self.script_action_dry_run.setToolTip('<b>Dry run</b>: lists all steps of the script with their planned start time in the output below.<br>Nothing is sent to the devices. Commands with an unknown function or wrong arguments are marked.')
         self.script_action_dry_run.triggered.connect(lambda: self.dryRunScript())
 
         # Run script toolbar: abort
@@ -172,10 +174,7 @@ class ScriptsWindow(TabWidget):
 
         # Run script toolbar: progress bar (planned time, with the time until the next step and the remaining time)
         self.script_run_progress = QProgressBar(self)
-        self.script_run_progress.setToolTip(
-            'Progress of the script (planned time): executed steps, time until the next step and remaining time.\n'
-            'The real duration is longer if commands take longer than the interval.'
-        )
+        self.script_run_progress.setToolTip('Progress of the script (planned time): executed steps, time until the next step and remaining time.\nThe real duration is longer if commands take longer than the interval.')
         self.script_run_progress.setMinimumWidth(150)
         self.script_run_progress.setMaximumWidth(600)
         self.script_run_progress.setTextVisible(True)
@@ -198,12 +197,13 @@ class ScriptsWindow(TabWidget):
         self.script_editor_bottom_vbox.addLayout(self.output_hbox)
         self.output_label = QLabel('Output folder:')
         self.output_hbox.addWidget(self.output_label)
-        self.output_folder = FilePath(placeholder='Folder for the results and logs of the scripts', function=self.selectOutputFolder)
-        self.output_folder.setToolTip(
-            'Every run writes <script>_<date>_<time>.csv (every command and its answer, PRINT texts) and\n'
-            '<script>_<date>_<time>.log (the output below) into this folder'
+        self.output_folder = FilePath(
+            placeholder='Folder for the results and logs of the scripts',
+            function=self.selectOutputFolder
         )
-        self.output_folder.setPath(GlobalConf.settings.value(self.output_folder_name, defaultValue=str(Path(self.path_scripts) / 'results'), type=str))
+        self.output_folder.setToolTip('Every run writes <script>_<date>_<time>.csv (every command and its answer, PRINT texts) and\n<script>_<date>_<time>.log (the output below) into this folder')
+        default_folder = str(Path(self.path_scripts) / 'results')
+        self.output_folder.setPath(GlobalConf.settings.value(self.output_folder_name, defaultValue=default_folder, type=str))
         self.output_hbox.addWidget(self.output_folder)
         self.output_open_button = IconButton()
         self.output_open_button.setIcon(getIcon('open_external.svg'))
@@ -248,7 +248,11 @@ class ScriptsWindow(TabWidget):
     def selectOutputFolder(self) -> str | None:
         """Folder dialog for the output folder (None if cancelled), the folder is remembered"""
 
-        folder = selectFolderDialog(self, 'Select the output folder for the results and logs of the scripts', self.output_folder.path or None)
+        folder = selectFolderDialog(
+            self,
+            'Select the output folder for the results and logs of the scripts',
+            self.output_folder.path or None
+        )
         if not folder:
             return None
         GlobalConf.settings.setValue(self.output_folder_name, folder)
@@ -375,10 +379,7 @@ class ScriptsWindow(TabWidget):
             box.setIcon(QMessageBox.Icon.Warning)
             box.setWindowTitle('Script changed outside')
             box.setText(f'The script <b>{name}</b> was changed outside of the program, but the editor has unsaved changes.')
-            box.setInformativeText(
-                'Reload: show the file, the changes in the editor are lost.<br>'
-                'Keep: keep the text of the editor, the next save (e.g. Run) overwrites the file.'
-            )
+            box.setInformativeText('Reload: show the file, the changes in the editor are lost.<br>Keep: keep the text of the editor, the next save (e.g. Run) overwrites the file.')
             button_reload = box.addButton('Reload', QMessageBox.ButtonRole.DestructiveRole)
             button_keep = box.addButton('Keep', QMessageBox.ButtonRole.RejectRole)
             box.setDefaultButton(button_keep)
@@ -406,7 +407,8 @@ class ScriptsWindow(TabWidget):
         self.script_editor.setPlainText(text)
         self.script_editor.document().setModified(False)
         self.rememberScriptFile(self.script_editor_path, text)
-        block = self.script_editor.document().findBlockByNumber(min(line, self.script_editor.document().blockCount() - 1))
+        document = self.script_editor.document()
+        block = document.findBlockByNumber(min(line, document.blockCount() - 1))
         cursor = self.script_editor.textCursor()
         cursor.setPosition(block.position())
         self.script_editor.setTextCursor(cursor)
@@ -478,11 +480,14 @@ class ScriptsWindow(TabWidget):
         if waits:
             info += f' + {waits} WAIT_UNTIL'
             tooltip += '\nplus the time of the WAIT_UNTIL lines (they wait until their condition is true)'
-        # the parser does not know the devices: unknown devices/functions and wrong arguments are only found here (the commands would fail)
+        # the parser does not know the devices: unknown devices/functions and wrong arguments are only found here
         unknown = self.script_editor.catalog.checkScript(script)
         if unknown:
-            info += f' - line {unknown[0][0]}: {unknown[0][1]}' + (f' (+{len(unknown) - 1} more)' if len(unknown) > 1 else '')
-            tooltip += '\n\nUnknown devices/functions or wrong arguments (the commands would fail):\n' + '\n'.join(f'Line {line}: {message}' for line, message in unknown)
+            info += f' - line {unknown[0][0]}: {unknown[0][1]}'
+            if len(unknown) > 1:
+                info += f' (+{len(unknown) - 1} more)'
+            messages = '\n'.join(f'Line {line}: {message}' for line, message in unknown)
+            tooltip += f'\n\nUnknown devices/functions or wrong arguments (the commands would fail):\n{messages}'
         self.script_info.setText(info)
         self.script_info.setToolTip(tooltip)
         self.script_info.setStyleSheet(f'color: {Colors.color_orange}' if unknown else '')
@@ -514,7 +519,8 @@ class ScriptsWindow(TabWidget):
         catalog = self.script_editor.catalog
         lines, problems = dryRun(queue, None if catalog.isEmpty() else catalog.checkCall)
         self.script_output.setPlainText('\n'.join([f'Script "{name}"'] + lines))
-        self.writeStatusBar(f'Dry run of "{name}": {len(queue.queue)} steps' + (f', {problems} commands with a problem' if problems else ''))
+        problems_text = f', {problems} commands with a problem' if problems else ''
+        self.writeStatusBar(f'Dry run of "{name}": {len(queue.queue)} steps{problems_text}')
 
     def disableWidgets(self, state: bool):
         """Disables needed widgets"""
@@ -547,11 +553,13 @@ class ScriptsWindow(TabWidget):
 
         try:
             # known data elements (e.g. mean, std, n of ELECTROMETER:readAverage) get their own columns in the CSV
-            self.script_server = ScriptServer(self.script_editor.toPlainText(), results_file=results_file, result_elements=self.script_editor.catalog.resultElements)
-            self.script_output.appendPlainText(
-                f'Results (every command and its answer) are written to "{results_file.resolve()}", '
-                f'the output to "{results_file.with_suffix(".log").name}"'
+            self.script_server = ScriptServer(
+                self.script_editor.toPlainText(),
+                results_file=results_file,
+                result_elements=self.script_editor.catalog.resultElements
             )
+            log_name = results_file.with_suffix('.log').name
+            self.script_output.appendPlainText(f'Results (every command and its answer) are written to "{results_file.resolve()}", the output to "{log_name}"')
             self.script_output.appendPlainText(
                 f'{len(self.script_server.command_queue.queue)} steps, planned duration {formatDuration(self.script_server.duration())}'
             )
@@ -570,7 +578,13 @@ class ScriptsWindow(TabWidget):
         self.script_run_name = script_name
         self.script_run_start = monotonic()
         steps = len(self.script_server.command_queue.queue)
-        EventLog.log('Scripts', 'script_start', f'"{script_name}" started: {steps} steps, planned {formatDuration(self.script_server.duration())}, results "{results_file.name}"', steps)
+        planned = formatDuration(self.script_server.duration())
+        EventLog.log(
+            'Scripts',
+            'script_start',
+            f'"{script_name}" started: {steps} steps, planned {planned}, results "{results_file.name}"',
+            steps
+        )
 
     def abortScript(self):
         """Abort the script"""
@@ -582,7 +596,12 @@ class ScriptsWindow(TabWidget):
             if self.script_server.isRunning():
                 index, steps, _, _ = self.script_server.progressInfo()
                 duration = monotonic() - self.script_run_start
-                EventLog.log('Scripts', 'script_aborted', f'"{self.script_run_name}" aborted after {formatDuration(duration)} at step {index}/{steps}', duration)
+                EventLog.log(
+                    'Scripts',
+                    'script_aborted',
+                    f'"{self.script_run_name}" aborted after {formatDuration(duration)} at step {index}/{steps}',
+                    duration
+                )
             self.script_server.stop()
             self.script_server = None
 
@@ -603,19 +622,29 @@ class ScriptsWindow(TabWidget):
         if error:
             self.script_run_progress.setFormat('Stopped (see output)')
             self.script_run_progress.setToolTip(error)
-            EventLog.log('Scripts', 'script_stopped', f'"{self.script_run_name}" stopped after {formatDuration(duration)}: {error}', duration)
+            EventLog.log(
+                'Scripts',
+                'script_stopped',
+                f'"{self.script_run_name}" stopped after {formatDuration(duration)}: {error}',
+                duration
+            )
             return
 
         self.script_run_progress.setValue(100)
         self.script_run_progress.setFormat('Finished')
-        EventLog.log('Scripts', 'script_finished', f'"{self.script_run_name}" finished after {formatDuration(duration)}', duration)
+        EventLog.log(
+            'Scripts',
+            'script_finished',
+            f'"{self.script_run_name}" finished after {formatDuration(duration)}',
+            duration
+        )
 
     def processLogScript(self, log: str):
         """Processes the log messages of the script running"""
 
         self.script_output.appendPlainText(log)
 
-    def closeEvent(self, event):
+    def closeEvent(self, event: QCloseEvent):
         """Save current script editor"""
 
         self.abortScript()

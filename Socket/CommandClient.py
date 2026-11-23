@@ -1,18 +1,20 @@
 import ast
 from select import select
-from socket import create_connection
+from socket import create_connection, socket
 
 
 class _NanInf(ast.NodeTransformer):
     """Replaces the names nan and inf (str() of float values) by numbers"""
 
-    def visit_Name(self, node: ast.Name):
+    def visit_Name(self, node: ast.Name) -> ast.AST:
+        """Called by the NodeTransformer for every name (method name given by ast)"""
+
         if node.id in ('nan', 'inf'):
             return ast.copy_location(ast.Constant(float(node.id)), node)
         return node
 
 
-def parseAnswer(text: str):
+def parseAnswer(text: str) -> object:
     """
     Converts an answer text to a Python value: number, list, tuple, dict, None, True/False (also with nan/inf inside),
     else the text itself, e.g. "1.5" -> 1.5, "(1e-09, nan)" -> (1e-09, nan), "OK" -> "OK"
@@ -50,17 +52,21 @@ class CommandClient:
         self.port = port
         self.timeout = timeout
         self.encoding = encoding
-        self.socket = None
+        self.socket: socket | None = None
 
-    def __enter__(self):
+    def __enter__(self) -> 'CommandClient':
+        """Connects to the server"""
+
         self.open()
         return self
 
-    def __exit__(self, exception_type, exception_value, exception_traceback):
+    def __exit__(self, exception_type: type | None, exception_value: Exception | None, exception_traceback: object):
+        """Closes the connection"""
         self.close()
 
     def open(self):
         """Connects to the server (raises ConnectionRefusedError if the GUI or its CommandServer is not running)"""
+
         self.socket = create_connection((self.host, self.port), timeout=self.timeout)
 
     def close(self):
@@ -101,7 +107,7 @@ class CommandClient:
         state, _, text = answer.decode(self.encoding).partition(':')
         return int(state), text
 
-    def value(self, command: str):
+    def value(self, command: str) -> object:
         """
         Sends one command and returns the answer as Python value (see <parseAnswer>)
 
@@ -119,6 +125,8 @@ class CommandClient:
 
 
 def main():
+    """Asks the running GUI which devices are connected (only reads)"""
+
     with CommandClient() as client:
         for device in ['PSU', 'EBIS', 'LASER', 'DELAY', 'PRESSURE', 'POWER', 'CAMERA', 'ELECTROMETER']:
             print(device, client.query(device))

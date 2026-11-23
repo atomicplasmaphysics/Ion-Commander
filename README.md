@@ -55,7 +55,7 @@ While the GUI runs, other programs (Python, LabVIEW, MATLAB, PowerShell, an AI a
 (`localhost:6969`): send `PSU:measureVoltage(0)`, get `0:1234.5`. **[COMMANDSERVER.md](COMMANDSERVER.md)** documents the protocol,
 the answers and error states, the devices, examples in several languages and all functions of all devices.
 `Socket/CommandClient.py` is a small client (standard library only, can be copied into other programs).
-After adding or changing functions of a connection class, update the function reference with `python -m Utility.CommandServerDoc`.
+After adding or changing functions of a connection class, update the function reference by starting `Utility/CommandServerDoc.py`.
 
 ## Scripts
 Scripts (tab `Scripts`, files `Scripts/*.lsd`) send commands to the devices via the CommandServer (`DEVICE:function(arguments)`,

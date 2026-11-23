@@ -7,6 +7,7 @@ from typing import Callable, NamedTuple, Self
 from pathlib import Path
 from socket import socket, AF_INET, SOCK_STREAM
 from time import time, sleep
+import logging
 
 
 from PyQt6.QtCore import pyqtSignal, QObject, QRunnable, pyqtSlot, QThreadPool
@@ -119,7 +120,9 @@ def evaluateMath(expression: str) -> float | int:
     :raises ValueError: if the expression is not basic math
     """
 
-    def evaluate(node):
+    def evaluate(node: ast.AST) -> float | int:
+        """Value of a node of the expression"""
+
         if isinstance(node, ast.Expression):
             return evaluate(node.body)
         if isinstance(node, ast.Constant) and type(node.value) in (int, float):
@@ -131,7 +134,8 @@ def evaluateMath(expression: str) -> float | int:
             return MATH_OPERATORS[type(node.op)](left, right)
         if isinstance(node, ast.UnaryOp) and type(node.op) in MATH_OPERATORS:
             return MATH_OPERATORS[type(node.op)](evaluate(node.operand))
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in MATH_FUNCTIONS and not node.keywords:
+        is_function = isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in MATH_FUNCTIONS
+        if is_function and not node.keywords:
             return MATH_FUNCTIONS[node.func.id](*[evaluate(argument) for argument in node.args])
         raise ValueError(f'"{expression}" is not basic math')
 
@@ -199,6 +203,8 @@ def replaceTokens(text: str, values: dict[str, str], brackets: bool = False, str
     """
 
     def replace(match: re.Match) -> str:
+        """Value of one placeholder or variable"""
+
         token = match.group(0)
         if token in values:
             return f'({values[token]})' if brackets else values[token]
@@ -215,8 +221,8 @@ def replaceTokens(text: str, values: dict[str, str], brackets: bool = False, str
 
 def evaluateText(text: str, values: dict[str, str]) -> str:
     """
-    Replaces the placeholders/variables of a text (e.g. one argument) and calculates it if it is basic math with numbers:
-    "-%" -> "-5", "$u*2+%1" -> "30", "'file_%.lmf'" -> "'file_5.lmf'" (no math), non-numeric values are only replaced
+    Replaces the placeholders and variables of a text (e.g. one argument) and calculates basic math with numbers:
+    "-%" -> "-5", "$u*2+%1" -> "30", "'file_%.lmf'" -> "'file_5.lmf'" (no math)
 
     :param text: text with placeholders
     :param values: {placeholder: value}
@@ -253,7 +259,9 @@ def substituteValues(command: str, values: dict[str, str]) -> str:
             continue
 
         arguments = [evaluateText(argument, values) for argument in splitArguments(single[start + 1:stop])]
-        substituted.append(f'{replaceTokens(single[:start], values)}({",".join(arguments)}){replaceTokens(single[stop + 1:], values)}')
+        function = replaceTokens(single[:start], values)
+        rest = replaceTokens(single[stop + 1:], values)
+        substituted.append(f'{function}({",".join(arguments)}){rest}')
     return ';'.join(substituted)
 
 
@@ -309,7 +317,14 @@ def parseCondition(text: str) -> dict[str, str] | None:
     match = CONDITION_PATTERN.match(text.strip())
     if match is None or not CALL_PATTERN.match(match.group('call')):
         return None
-    condition = {'call': match.group('call'), 'op': match.group('op'), 'value': match.group('value'), 'timeout': '', 'every': '', 'continue': ''}
+    condition = {
+        'call': match.group('call'),
+        'op': match.group('op'),
+        'value': match.group('value'),
+        'timeout': '',
+        'every': '',
+        'continue': ''
+    }
     options = match.group('options').split()
     while options:
         option = options.pop(0).upper()
@@ -335,8 +350,8 @@ def stepCall(command: str) -> str | None:
 
 def answerValue(answer: str) -> float | str | None:
     """
-    Value of an answer of the CommandServer ("state:answer"): the first number (True/False = 1/0), the text if it has no number,
-    None if the state is an error
+    Value of an answer of the CommandServer ("state:answer"): the first number (True/False = 1/0),
+    the text if it has no number, None if the state is an error
 
     :param answer: answer as received, e.g. "0:2.3e-08", "0:(1.2e-12, 3e-14, 10)", "0:True"
     """
@@ -405,12 +420,16 @@ def formatClock(seconds: float) -> str:
     return f'{hours}:{minutes:02d}:{seconds:04.1f}'
 
 
-def dryRun(queue: 'CommandQueue', check: Callable[[str], str] | None = None, max_steps: int = 10000) -> tuple[list[str], int]:
+def dryRun(
+    queue: 'CommandQueue',
+    check: Callable[[str], str] | None = None,
+    max_steps: int = 10000
+) -> tuple[list[str], int]:
     """
     Dry run of a parsed script: every step with its number, planned start time and commands. Nothing is sent.
 
     :param queue: parsed script without error
-    :param check: returns an error message for a command as it would be sent ('' if it is fine), e.g. <ScriptCatalog.checkCall>
+    :param check: returns an error message for a command ('' if it is fine), e.g. <ScriptCatalog.checkCall>
     :param max_steps: only the first steps are listed and checked (a script can have up to a million steps)
     :returns: (lines of the output, number of commands with a problem)
     """
@@ -441,10 +460,14 @@ def dryRun(queue: 'CommandQueue', check: Callable[[str], str] | None = None, max
     if len(queue.queue) > max_steps:
         lines.append(f'... {len(queue.queue) - max_steps} more steps are not listed (and not checked)')
     waits = sum(1 for step in queue.queue for command in stepCommands(step) if isWaitUntil(command))
-    lines.append(f'End at {formatClock(sum(durations))} (planned, longer if commands take longer than the interval'
-                 + (f', plus the time of {waits} WAIT_UNTIL)' if waits else ')'))
+    waits_text = f', plus the time of {waits} WAIT_UNTIL' if waits else ''
+    lines.append(f'End at {formatClock(sum(durations))} (planned, longer if commands take longer than the interval{waits_text})')
     if check is not None:
-        lines.append(f'{problems} command{"" if problems == 1 else "s"} with a problem (marked with "^"), they would fail' if problems else 'All commands are known and have fitting arguments')
+        if problems:
+            plural = '' if problems == 1 else 's'
+            lines.append(f'{problems} command{plural} with a problem (marked with "^"), they would fail')
+        else:
+            lines.append('All commands are known and have fitting arguments')
     return lines, problems
 
 
@@ -481,13 +504,24 @@ def splitCommands(command: str) -> list[str]:
 
 
 class ScriptLine(NamedTuple):
-    """One parsed line of a script"""
-    number: int  # line number (starting with 1)
-    indent: int  # number of tabs
-    kind: str  # 'COMMAND', 'PRINT', 'WAIT', 'VAR', 'WAIT_UNTIL' or 'SETVAR' (VAR <name> = <call>)
-    text: str  # command / text of PRINT / seconds of WAIT ('' = one interval) / name of the variable / condition of WAIT_UNTIL / "<name> <call>"
-    values: list[str]  # values after the command (not evaluated yet, empty: no values)
-    source: str  # line without tabs (for error messages)
+    """
+    One parsed line of a script
+
+    :param number: line number (starting with 1)
+    :param indent: number of tabs
+    :param kind: 'COMMAND', 'PRINT', 'WAIT', 'VAR', 'WAIT_UNTIL' or 'SETVAR' (VAR <name> = <call>)
+    :param text: command, text of PRINT, seconds of WAIT ('' = one interval), name of the variable,
+                 condition of WAIT_UNTIL or "<name> <call>"
+    :param values: values after the command (not evaluated yet, empty: no values)
+    :param source: line without tabs (for error messages)
+    """
+
+    number: int
+    indent: int
+    kind: str
+    text: str
+    values: list[str]
+    source: str
 
 
 class CommandQueue:
@@ -557,7 +591,9 @@ class CommandQueue:
             return f'WAIT {formatNumber(seconds)}'
         if line.kind == 'WAIT_UNTIL':
             condition = parseCondition(line.text)
-            command = f'WAIT_UNTIL {substituteValues(condition["call"], values)} {condition["op"]} {evaluateText(condition["value"], values)}'
+            call = substituteValues(condition['call'], values)
+            limit = evaluateText(condition['value'], values)
+            command = f'WAIT_UNTIL {call} {condition["op"]} {limit}'
             for option in ('timeout', 'every'):
                 if not condition[option]:
                     continue
@@ -610,11 +646,14 @@ class CommandQueue:
 
             try:
                 context = {**loop_values, **variables}
-                # variables from device answers ("VAR <name> = <call>") are only known when the script runs: their value is their name
-                runtime = [token for argument in line.values for token in RUNTIME_TOKEN_PATTERN.findall(argument) if context.get(token) == token]
+                # variables from device answers ("VAR <name> = <call>") are only known when the script runs, value = name
+                runtime = []
+                for argument in line.values:
+                    runtime += [token for token in RUNTIME_TOKEN_PATTERN.findall(argument) if context.get(token) == token]
                 if runtime:
                     raise ValueError(f'{runtime[0]} is read from a device when the script runs, it can only be used in commands, PRINT and WAIT_UNTIL (not as values, ranges or WAIT times)')
-                if line.kind == 'WAIT' and any(context.get(token) == token for token in RUNTIME_TOKEN_PATTERN.findall(line.text)):
+                wait_tokens = RUNTIME_TOKEN_PATTERN.findall(line.text)
+                if line.kind == 'WAIT' and any(context.get(token) == token for token in wait_tokens):
                     raise ValueError('a variable from a device answer cannot be a WAIT time (use WAIT_UNTIL for conditions)')
 
                 if line.kind == 'SETVAR':
@@ -626,7 +665,9 @@ class CommandQueue:
                     index += 1
                     continue
 
-                values = [value for argument in line.values for value in evaluateValues(argument, context)] if line.values else [None]
+                values = [None]
+                if line.values:
+                    values = [value for argument in line.values for value in evaluateValues(argument, context)]
 
                 # VAR without block: variable for the following lines of this level (and their blocks)
                 if line.kind == 'VAR' and not has_block:
@@ -654,7 +695,10 @@ class CommandQueue:
             else:
                 next_index = index + 1
                 for value_context, command in entries:
-                    block_loop_values = {key: value for key, value in value_context.items() if key.startswith('%') and key != '%'}
+                    block_loop_values = {}
+                    for key, value in value_context.items():
+                        if key.startswith('%') and key != '%':
+                            block_loop_values[key] = value
                     block_variables = {key: value for key, value in value_context.items() if key.startswith('$')}
                     block, next_index = CommandQueue._buildCommands(lines, index + 1, block_loop_values, block_variables)
                     if command is None:
@@ -699,9 +743,9 @@ class CommandQueue:
             condition = parseCondition(line[len(func_name):])
             if condition is None:
                 raise ScriptError(
-                    line_nbr, line,
-                    '"WAIT_UNTIL <DEVICE:function(...)> <comparison> <value> [TIMEOUT <seconds>] [EVERY <seconds>] [CONTINUE]" expected, '
-                    'comparisons: < <= > >= == !=, e.g. "WAIT_UNTIL PRESSURE:getPressure(0) < 1E-8 TIMEOUT 3600 EVERY 5"'
+                    line_nbr,
+                    line,
+                    '"WAIT_UNTIL <DEVICE:function(...)> <comparison> <value> [TIMEOUT <seconds>] [EVERY <seconds>] [CONTINUE]" expected, comparisons: < <= > >= == !=, e.g. "WAIT_UNTIL PRESSURE:getPressure(0) < 1E-8 TIMEOUT 3600 EVERY 5"'
                 )
             if ';' in condition['call']:
                 raise ScriptError(line_nbr, line, 'WAIT_UNTIL reads one device call, ";" is not possible')
@@ -935,7 +979,10 @@ class ScriptServerWorker(QRunnable):
                     if not self.waitUntil(command):
                         return
                     # the following steps are planned from the end of the wait (no burst of steps to catch up)
-                    self.next_time = max(self.next_time, time() + self.stepDuration([c for c in commands if not isWaitUntil(c) and not isPrint(c)]))
+                    self.next_time = max(
+                        self.next_time,
+                        time() + self.stepDuration([c for c in commands if not isWaitUntil(c) and not isPrint(c)])
+                    )
                     continue
                 if isSetVariable(command):
                     _, name, call = command.split(' ', 2)
@@ -982,7 +1029,7 @@ class ScriptServerWorker(QRunnable):
     def waitUntil(self, command: str) -> bool:
         """
         WAIT_UNTIL: reads the device again and again until the condition is true (every reading is in the results).
-        An error answer counts as "not yet". Returns False if the script was stopped or the timeout is over (the script stops).
+        An error answer counts as "not yet". False if the script was stopped or the timeout is over (the script stops).
         """
 
         condition = parseCondition(command[len('WAIT_UNTIL '):])
@@ -991,10 +1038,12 @@ class ScriptServerWorker(QRunnable):
         every = float(condition['every']) if condition['every'] else (self.command_queue.interval or 1.)
         every = max(MIN_CONDITION_INTERVAL, every)
         start = time()
-        self.signal.log.emit(f'WAIT_UNTIL {condition["call"]} {condition["op"]} {condition["value"]} (every {formatNumber(every)} s'
-                             + (f', timeout {formatNumber(timeout)} s)' if timeout else ')'))
+        timeout_text = f', timeout {formatNumber(timeout)} s' if timeout else ''
+        self.signal.log.emit(f'WAIT_UNTIL {condition["call"]} {condition["op"]} {condition["value"]} (every {formatNumber(every)} s{timeout_text})')
         while self.is_running:
-            limit = evaluateText(condition['value'], self.variables) if RUNTIME_TOKEN_PATTERN.search(condition['value']) else condition['value']
+            limit = condition['value']
+            if RUNTIME_TOKEN_PATTERN.search(limit):
+                limit = evaluateText(limit, self.variables)
             try:
                 limit_value = float(limit)
             except ValueError:
@@ -1031,8 +1080,8 @@ class ScriptServer(QObject):
     :param port: port that the server will run on
     :param encoding: used encoding
     :param debug: if debug messages should be displayed
-    :param results_file: CSV file where every command and its answer is written to (None: no file), the output (log) of the
-                         script is written to a file with the same name and the extension ".log"
+    :param results_file: CSV file of every command and its answer (None: no file),
+                         the output (log) of the script goes into a file with the same name and the extension ".log"
     :param result_elements: data elements of the answer of a function: (device, function) -> ((name, unit), ...) or None
                             (e.g. ScriptCatalog.resultElements). Known answers get the unit, a description of the
                             elements and every element in its own column (value, value_2, value_3, ...)
@@ -1068,7 +1117,10 @@ class ScriptServer(QObject):
             raise ValueError(self.command_queue.error)
 
         # columns value_2, value_3, ... for the functions of the script with several data elements
-        self.extra_value_columns = max([len(self.elementsOf(command)) - 1 for step in self.command_queue.queue for command in stepCommands(step)] + [0])
+        self.extra_value_columns = 0
+        for step in self.command_queue.queue:
+            for command in stepCommands(step):
+                self.extra_value_columns = max(self.extra_value_columns, len(self.elementsOf(command)) - 1)
         self.header = self.results_header + [f'value_{index + 2}' for index in range(self.extra_value_columns)]
 
         # remaining planned time from every step to the end (for the progress)
@@ -1121,8 +1173,8 @@ class ScriptServer(QObject):
     @pyqtSlot(float, int, str, str)
     def handleResult(self, elapsed_time: float, step: int, command: str, answer: str):
         """
-        Writes the answer of a command into the results file (state = 0 means no error, value = first number of the answer;
-        answers of functions with known data elements: unit, description of the elements and every element in its own column)
+        Writes the answer of a command into the results file (state 0: no error, value: first number of the answer).
+        Answers with known data elements get the unit, a description and every element in its own column
         """
 
         if self.results_file is None:
@@ -1130,13 +1182,16 @@ class ScriptServer(QObject):
         state, _, answer_text = answer.partition(':')
         numbers = NUMBER_PATTERN.findall(answer_text) if state == '0' else []
         value = numbers[0] if numbers and answer_text.strip() not in ('None', 'Ok') else ''
-        unit, description, values = resultColumns(self.elementsOf(command), answer_text) if state == '0' else ('', '', [])
+        unit, description, values = '', '', []
+        if state == '0':
+            unit, description, values = resultColumns(self.elementsOf(command), answer_text)
         if values:
             value = values[0]
         extra = (values[1:] + [''] * self.extra_value_columns)[:self.extra_value_columns]
         try:
             with open(self.results_file, 'a', newline='', encoding='utf-8') as file:
-                csv.writer(file).writerow([f'{elapsed_time:.3f}', step + 1, command, state, answer_text, value, unit, description] + extra)
+                row = [f'{elapsed_time:.3f}', step + 1, command, state, answer_text, value, unit, description]
+                csv.writer(file).writerow(row + extra)
         except OSError as error:
             GlobalConf.logger.error(f'ScriptServer: could not write results to "{self.results_file}": {error}')
 
@@ -1210,9 +1265,7 @@ class ScriptServer(QObject):
 
 
 def main():
-    import sys
-    import logging
-    from PyQt6.QtWidgets import QApplication
+    """Parses the example script and prints its dry run (nothing is sent to the CommandServer or the devices)"""
 
     logging.basicConfig(level=logging.DEBUG)
 
@@ -1254,17 +1307,12 @@ PSU:voltageSet(0,%) 0:$umax:50
 # 4: LASER:rrSet(1)
     """
 
-    app = QApplication(sys.argv)
-
-    try:
-        ss = ScriptServer(script=script, debug=True)
-        ss.start()
-    except (ConnectionRefusedError, ConnectionError, ValueError) as error:
-        print(error)
-
-    print('we are here')
-
-    sys.exit(app.exec())
+    queue = CommandQueue.parseScript(script)
+    if queue.error:
+        print(queue.error)
+        return
+    lines, _ = dryRun(queue)
+    print('\n'.join(lines))
 
 
 if __name__ == '__main__':

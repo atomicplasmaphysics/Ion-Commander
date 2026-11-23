@@ -3,15 +3,18 @@ import inspect
 import re
 from functools import lru_cache
 from html import escape
-from typing import NamedTuple
+from typing import NamedTuple, Callable
 
 
 from PyQt6.QtCore import Qt, QEvent, QModelIndex, QPoint, QTimer, pyqtSignal
 from PyQt6.QtGui import (
-    QSyntaxHighlighter, QTextCharFormat, QColor, QFont, QPalette, QStandardItemModel, QStandardItem, QTextCursor, QKeySequence,
-    QTextDocument
+    QSyntaxHighlighter, QTextCharFormat, QColor, QFont, QPalette, QStandardItemModel, QStandardItem, QTextCursor,
+    QKeySequence, QTextDocument, QKeyEvent, QFocusEvent
 )
-from PyQt6.QtWidgets import QCompleter, QToolTip, QWidget, QHBoxLayout, QLineEdit, QPushButton, QCheckBox, QLabel, QToolButton
+from PyQt6.QtWidgets import (
+    QCompleter, QToolTip, QWidget, QHBoxLayout, QLineEdit, QPushButton, QCheckBox, QLabel, QToolButton, QApplication,
+    QPlainTextEdit
+)
 
 
 from Config.GlobalConf import GlobalConf
@@ -20,12 +23,21 @@ from Utility.Layouts import FileEditor
 
 
 class ScriptFunction(NamedTuple):
-    """Function of a device that can be called by scripts"""
+    """
+    Function of a device that can be called by scripts
+
+    :param name: name of the function
+    :param parameters: parameter names (without self)
+    :param signature: full signature with annotations and defaults (without self)
+    :param doc: docstring
+    :param call_signature: signature without self to check the arguments, None if unknown
+    """
+
     name: str
-    parameters: list[str]  # parameter names (without self)
-    signature: str  # full signature with annotations and defaults (without self)
-    doc: str  # docstring
-    call_signature: inspect.Signature | None = None  # signature without self (check of the arguments), None if unknown
+    parameters: list[str]
+    signature: str
+    doc: str
+    call_signature: inspect.Signature | None = None
 
 
 # statements of the script language (see Socket/ScriptServer.py): name -> description
@@ -141,7 +153,9 @@ def argumentError(signature: inspect.Signature, call: str) -> str:
         return ''
     if isinstance(node, ast.Name):
         return 'the brackets are missing, e.g. "function()"'
-    if not isinstance(node, ast.Call) or any(isinstance(argument, ast.Starred) for argument in node.args) or any(keyword.arg is None for keyword in node.keywords):
+    if not isinstance(node, ast.Call):
+        return ''
+    if any(isinstance(argument, ast.Starred) for argument in node.args) or any(keyword.arg is None for keyword in node.keywords):
         return ''
     try:
         signature.bind(*node.args, **{keyword.arg: keyword.value for keyword in node.keywords})
@@ -159,7 +173,8 @@ def deviceFunctions(connection_class: type) -> dict[str, ScriptFunction]:
     """
 
     functions = {}
-    for name, function in sorted(inspect.getmembers(connection_class, inspect.isfunction), key=lambda item: item[0].lower()):
+    members = sorted(inspect.getmembers(connection_class, inspect.isfunction), key=lambda item: item[0].lower())
+    for name, function in members:
         if name.startswith('_'):
             continue
         try:
@@ -170,7 +185,13 @@ def deviceFunctions(connection_class: type) -> dict[str, ScriptFunction]:
             parameters = []
             call_signature = None
         signature = f'({", ".join(str(parameter) for parameter in parameters)})'
-        functions[name] = ScriptFunction(name, [parameter.name for parameter in parameters], signature, inspect.getdoc(function) or '', call_signature)
+        functions[name] = ScriptFunction(
+            name,
+            [parameter.name for parameter in parameters],
+            signature,
+            inspect.getdoc(function) or '',
+            call_signature
+        )
     return functions
 
 
@@ -291,7 +312,7 @@ class ScriptHighlighter(QSyntaxHighlighter):
         'number': '#1750eb', 'string': '#067d17', 'placeholder': '#c24e00', 'error': '#e00000',
     }
 
-    def __init__(self, document, catalog: ScriptCatalog, dark: bool = False):
+    def __init__(self, document: QTextDocument, catalog: ScriptCatalog, dark: bool = False):
         super().__init__(document)
         self.catalog = catalog
         # line number (starting with 1) and message of the syntax error, 0: none
@@ -422,7 +443,7 @@ class ScriptEditor(FileEditor):
     # width of a tab in spaces
     tab_width = 2
 
-    def __init__(self, parent=None, catalog: ScriptCatalog | None = None, **kwargs):
+    def __init__(self, parent: QWidget | None = None, catalog: ScriptCatalog | None = None, **kwargs):
         super().__init__(parent, **kwargs)
         self.catalog = catalog or ScriptCatalog()
 
@@ -445,8 +466,9 @@ class ScriptEditor(FileEditor):
         """A tab (indentation of the blocks) is as wide as two spaces (Qt default: 80 px)"""
         self.setTabStopDistance(self.tab_width * self.fontMetrics().horizontalAdvance(' '))
 
-    def changeEvent(self, event):
+    def changeEvent(self, event: QEvent):
         """Keeps the tab width when the font changes"""
+
         super().changeEvent(event)
         if event.type() == QEvent.Type.FontChange:
             self.updateTabWidth()
@@ -552,7 +574,7 @@ class ScriptEditor(FileEditor):
                 item.setData('channel', self.kind_role)
                 item.setData('', Qt.ItemDataRole.ToolTipRole)
                 self.completion_model.appendRow(item)
-            if self.completion_model.rowCount() == 1 and self.completion_model.item(0).data(self.completion_role) == prefix:
+            if self.onlyExactMatch(prefix):
                 self.hideCompletion()
                 return
         elif kind == 'function':
@@ -585,9 +607,7 @@ class ScriptEditor(FileEditor):
                 self.completion_model.appendRow(item)
 
         # an exact match of the only entry: nothing to complete
-        if self.completion_model.rowCount() == 0 or (
-            self.completion_model.rowCount() == 1 and self.completion_model.item(0).data(self.completion_role) == prefix and kind != 'function'
-        ):
+        if self.completion_model.rowCount() == 0 or (self.onlyExactMatch(prefix) and kind != 'function'):
             self.hideCompletion()
             return
 
@@ -692,7 +712,13 @@ class ScriptEditor(FileEditor):
             last -= 1
         return first, last
 
-    def editLines(self, change) -> bool:
+    def onlyExactMatch(self, prefix: str) -> bool:
+        """Returns if the only entry of the completion list is the typed text"""
+
+        model = self.completion_model
+        return model.rowCount() == 1 and model.item(0).data(self.completion_role) == prefix
+
+    def editLines(self, change: Callable[[str], str]) -> bool:
         """
         Changes every selected line with change(text) -> new text (one undo step), the changed lines stay selected
 
@@ -726,12 +752,15 @@ class ScriptEditor(FileEditor):
 
     def indentLines(self):
         """Indents the selected lines by one tab"""
+
         self.editLines(lambda text: '\t' + text if text.strip() else text)
 
     def unindentLines(self):
         """Removes one level of indentation (a tab or up to <tab_width> spaces) of the selected lines"""
 
         def unindent(text: str) -> str:
+            """Text without one level of indentation"""
+
             if text.startswith('\t'):
                 return text[1:]
             spaces = len(text) - len(text.lstrip(' '))
@@ -753,6 +782,8 @@ class ScriptEditor(FileEditor):
         uncomment = all(body.startswith('#') for body in bodies)
 
         def change(text: str) -> str:
+            """Text commented out or uncommented"""
+
             body = text.lstrip(' \t')
             indent = text[:len(text) - len(body)]
             if not body:
@@ -763,14 +794,15 @@ class ScriptEditor(FileEditor):
 
         self.editLines(change)
 
-    def keyPressEvent(self, event):
+    def keyPressEvent(self, event: QKeyEvent):
         """
         Keys of the completion popup, Ctrl+Space shows the completion, Tab/Shift+Tab (un)indent the selected lines,
         Ctrl+/ comments them, Ctrl+F/Ctrl+H request the find/replace bar
         """
 
         popup = self.completer.popup()
-        if popup.isVisible() and event.key() in (Qt.Key.Key_Enter, Qt.Key.Key_Return, Qt.Key.Key_Escape, Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+        completer_keys = (Qt.Key.Key_Enter, Qt.Key.Key_Return, Qt.Key.Key_Escape, Qt.Key.Key_Tab, Qt.Key.Key_Backtab)
+        if popup.isVisible() and event.key() in completer_keys:
             # handled by the completer (enter/tab insert the selected entry, escape closes it)
             event.ignore()
             return
@@ -788,7 +820,8 @@ class ScriptEditor(FileEditor):
 
         if not self.isReadOnly():
             # Ctrl+/ (on some keyboard layouts "/" is Shift+7: also Ctrl+Shift+7 and Ctrl+#)
-            if control and (event.key() in (Qt.Key.Key_Slash, Qt.Key.Key_NumberSign) or (event.key() == Qt.Key.Key_7 and event.modifiers() & Qt.KeyboardModifier.ShiftModifier)):
+            shift_7 = event.key() == Qt.Key.Key_7 and event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+            if control and (event.key() in (Qt.Key.Key_Slash, Qt.Key.Key_NumberSign) or shift_7):
                 self.toggleComment()
                 return
             if event.key() == Qt.Key.Key_Backtab:
@@ -805,7 +838,8 @@ class ScriptEditor(FileEditor):
         super().keyPressEvent(event)
 
         text = event.text()
-        if self.isReadOnly() or event.matches(QKeySequence.StandardKey.Undo) or event.matches(QKeySequence.StandardKey.Redo):
+        undo_redo = event.matches(QKeySequence.StandardKey.Undo) or event.matches(QKeySequence.StandardKey.Redo)
+        if self.isReadOnly() or undo_redo:
             return
         if text and (text.isalnum() or text in '_:') or (event.key() == Qt.Key.Key_Backspace and popup.isVisible()):
             self.updateCompletion(force=text == ':')
@@ -817,13 +851,14 @@ class ScriptEditor(FileEditor):
         elif text == ')':
             QToolTip.hideText()
 
-    def focusOutEvent(self, event):
+    def focusOutEvent(self, event: QFocusEvent):
         """Hides the call tip"""
+
         if not self.completer.popup().isVisible():
             QToolTip.hideText()
         super().focusOutEvent(event)
 
-    def viewportEvent(self, event):
+    def viewportEvent(self, event: QEvent) -> bool:
         """Tooltips: documentation of the function/device/statement under the mouse, message of a faulty line"""
 
         if event.type() == QEvent.Type.ToolTip:
@@ -858,7 +893,10 @@ class ScriptEditor(FileEditor):
             elif call is not None:
                 start = indent + call[0]
                 for part in commandParts(call[1]):
-                    end = start + (part.function_start + len(part.call) if part.function else part.device_start + len(part.device))
+                    if part.function:
+                        end = start + part.function_start + len(part.call)
+                    else:
+                        end = start + part.device_start + len(part.device)
                     if start + part.device_start <= column <= end:
                         message = self.catalog.checkCommand(part.device, part.function, part.call)
                         if message:
@@ -877,7 +915,7 @@ class FindReplaceBar(QWidget):
     :param parent: parent widget
     """
 
-    def __init__(self, editor, parent=None):
+    def __init__(self, editor: QPlainTextEdit, parent: QWidget | None = None):
         super().__init__(parent)
         self.editor = editor
 
@@ -888,7 +926,7 @@ class FindReplaceBar(QWidget):
         self.line_find = QLineEdit()
         self.line_find.setPlaceholderText('Find')
         self.line_find.setToolTip('Text to find (Enter: next, Shift+Enter: previous, Escape: close)')
-        self.line_find.returnPressed.connect(lambda: self.findNext(backward=bool(QApplicationKeyboardModifiers() & Qt.KeyboardModifier.ShiftModifier)))
+        self.line_find.returnPressed.connect(lambda: self.findNext(backward=shiftPressed()))
         self.line_find.textChanged.connect(self.searchFromStart)
         layout.addWidget(self.line_find, 2)
         self.button_previous = QPushButton('Previous')
@@ -956,8 +994,9 @@ class FindReplaceBar(QWidget):
         self.hide()
         self.editor.setFocus()
 
-    def keyPressEvent(self, event):
+    def keyPressEvent(self, event: QKeyEvent):
         """Escape closes the bar"""
+
         if event.key() == Qt.Key.Key_Escape:
             self.closeBar()
             return
@@ -1049,7 +1088,6 @@ class FindReplaceBar(QWidget):
         return number
 
 
-def QApplicationKeyboardModifiers():
-    """Keyboard modifiers at the moment (Shift+Enter in the find field searches backwards)"""
-    from PyQt6.QtWidgets import QApplication
-    return QApplication.keyboardModifiers()
+def shiftPressed() -> bool:
+    """Returns if Shift is pressed at the moment (Shift+Enter in the find field searches backwards)"""
+    return bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier)
