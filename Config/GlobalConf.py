@@ -329,7 +329,7 @@ class GlobalConf:
     title = 'Ion Commander'
 
     # version (only set here)
-    version = '0.1.172'
+    version = '0.1.173'
 
     # logger
     logger = logging.getLogger(title)

@@ -1,3 +1,4 @@
+# TODO: move this launcher into Connection/ARIS.py (main() there) once the ARIS work is finished, then delete this file
 import sys
 import traceback
 from types import TracebackType

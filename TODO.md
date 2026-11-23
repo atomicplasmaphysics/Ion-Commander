@@ -114,6 +114,7 @@
 - [x] One-to-one port of the dis.exe server, save files identical to dis.exe
 - [x] Mass Spec tab and a total pressure row in the pressure panel
 - [ ] Test the Mass Spec tab with the real device (read only first, then with control)
+- [ ] Move `Utility/ARISTest.py` into `Connection/ARIS.py` when the ARIS work is finished
 - [ ] Test the ported model with the real device (single measurement + save, compare with dis.exe)
 - [ ] Temporal mode and spectrum history with the real device
 - [ ] Init/Shutdown and range change with the real device (only with OK, vacuum below 1E-4 mbar)
