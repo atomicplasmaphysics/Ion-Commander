@@ -11,6 +11,7 @@ class TPG300TypeTuple(tuple):
     """Characteristic of a TPG300 sensor as tuple of (voltages, pressures), usable as value of an Enum"""
 
     def __new__(cls, voltage: np.ndarray, pressure: np.ndarray) -> 'TPG300TypeTuple':
+        """Tuple of the voltages and the pressures"""
         return super().__new__(cls, (voltage, pressure))
 
     def __eq__(self, other: object) -> bool:

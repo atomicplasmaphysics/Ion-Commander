@@ -553,7 +553,7 @@ class CommandQueue:
         # line number of the error (0: no error or unknown)
         self.error_line = 0
 
-    def getQueue(self):
+    def getQueue(self) -> list[str | list[str]]:
         """Returns the queue"""
         return self.queue
 
