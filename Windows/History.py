@@ -26,7 +26,7 @@ from DB.db import DB
 from Utility.Functions import mergeArraysFirstColumn
 from Utility.FileDialogs import selectFileDialog
 from Utility.Dialogs import showMessageBox
-from Utility.Layouts import TabWidget, TimeCanvas, IndicatorLedButton, DateTimeEdit, FilePath, ComboBox
+from Utility.Layouts import TabWidget, TimeCanvas, IndicatorLedButton, DateTimeEdit, FilePath, ComboBox, plotBackground
 from Utility.PressureFit import FitModel, PressureFitResult
 
 if TYPE_CHECKING:
@@ -75,6 +75,8 @@ class HistoryWindow(TabWidget):
         self.loaded_bucket = 1
         self.plotting = False
         self.event_lines: list[pg.InfiniteLine] = []
+        # label and tooltip of every event line, events closer than a label are shown with one label (arrangeEventLabels)
+        self.event_texts: list[tuple[str, str]] = []
         self.envelope_items: list = []
         self.envelope_data: list[tuple] = []
         self.current_series: list[tuple[str, np.ndarray, np.ndarray]] = []
@@ -265,6 +267,8 @@ class HistoryWindow(TabWidget):
         self.time_canvas.plotItem.ctrl.logYCheck.toggled.connect(self.updateValueLabels)
         self.time_canvas.getViewBox().sigRangeChanged.connect(self.arrangeValueLabels)
         self.time_canvas.getViewBox().sigResized.connect(self.arrangeValueLabels)
+        self.time_canvas.getViewBox().sigRangeChanged.connect(self.arrangeEventLabels)
+        self.time_canvas.getViewBox().sigResized.connect(self.arrangeEventLabels)
         self.preview_export_vbox.addWidget(self.time_canvas, stretch=1)
 
         self.export_hbox = QHBoxLayout()
@@ -724,7 +728,7 @@ class HistoryWindow(TabWidget):
             unit = re.search(r'\[(.*)]\s*$', label)
             text = f'{value:.4g} {unit.group(1)}' if unit else f'{value:.4g}'
             color = curve.opts['pen'].color()
-            item = pg.TextItem(text, color=color, anchor=(1, 0.5), fill=pg.mkBrush(0, 0, 0, 170))
+            item = pg.TextItem(text, color=color, anchor=(1, 0.5), fill=pg.mkBrush(plotBackground(170)))
             item.setToolTip(f'{label}: {value:.6g} at {datetime.fromtimestamp(float(x[last])):%H:%M:%S}')
             item.setZValue(10)
             self.time_canvas.plotItem.addItem(item, ignoreBounds=True)
@@ -1029,6 +1033,7 @@ class HistoryWindow(TabWidget):
         for line in self.event_lines:
             self.time_canvas.plotItem.removeItem(line)
         self.event_lines = []
+        self.event_texts = []
 
         if not self.button_events_preview.value() or self.selected_range is None:
             return
@@ -1044,9 +1049,59 @@ class HistoryWindow(TabWidget):
                 # the end of the text is at the top of the plot, so the text runs downwards inside the plot (and not out of it)
                 labelOpts={'position': 0.98, 'color': color, 'rotateAxis': (1, 0), 'anchors': [(1, 0), (1, 0)]}
             )
-            line.setToolTip(f'{datetime.fromtimestamp(timestamp):%Y-%m-%d %H:%M:%S} {source} {event_type}\n{message}')
+            tooltip = f'{datetime.fromtimestamp(timestamp):%Y-%m-%d %H:%M:%S} {source} {event_type}\n{message}'
+            line.setToolTip(tooltip)
             self.time_canvas.plotItem.addItem(line, ignoreBounds=True)
             self.event_lines.append(line)
+            self.event_texts.append((f'{source}: {event_type}', tooltip))
+
+        self.arrangeEventLabels()
+
+    def arrangeEventLabels(self, *args):
+        """
+        Events closer together than the height of a label (in pixels) would write over each other: the first event of such
+        a group gets one label for all of them (e.g. "Camera: reconnect (3x)" or "Laser: fault (+2 more)"), the others
+        none. The tooltip of the line of the first event lists the whole group
+        """
+
+        if not self.event_lines:
+            return
+        view_box = self.time_canvas.getViewBox()
+        (x_min, x_max), _ = view_box.viewRange()
+        width = view_box.sceneBoundingRect().width()
+        if width <= 0 or x_max <= x_min:
+            return
+        # the text is rotated, so its height is the space it needs along the time axis
+        spacing = max(line.label.boundingRect().height() for line in self.event_lines)
+
+        groups: list[list[int]] = []
+        group_start = 0.
+        for index in sorted(range(len(self.event_lines)), key=lambda i: self.event_lines[i].value()):
+            pixel = (self.event_lines[index].value() - x_min) / (x_max - x_min) * width
+            if not groups or pixel - group_start >= spacing:
+                groups.append([index])
+                group_start = pixel
+            else:
+                groups[-1].append(index)
+
+        for group in groups:
+            first = self.event_lines[group[0]]
+            texts = [self.event_texts[index][0] for index in group]
+            tooltips = [self.event_texts[index][1] for index in group]
+            text = texts[0]
+            tooltip = tooltips[0]
+            if len(group) > 1:
+                text = f'{texts[0]} ({len(group)}x)' if len(set(texts)) == 1 else f'{texts[0]} (+{len(group) - 1} more)'
+                tooltip = '\n\n'.join(tooltips[:15])
+                if len(tooltips) > 15:
+                    tooltip += f'\n\n... and {len(tooltips) - 15} more events (zoom in to see them)'
+            # visible first: a hidden label does not take over a new text
+            first.label.setVisible(True)
+            first.label.setFormat(text.replace('{', '{{').replace('}', '}}'))
+            first.setToolTip(tooltip)
+            for index in group[1:]:
+                self.event_lines[index].label.setVisible(False)
+                self.event_lines[index].setToolTip(self.event_texts[index][1])
 
     def exportData(self):
         """Exports the data"""

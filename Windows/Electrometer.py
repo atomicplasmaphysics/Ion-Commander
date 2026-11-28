@@ -17,15 +17,11 @@ from DB.db import DB
 
 from Socket.CommandServer import DeviceKeithleyWrapper
 
-from Utility.Layouts import (
-    ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, ComboBox, ReadingAgeLabel,
-    IndicatorLedButton, ConnectionStatusLabel, TimeCanvas
-)
+from Utility.Layouts import InsertingGridLayout, DoubleSpinBox, ComboBox, IndicatorLedButton, TimeCanvas, ConnectionRow
 from Utility.Functions import getPrefix, isSaneNumber
 from Utility.AutoReconnect import AutoReconnect
 from Utility.BackgroundConnect import BackgroundConnect
 from Utility.Dialogs import showMessageBox
-from Utility.Icons import getIcon
 
 from Connection.USBPorts import getComports
 from Connection.KeithleyPAmeter import KeithleyPAmeterConnection, KeithleyReading
@@ -76,29 +72,9 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.connection_grid = InsertingGridLayout()
         self.connection_hbox.addLayout(self.connection_grid)
 
-        self.label_connection = QLabel('Connection')
-        self.indicator_connection = IndicatorLed(off_color=Colors.color_red)
-        self.indicator_connection.setToolTip('Green if the electrometer is connected')
-        self.status_connection = ConnectionStatusLabel('Not connected')
-        self.combobox_connection = ComboBox()
-        self.combobox_connection.setToolTip('COM port of the electrometer')
-        self.button_connection = ConnectButton()
-        self.button_connection.setToolTip('Connect to / disconnect from the selected port')
-        self.button_connection.pressed.connect(self.manualConnect)
-        self.button_connection_refresh = IconButton()
-        self.button_connection_refresh.setToolTip('Refresh connections list')
-        self.button_connection_refresh.setIcon(getIcon('refresh.svg'))
-        self.button_connection_refresh.pressed.connect(self.setComportsComboBox)
-        self.status_reading_age = ReadingAgeLabel()
-        self.connection_grid.addWidgets(
-            self.label_connection,
-            self.indicator_connection,
-            self.combobox_connection,
-            self.button_connection,
-            self.button_connection_refresh,
-            self.status_connection,
-            self.status_reading_age
-        )
+        self.connection_row = ConnectionRow('the electrometer', self.manualConnect, self.setComportsComboBox)
+        self.connection_row.combobox.setToolTip('COM port of the electrometer')
+        self.connection_grid.addWidgets(*self.connection_row.widgets())
 
         # Settings Group Box
         self.settings_group_box = QGroupBox('Settings')
@@ -178,11 +154,11 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
     def manualConnect(self):
         """Connect/disconnect button pressed by the user (stops automatic reconnecting, logged as event)"""
 
-        was_connected = self.indicator_connection.value()
+        was_connected = self.connection_row.indicator.value()
         self.auto_reconnect.stop()
         self.connect()
         # connecting runs in the background: the result is logged by connectFinished/connectFailed
-        self.auto_reconnect.logManual(was_connected, None if self.connecting else self.indicator_connection.value())
+        self.auto_reconnect.logManual(was_connected, None if self.connecting else self.connection_row.indicator.value())
 
     def connectionLost(self):
         """Called if the connection was lost: disconnects and tries to reconnect periodically"""
@@ -213,7 +189,7 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
         if self.connecting:
             return
         if not comport:
-            comport = self.combobox_connection.getValue(text=True)
+            comport = self.connection_row.combobox.getValue(text=True)
         self.setComport(comport)
 
         connect = self.device_wrapper.threaded_connection.isDummy()
@@ -238,11 +214,7 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.connection = connection
         self.device_wrapper.threaded_connection = ThreadedKeithleyConnection(self.connection, self.connectionLost)
         self.last_port = comport
-        self.indicator_connection.setValue(True)
-        self.status_connection.setText('Connected')
-        self.combobox_connection.setEnabled(False)
-        self.button_connection_refresh.setEnabled(False)
-        self.button_connection.setConnected(True)
+        self.connection_row.setConnected(True)
         self.auto_reconnect.reconnected()
         self.auto_reconnect.logManualResult(True)
 
@@ -262,8 +234,6 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.connection = None
         self.reset()
         self.setComport(comport)
-        self.combobox_connection.setEnabled(True)
-        self.button_connection_refresh.setEnabled(True)
         self.auto_reconnect.logManualResult(False)
         GlobalConf.logger.info(f'Connection error! Could not connect to the electrometer on port "{comport}", because of: {error}')
         if messagebox:
@@ -288,22 +258,22 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
                 GlobalConf.logger.debug(f'Electrometer: error while closing: {error}')
             self.connection = None
 
-        comport = self.combobox_connection.getValue(text=True)
+        comport = self.connection_row.combobox.getValue(text=True)
         self.reset()
         self.setComport(comport)
 
     def setComport(self, comport: str):
         """Selects the comport in the list of comports"""
 
-        entries = {port.lower(): i for i, port in enumerate(self.combobox_connection.entries)}
+        entries = {port.lower(): i for i, port in enumerate(self.connection_row.combobox.entries)}
         if comport.lower() in entries:
-            self.combobox_connection.setCurrentIndex(entries[comport.lower()])
+            self.connection_row.combobox.setCurrentIndex(entries[comport.lower()])
 
     def setComportsComboBox(self):
         """Sets available ports in the comports combobox"""
 
         comports = getComports(not_available_entry=True)
-        self.combobox_connection.reinitialize(
+        self.connection_row.combobox.reinitialize(
             entries=[port for port, _, _ in comports],
             tooltips=[f'{port}: {description} [{hardware_id}]' for port, description, hardware_id in comports]
         )
@@ -313,11 +283,7 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
 
         self.read_pending = False
         self.reading = None
-        self.indicator_connection.setValue(False)
-        self.status_connection.setText('Not connected')
-        self.button_connection.setConnected(False)
-        self.combobox_connection.setEnabled(True)
-        self.button_connection_refresh.setEnabled(True)
+        self.connection_row.setConnected(False)
         self.label_current.setText('-')
         self.label_status.setText('')
         self.setComportsComboBox()
@@ -325,7 +291,7 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
     def checkConnection(self, messagebox: bool = True) -> bool:
         """Checks if the electrometer is connected"""
 
-        if self.indicator_connection.value():
+        if self.connection_row.indicator.value():
             return True
         if messagebox and not self.active_message_box:
             self.active_message_box = True
@@ -378,9 +344,9 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
     def updateLoop(self):
         """Called by timer; requests a new reading (only one request at a time)"""
 
-        connected = self.indicator_connection.value()
+        connected = self.connection_row.indicator.value()
         reading_age = self.device_wrapper.threaded_connection.secondsSinceLastResult()
-        self.status_reading_age.setAge(reading_age, connected)
+        self.connection_row.reading_age.setAge(reading_age, connected)
         if not connected or self.read_pending or not self.button_live.value():
             return
         self.read_pending = True
@@ -448,7 +414,7 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
 
         last_connection = ''
         if was_connecting:
-            last_connection = self.combobox_connection.getValue(text=True)
+            last_connection = self.connection_row.combobox.getValue(text=True)
         if self.connection is not None or self.auto_reconnect.active:
             last_connection = self.last_port
         self.auto_reconnect.stop()

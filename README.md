@@ -152,12 +152,15 @@ pressures, laser, power meter) at start and stop is written. Start and stop are 
 Scripts can use the device `COBOLD` of the CommandServer (e.g. `COBOLD:startMeasurement('D:/data/test.lmf')`, `COBOLD:stopMeasurement()`).
 
 ## Delay stage
-Laser delay with a stepper motor (Arduino with an A4988 driver board) and a lead screw, panel `Delay Stage` in the Control tab, device `DELAY` in scripts
+Laser delay with a stepper motor (Arduino with a TMC2209 driver board, before an A4988) and a lead screw, panel `Delay Stage` in the Control tab, device `DELAY` in scripts
 (e.g. `DELAY:moveTime(20)`, `DELAY:moveToTime(-5)`, `DELAY:getTime()`, all in ps).
-- **Firmware**: `Firmware/IR_delay_stage_A4988/IR_delay_stage_A4988.ino`. On the PC of the Arduino IDE, `Documents/Arduino/IR_delay_stage_A4988` is a directory
-  junction to this folder (`New-Item -ItemType Junction -Path <sketchbook>\IR_delay_stage_A4988 -Target <project>\Firmware\IR_delay_stage_A4988`).
-- **Driver board**: `StepperDriver` in `Connection/AdjustableDelayStage.py` describes a board (name, microstepping modes, position unit of its firmware). `A4988` is the default of
-  `AdjustableDelayStage`, there is no selection in the GUI (`DelayStageVBoxLayout.driver`). The step size only offers the modes of the board, `setMode` refuses other ones.
+- **Firmware**: `Firmware/IR_delay_stage_TMC2209/IR_delay_stage_TMC2209.ino` (needs the library `TMCStepper` by teemuatlut), the old board
+  `Firmware/IR_delay_stage_A4988/IR_delay_stage_A4988.ino`. Both have the same commands and answers. The TMC2209 is configured over its UART (step size,
+  motor current `RUN_CURRENT_MA`, StealthChop), the wiring is at the top of the sketch; a move is refused with `ERR driver_not_responding` if the driver
+  does not answer (e.g. motor supply off), `STATUS DRIVER` shows it. On the PC of the Arduino IDE, `Documents/Arduino/<sketch>` is a directory junction to
+  the folder (`New-Item -ItemType Junction -Path <sketchbook>\IR_delay_stage_TMC2209 -Target <project>\Firmware\IR_delay_stage_TMC2209`).
+- **Driver board**: `StepperDriver` in `Connection/AdjustableDelayStage.py` describes a board (name, microstepping modes, position unit of its firmware). `TMC2209` is the default of
+  `AdjustableDelayStage`, there is no selection in the GUI (`DelayStageVBoxLayout.driver`, `A4988` for the old board). The step size only offers the modes of the board, `setMode` refuses other ones.
 - **Delay**: one rotation is 200 full steps and moves the slide by 1.5 mm (`delay_stage_lead`), the laser path changes by twice that
   (`delay_stage_path_factor`): 3 mm = 10.007 ps per rotation (speed of light in vacuum), 3.13 fs per 1/16 step, 50 fs per full step.
   The direction, lead, path factor and length of the stage are in the preferences (`Delay stage`).

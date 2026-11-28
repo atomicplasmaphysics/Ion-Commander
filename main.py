@@ -23,7 +23,7 @@ from Config.StylesConf import Styles
 
 from Windows.Main import MainWindow
 
-from Utility.Layouts import SplashPixmap, NoButtonFocusFilter
+from Utility.Layouts import SplashPixmap, NoButtonFocusFilter, applyPlotTheme
 from Utility.Icons import getIcon
 
 from Log.Logger import setupLogging
@@ -52,6 +52,8 @@ def main():
     app.setWindowIcon(getIcon('logo.png'))
 
     app.setStyleSheet(Styles.global_style_sheet)
+    # plots in the colors of the dark/light theme
+    applyPlotTheme()
 
     # no focus on any button (especially not the "disconnect"/"connect" button on popped out panels)
     no_button_focus_filter = NoButtonFocusFilter(app)

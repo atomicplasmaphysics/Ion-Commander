@@ -10,13 +10,12 @@ from DB.db import DB
 from Socket.CommandServer import DeviceMonacoWrapper
 
 from Utility.Layouts import (
-    ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, LedButton, ErrorTable, DoubleSpinBox, SpinBox, ComboBox,
-    DisplayLabel, SpinBoxRange, ReadingAgeLabel
+    InsertingGridLayout, IndicatorLed, LedButton, ErrorTable, DoubleSpinBox, SpinBox, ComboBox, DisplayLabel,
+    SpinBoxRange, ConnectionRow
 )
 from Utility.AutoReconnect import AutoReconnect, EventLog
 from Utility.Dialogs import IPDialog, showMessageBox
 from Utility.Functions import getPrefix, getSignificantDigits, getIntIfInt
-from Utility.Icons import getIcon
 
 from Connection.Telnet import TELNET_ERRORS
 from Connection.Monaco import MonacoConnection
@@ -87,6 +86,11 @@ class LaserVBoxLayout(QVBoxLayout):
             ((50000, 1), 0.8)
         ]
         self.amplifier_repetition_rate = 1
+        # settings of the amplifier (?SET) for the database: MRR in kHz, repetition rate divisor, seeder bursts
+        # (None until they are read, stored as NULL)
+        self.state_mrr_setting: float | None = None
+        self.state_rrd_setting: int | None = None
+        self.state_sb_setting: int | None = None
 
         # Connection Group Box
         self.connection_group_box = QGroupBox('Connection and Status')
@@ -100,25 +104,16 @@ class LaserVBoxLayout(QVBoxLayout):
         self.connection_hbox.addLayout(self.connection_grid)
 
         # Connection
-        self.label_connection = QLabel('Connection')
-        self.indicator_connection = IndicatorLed(off_color=Colors.color_red)
-        self.indicator_connection.setToolTip('Green if the laser is connected')
-        self.status_connection = QLabel('Not connected')
-        self.button_connection = ConnectButton()
-        self.button_connection.setToolTip('Connect to / disconnect from the laser')
-        self.button_connection.pressed.connect(self.manualConnect)
-        self.button_connection_settings = IconButton()
-        self.button_connection_settings.setToolTip('Set IP address and port of the laser')
-        self.button_connection_settings.setIcon(getIcon('preferences.svg'))
-        self.button_connection_settings.pressed.connect(self.connectionPreferences)
-        self.status_reading_age = ReadingAgeLabel()
+        self.connection_row = ConnectionRow('the laser', self.manualConnect, settings=self.connectionPreferences)
+        self.connection_row.button_settings.setToolTip('Set IP address and port of the laser')
+        # the status in the column of the states below (key switch, shutter, ...)
         self.connection_grid.addWidgets(
-            self.label_connection,
-            self.indicator_connection,
-            self.status_connection,
-            self.button_connection,
-            self.button_connection_settings,
-            self.status_reading_age
+            self.connection_row.label,
+            self.connection_row.indicator,
+            self.connection_row.status,
+            self.connection_row.button,
+            self.connection_row.button_settings,
+            self.connection_row.reading_age
         )
 
         # Key-switch
@@ -401,7 +396,7 @@ class LaserVBoxLayout(QVBoxLayout):
             enable_prefix=True,
             alignment_flag=Qt.AlignmentFlag.AlignLeft
         )
-        self.status_repetition_rate_measured.setToolTip('Measured output repetition rate')
+        self.status_repetition_rate_measured.setToolTip('Output repetition rate reported by the laser (?RR, 0 while the laser is not running)')
 
         self.settings_grid.addWidgets(
             None,
@@ -472,9 +467,9 @@ class LaserVBoxLayout(QVBoxLayout):
     def updateLoop(self):
         """Called by timer; Updates actual voltages"""
 
-        self.status_reading_age.setAge(
+        self.connection_row.reading_age.setAge(
             self.device_wrapper.threaded_connection.secondsSinceLastResult(),
-            self.indicator_connection.value()
+            self.connection_row.indicator.value()
         )
 
         if not self.checkConnection(False):
@@ -702,6 +697,14 @@ class LaserVBoxLayout(QVBoxLayout):
             self.status_repetition_rate_divisor.setValue(params[2])
             self.status_settings_pulsewidth.setValue(int(params[1]))
 
+            self.state_mrr_setting = params[0]
+            self.state_rrd_setting = params[2]
+            self.state_sb_setting = params[3]
+
+            if params[2] < 1:
+                GlobalConf.logger.error(f'Repetition rate divisor must be at least 1, got {params[2]}')
+                return
+            # MRR in kHz, the output repetition rate in Hz
             self.status_repetition_rate_set.setValue(params[0] * 1000 / params[2])
             self.status_repetition_rate_measured.setTargetValue(params[0] * 1000 / params[2])
 
@@ -711,7 +714,7 @@ class LaserVBoxLayout(QVBoxLayout):
         )
 
         def outputFrequency(frequency: float):
-            """Shows the measured output frequency"""
+            """Shows the output repetition rate of the laser in Hz (?RR, 0 while the laser is not running)"""
 
             if (not isinstance(frequency, float) and not isinstance(frequency, int)) or frequency == -1:
                 GlobalConf.logger.error(f'Output frequency must be <float> and not -1, got {type(frequency)} with value "{frequency}"')
@@ -721,7 +724,7 @@ class LaserVBoxLayout(QVBoxLayout):
 
         self.device_wrapper.threaded_connection.callback(
             outputFrequency,
-            self.device_wrapper.threaded_connection.crrGet()
+            self.device_wrapper.threaded_connection.rrGet()
         )
 
         def rfLevel(level: float):
@@ -864,6 +867,14 @@ class LaserVBoxLayout(QVBoxLayout):
             self.status_settings_pulsewidth.setTargetValue(int(params[1]))
             self.spinbox_settings_pulsewidth.setValue(int(params[1]))
 
+            self.state_mrr_setting = params[0]
+            self.state_rrd_setting = params[2]
+            self.state_sb_setting = params[3]
+
+            if params[2] < 1:
+                GlobalConf.logger.error(f'Repetition rate divisor must be at least 1, got {params[2]}')
+                return
+            # MRR in kHz, the output repetition rate in Hz
             rep_rate = params[0] * 1000 / params[2]
             self.status_repetition_rate_set.setValue(rep_rate)
             self.status_repetition_rate_measured.setTargetValue(rep_rate)
@@ -877,10 +888,6 @@ class LaserVBoxLayout(QVBoxLayout):
             else:
                 self.spinbox_repetition_rate.setValue(rep_rate * 1000)
                 self.combobox_repetition_rate_unit.setCurrentIndex(2)
-
-            self.state_mrr_setting = params[0]
-            self.state_rdd_setting = params[2]
-            self.state_sb_setting = params[3]
 
             self.checkOutputFrequency()
 
@@ -1072,7 +1079,11 @@ class LaserVBoxLayout(QVBoxLayout):
             return
 
         req_frequency = self.spinbox_repetition_rate.value() * self.combobox_repetition_rate_unit.getValue(save=True)
-        divisor = round(self.amplifier_repetition_rate * 1000 / req_frequency)
+        if req_frequency <= 0:
+            GlobalConf.logger.warning(f'Laser: output repetition rate must be above 0 Hz, got {req_frequency} Hz')
+            return
+        # amplifier repetition rate in kHz, the wanted output repetition rate in Hz; at most the amplifier repetition rate
+        divisor = max(1, round(self.amplifier_repetition_rate * 1000 / req_frequency))
 
         self.device_wrapper.threaded_connection.rrdSet(divisor)
 
@@ -1170,6 +1181,7 @@ class LaserVBoxLayout(QVBoxLayout):
                 raise ValueError(f'Expected userData of Amplifier combobox to be a <tuple> of size 3, got {type(item_data)}')
             if sb == item_data[1] and abs(mrr - item_data[0]) < item_data[0] * 0.01:
                 self.combobox_settings_amplifier.setCurrentIndex(i)
+                self.combobox_message_box_warning = True
                 return
 
         self.fillComboboxAmplifierItem(mrr, sb, select=True)
@@ -1214,11 +1226,11 @@ class LaserVBoxLayout(QVBoxLayout):
         :param messagebox: enable popup of infobox
         """
 
-        if self.device_wrapper.threaded_connection.isDummy() and self.indicator_connection.value():
+        if self.device_wrapper.threaded_connection.isDummy() and self.connection_row.indicator.value():
             self.unconnect()
             return False
 
-        if self.indicator_connection.value():
+        if self.connection_row.indicator.value():
             return True
 
         if messagebox and not self.active_message_box:
@@ -1269,11 +1281,8 @@ class LaserVBoxLayout(QVBoxLayout):
                     self.connection,
                     self.connectionLost
                 )
-                self.indicator_connection.setValue(True)
-                self.status_connection.setText('Connected')
+                self.connection_row.setConnected(True)
                 self.last_port = (tuple(ip), port)
-                self.button_connection_settings.setEnabled(False)
-                self.button_connection.setConnected(True)
 
                 # clear faults to initialize fault table (logged before, they would be gone afterwards)
                 if clear_faults:
@@ -1307,18 +1316,17 @@ class LaserVBoxLayout(QVBoxLayout):
                         expand_details=False
                     )
         else:
-            self.button_connection_settings.setEnabled(True)
-            self.button_connection.setConnected(False)
+            self.connection_row.setConnected(False)
 
         self.updateAllValues()
 
     def manualConnect(self):
         """Connect/disconnect button pressed by the user (stops automatic reconnecting, logged as event)"""
 
-        was_connected = self.indicator_connection.value()
+        was_connected = self.connection_row.indicator.value()
         self.auto_reconnect.stop()
         self.connect()
-        self.auto_reconnect.logManual(was_connected, self.indicator_connection.value())
+        self.auto_reconnect.logManual(was_connected, self.connection_row.indicator.value())
 
     def connectionLost(self):
         """Called if the connection to the device was lost: disconnects and tries to reconnect periodically"""
@@ -1334,7 +1342,7 @@ class LaserVBoxLayout(QVBoxLayout):
         if not self.device_wrapper.threaded_connection.isDummy():
             return True
         self.connect(self.last_port[0], self.last_port[1], False, clear_faults=False)
-        return self.indicator_connection.value()
+        return self.connection_row.indicator.value()
 
     def unconnect(self):
         """Disconnect from any port"""
@@ -1359,10 +1367,7 @@ class LaserVBoxLayout(QVBoxLayout):
         if self.connection is not None:
             self.connection.close()
 
-        self.indicator_connection.setValue(False)
-        self.status_connection.setText('Not connected')
-        self.button_connection.setConnected(False)
-        self.button_connection_settings.setEnabled(True)
+        self.connection_row.setConnected(False)
 
         self.indicator_key_switch.setValue(False)
         self.status_key_switch.setText('Key off')
@@ -1398,6 +1403,9 @@ class LaserVBoxLayout(QVBoxLayout):
         self.status_sessions.setText('')
 
         self.fillComboboxAmplifier(4)
+        self.state_mrr_setting = None
+        self.state_rrd_setting = None
+        self.state_sb_setting = None
         self.spinbox_repetition_rate.reset()
         self.combobox_repetition_rate_unit.reset()
         self.status_repetition_rate_set.setValue(0)
@@ -1445,7 +1453,6 @@ class LaserVBoxLayout(QVBoxLayout):
         if not self.checkConnection(False):
             return
 
-        # TODO: also log this in the database/history
         db.insertLaser(
             s = self.indicator_shutter.value(),
             pc = self.indicator_pulsing.value(),
@@ -1455,9 +1462,9 @@ class LaserVBoxLayout(QVBoxLayout):
             bt = self.status_baseplate_temperature.value,
             chf = self.status_chiller_flow.value,
             chp = self.status_chiller_pressure.value,
-            #mrr = self.state_mrr_setting,
+            mrr = self.state_mrr_setting,
             pw = int(self.status_settings_pulsewidth.value),
-            #rrd = self.state_rrd_setting,
-            #sb = self.state_sb_setting,
+            rrd = self.state_rrd_setting,
+            sb = self.state_sb_setting,
             rl = self.status_settings_rflevel.value,
         )

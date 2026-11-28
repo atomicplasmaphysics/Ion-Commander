@@ -21,7 +21,7 @@ from DB.db import DB, PressureTable
 
 from Socket.CommandServer import DeviceMixedPressureWrapper
 
-from Utility.Layouts import ConnectButton, IconButton, PressureWidget, PressureSparkline, IndicatorLed, ComboBox, ReadingAgeLabel, VBoxTitleLayout
+from Utility.Layouts import IconButton, PressureWidget, PressureSparkline, ComboBox, VBoxTitleLayout, ConnectionRow
 from Utility.AutoReconnect import AutoReconnect, EventLog
 from Utility.Dialogs import showMessageBox
 from Utility.Icons import getIcon
@@ -242,20 +242,8 @@ class PressureSource(QObject):
         # gauges {key: group box}, key is the channel of the ADC or the address on the bus
         self.gauges: dict[int, PressureGaugeBox] = {}
 
-        self.label_connection = QLabel(name)
-        self.label_connection.setToolTip(tooltip)
-        self.indicator_connection = IndicatorLed(off_color=Colors.color_red)
-        self.indicator_connection.setToolTip('Green if the device is connected')
-        self.combobox_connection = ComboBox()
-        self.combobox_connection.setToolTip('Port of the device (refresh the list with the button on the right)')
-        self.button_connection = ConnectButton()
-        self.button_connection.setToolTip('Connect to / disconnect from the selected port')
-        self.button_connection.pressed.connect(self.manualConnect)
-        self.button_connection_refresh = IconButton()
-        self.button_connection_refresh.setToolTip('Refresh connections list')
-        self.button_connection_refresh.setIcon(getIcon('refresh.svg'))
-        self.button_connection_refresh.pressed.connect(self.setComportsComboBox)
-        self.status_reading_age = ReadingAgeLabel()
+        self.connection_row = ConnectionRow('the device', self.manualConnect, self.setComportsComboBox, label=name)
+        self.connection_row.label.setToolTip(tooltip)
 
     @property
     def threaded_connection(self) -> ThreadedConnection:
@@ -291,21 +279,13 @@ class PressureSource(QObject):
         :param row: row of the grid
         """
 
-        widgets = (
-            self.label_connection,
-            self.indicator_connection,
-            self.combobox_connection,
-            self.button_connection,
-            self.button_connection_refresh,
-            self.status_reading_age
-        )
-        for column, widget in enumerate(widgets):
+        for column, widget in enumerate(self.connection_row.widgets()):
             grid.addWidget(widget, row, column)
 
     def updatePressure(self):
         """Updates the pressure variables"""
 
-        self.status_reading_age.setAge(self.secondsSinceLastUpdate(), not self.threaded_connection.isDummy())
+        self.connection_row.reading_age.setAge(self.secondsSinceLastUpdate(), not self.threaded_connection.isDummy())
 
         if not self.threaded_connection.isDummy():
             self.readPressures()
@@ -319,7 +299,7 @@ class PressureSource(QObject):
         """
 
         if not comport:
-            comport = self.combobox_connection.getValue(text=True)
+            comport = self.connection_row.combobox.getValue(text=True)
         self.setComport(comport)
 
         connect = self.threaded_connection.isDummy()
@@ -331,11 +311,8 @@ class PressureSource(QObject):
             try:
                 self.connection.open()
                 self.threaded_connection = self.createThreadedConnection()
-                self.indicator_connection.setValue(True)
+                self.connection_row.setConnected(True)
                 self.last_port = comport
-                self.combobox_connection.setEnabled(False)
-                self.button_connection_refresh.setEnabled(False)
-                self.button_connection.setConnected(True)
 
             except (SerialException, ConnectionError) as error:
                 try:
@@ -357,17 +334,15 @@ class PressureSource(QObject):
                         expand_details=False
                     )
         else:
-            self.combobox_connection.setEnabled(True)
-            self.button_connection_refresh.setEnabled(True)
-            self.button_connection.setConnected(False)
+            self.connection_row.setConnected(False)
 
     def manualConnect(self):
         """Connect/disconnect button pressed by the user (stops automatic reconnecting, logged as event)"""
 
-        was_connected = self.indicator_connection.value()
+        was_connected = self.connection_row.indicator.value()
         self.auto_reconnect.stop()
         self.connect()
-        self.auto_reconnect.logManual(was_connected, self.indicator_connection.value())
+        self.auto_reconnect.logManual(was_connected, self.connection_row.indicator.value())
 
     def connectionLost(self):
         """Called if the connection to the device was lost: disconnects and tries to reconnect periodically"""
@@ -383,7 +358,7 @@ class PressureSource(QObject):
         if not self.threaded_connection.isDummy():
             return True
         self.connect(self.last_port, False)
-        return self.indicator_connection.value()
+        return self.connection_row.indicator.value()
 
     def unconnect(self):
         """Disconnect from any port"""
@@ -394,7 +369,7 @@ class PressureSource(QObject):
             self.connection.close()
             self.connection = None
 
-        comport = self.combobox_connection.getValue(text=True)
+        comport = self.connection_row.combobox.getValue(text=True)
         self.reset()
         self.setComport(comport)
 
@@ -407,9 +382,9 @@ class PressureSource(QObject):
 
         comport = comport.lower()
 
-        entries = {port.lower(): i for i, port in enumerate(self.combobox_connection.entries)}
+        entries = {port.lower(): i for i, port in enumerate(self.connection_row.combobox.entries)}
         if comport in entries.keys():
-            self.combobox_connection.setCurrentIndex(entries[comport])
+            self.connection_row.combobox.setCurrentIndex(entries[comport])
 
     def reset(self):
         """Resets everything to default"""
@@ -418,15 +393,11 @@ class PressureSource(QObject):
         if self.connection is not None:
             self.connection.close()
 
-        self.indicator_connection.setValue(False)
-        self.button_connection.setConnected(False)
+        self.connection_row.setConnected(False)
 
         for gauge in self.gauges.values():
             gauge.pressure_widget.setPressure(0)
         self.last_update_time = None
-
-        self.combobox_connection.setEnabled(True)
-        self.button_connection_refresh.setEnabled(True)
 
         self.setComportsComboBox()
 
@@ -437,7 +408,7 @@ class PressureSource(QObject):
         comport_ports = [port for port, description, hardware_id in comports]
         comport_description = [f'{port}: {description} [{hardware_id}]' for port, description, hardware_id in comports]
 
-        self.combobox_connection.reinitialize(
+        self.connection_row.combobox.reinitialize(
             entries=comport_ports,
             tooltips=comport_description
         )
@@ -456,7 +427,7 @@ class PressureSource(QObject):
         # remember the port if connected or if the connection was lost (not if the user disconnected)
         last_connection = ''
         if self.connection is not None or self.auto_reconnect.active:
-            last_connection = self.last_port or self.combobox_connection.getValue(text=True)
+            last_connection = self.last_port or self.connection_row.combobox.getValue(text=True)
         self.auto_reconnect.stop()
         if self.connection is not None:
             self.connection.close()
@@ -856,7 +827,7 @@ class PressureVBoxLayout(QVBoxLayout):
         self.connection_vbox.addLayout(self.connection_grid)
         self.lucid_control.addToGrid(self.connection_grid, 0)
         self.rs485.addToGrid(self.connection_grid, 1)
-        self.connection_grid.setColumnStretch(5, 1)
+        self.connection_grid.setColumnStretch(6, 1)
 
         self.gauge_buttons_hbox = QHBoxLayout()
         self.gauge_buttons_hbox.setAlignment(Qt.AlignmentFlag.AlignLeft)

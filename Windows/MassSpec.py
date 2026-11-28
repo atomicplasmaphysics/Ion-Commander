@@ -21,9 +21,7 @@ from PyQt6.QtWidgets import (
 from Config.GlobalConf import GlobalConf, DefaultParams
 from Config.StylesConf import Colors
 
-from Utility.Layouts import (
-    TabWidget, VBoxTitleLayout, IndicatorLed, IndicatorLedButton, ConnectButton, ConnectionStatusLabel, ReadingAgeLabel, FilePath
-)
+from Utility.Layouts import TabWidget, VBoxTitleLayout, IndicatorLedButton, FilePath, ConnectionRow
 from Utility.Dialogs import showMessageBox
 from Utility.FileDialogs import selectFolderDialog
 
@@ -126,22 +124,18 @@ class ARISVBoxLayout(QVBoxLayout):
         self.connection_grid = QGridLayout()
         self.connection_group_box.setLayout(self.connection_grid)
 
-        self.indicator_connection = IndicatorLed(off_color=Colors.color_red)
-        self.indicator_connection.setToolTip('Green if the ARIS answers')
-        self.button_connection = ConnectButton()
-        self.button_connection.setToolTip('Connect to / disconnect from the ARIS (dis.exe must be closed, it uses the same port)')
-        self.button_connection.pressed.connect(self.manualConnect)
+        self.connection_row = ConnectionRow('the ARIS', self.manualConnect)
+        self.connection_row.indicator.setToolTip('Green if the ARIS answers')
+        self.connection_row.button.setToolTip('Connect to / disconnect from the ARIS (dis.exe must be closed, it uses the same port)')
         address = f'{self.model.aris_config.ip}:{self.model.aris_config.port}' if self.model is not None else '-'
         self.label_address = QLabel(address)
         self.label_address.setToolTip('IP address and port of the ARIS (from the device config of the manufacturer)')
-        self.status_connection = ConnectionStatusLabel('Not connected')
-        self.status_reading_age = ReadingAgeLabel()
-        self.connection_grid.addWidget(QLabel('Connection'), 0, 0)
-        self.connection_grid.addWidget(self.indicator_connection, 0, 1)
+        self.connection_grid.addWidget(self.connection_row.label, 0, 0)
+        self.connection_grid.addWidget(self.connection_row.indicator, 0, 1)
         self.connection_grid.addWidget(self.label_address, 0, 2)
-        self.connection_grid.addWidget(self.button_connection, 0, 3)
-        self.connection_grid.addWidget(self.status_connection, 0, 4)
-        self.connection_grid.addWidget(self.status_reading_age, 0, 5)
+        self.connection_grid.addWidget(self.connection_row.button, 0, 3)
+        self.connection_grid.addWidget(self.connection_row.status, 0, 4)
+        self.connection_grid.addWidget(self.connection_row.reading_age, 0, 5)
         self.connection_grid.setColumnStretch(4, 1)
 
         self.button_read_only = IndicatorLedButton('Read only', initial_state=True)
@@ -222,8 +216,8 @@ class ARISVBoxLayout(QVBoxLayout):
         self.messages_vbox.addWidget(self.list_messages)
 
         if self.model is None:
-            self.status_connection.setText('No device config')
-            self.status_connection.setToolTip(self.config_error)
+            self.connection_row.status.setText('No device config')
+            self.connection_row.status.setToolTip(self.config_error)
         self.refresh()
 
         if GlobalConf.getConnection('aris'):
@@ -264,7 +258,7 @@ class ARISVBoxLayout(QVBoxLayout):
             self.model.open()
         except ConnectionError as error:
             GlobalConf.logger.warning(f'ARIS: {error}')
-            self.status_connection.setText('Port in use (dis.exe running?)')
+            self.connection_row.status.setText('Port in use (dis.exe running?)')
             if messagebox:
                 showMessageBox(None, QMessageBox.Icon.Warning, 'ARIS', str(error))
             return
@@ -297,7 +291,7 @@ class ARISVBoxLayout(QVBoxLayout):
         self.closeConnection()
         GlobalConf.updateConnections(aris='')
         GlobalConf.logger.info('ARIS: disconnected')
-        self.status_connection.setText('Not connected')
+        self.connection_row.status.setText('Not connected')
         self.pressure_changed.emit(None)
         self.refresh()
         self.state_updated.emit()
@@ -408,11 +402,11 @@ class ARISVBoxLayout(QVBoxLayout):
         if self.connected and sum(device.received.values()):
             age = (datetime.now().timestamp() * 1000 - device.last_response_time) / 1000
         answering = age is not None and age * 1000 < device.connection_timeout
-        self.indicator_connection.setValue(answering)
-        self.button_connection.setConnected(self.connected)
-        self.status_reading_age.setAge(age, self.connected)
+        self.connection_row.indicator.setValue(answering)
+        self.connection_row.button.setConnected(self.connected)
+        self.connection_row.reading_age.setAge(age, self.connected)
         if self.connected:
-            self.status_connection.setText('Connected' if answering else 'No answer')
+            self.connection_row.status.setText('Connected' if answering else 'No answer')
 
         status = state.get('deviceStatus', '-') if state else '-'
         running = bool(state.get('running')) if state else False
@@ -755,7 +749,7 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
         self.plot.setLabel('left', chart['yAxis'].get('displayName', ''))
         if chart['xAxis'].get('name') == 'windowFn2':
             for mass, name in self.species_map.items():
-                item = pg.TextItem(f'{mass}\n{name}', color=Colors.app_background_light, anchor=(0.5, 1))
+                item = pg.TextItem(f'{mass}\n{name}', color=pg.getConfigOption('foreground'), anchor=(0.5, 1))
                 self.plot.addItem(item, ignoreBounds=True)
                 self.species_items.append((float(mass), item))
         self.updatePlot()

@@ -50,7 +50,7 @@
 - [x] Gauges can be reordered in the panel
 - [x] Small graph of the last minute per gauge (green falling, orange rising), click opens the History
 - [x] History per gauge name, `Database > Pressure gauge names...`
-- [ ] Distribution box for up to 6 VSH89DL: 24 V supply with at least 3 A (e.g. Mean Well GST90A24-P1M) and a switch
+- [x] Distribution box for up to 6 VSH89DL: 24 V supply with at least 3 A (e.g. Mean Well GST90A24-P1M) and a switch
 - [ ] Test with the real LucidControl ADC, the real degas and all gauges on the bus
 - [ ] Use the panel order in the gauge list of the EBIS interlock
 - [ ] Gauges of other devices (e.g. TPG300 directly)
@@ -61,10 +61,11 @@
 - [x] Fault/warning history and connections dialog, warning on foreign control
 - [x] Chiller pressure shown in psi
 - [ ] Confirm the chiller pressure unit (psi assumed)
-- [ ] Verify the RF level / output frequency calculation
-- [ ] Also log `mrr`, `rrd` and `sb`
+- [x] RF level / output frequency checked: "Measured" showed MRR/RRD in kHz as Hz (now `?RR` in Hz), divisor at least 1
+- [x] Also log `mrr`, `rrd` and `sb`
+- [ ] Check "Measured" (`?RR`) with the laser running (0 in standby)
 - [ ] Show the datalogger in the panel or the History
-- [ ] Same `ConnectionStatusLabel` as the other panels
+- [x] Same `ConnectionStatusLabel` as the other panels
 
 ## PSU / EBIS (ISEG)
 - [x] EBIS with `DeviceWrapper` and in the CommandServer
@@ -76,7 +77,9 @@
 
 ## Delay stage
 - [x] Panel, firmware in `Firmware/`, CommandServer, DB logging, delay in ps
-- [x] Driver board in the code (`A4988` by default)
+- [x] Driver board in the code (`TMC2209` by default, `A4988` for the old board)
+- [x] Firmware for the TMC2209 (same commands, configured over UART, `ERR driver_not_responding`)
+- [ ] Test the TMC2209 firmware with the real board (wiring, `RUN_CURRENT_MA`, StealthChop, `STATUS DRIVER`)
 - [ ] Test with the real stage (limit switches, Arduino restart, direction, max step rate)
 - [ ] Measure the lead (`Settings > Delay stage calibration...`)
 - [ ] Second driver board
@@ -99,9 +102,11 @@
 - [x] Beam logged to the database and to CSV files, raw images, `captureImage` for scripts
 - [x] Stalls solved: 10 buffers and 35 fps limit (soak test: 6 d 21 h without a stall)
 - [ ] Check the GUI with live image for a few days (automatic restarts in the log?)
-- [ ] ROI, exposure/gain limits from the camera
+- [x] ROI for the beam (crosshair, FWHM, log, beam file, `captureImage`)
+- [ ] Test the ROI with the real camera
+- [ ] Exposure/gain limits from the camera
 - [ ] Beam log with a time interval, disk space check before raw images
-- [ ] `captureImage` with averaging and ROI
+- [ ] `captureImage` with averaging
 - [ ] Warning if the beam drifts away from a reference position
 - [ ] Beam statistics in the worker thread
 - [ ] Frame rate limit and number of buffers in the preferences
@@ -132,7 +137,7 @@
 - [x] PSU, EBIS, electrometer, power meter connect in the background
 - [x] GIL released in blocking calls, GUI watchdog
 - [ ] Connect pressure gauges, delay stage, camera and laser in the background
-- [ ] Shared widget for the connection rows
+- [x] Shared widget for the connection rows (`ConnectionRow`)
 - [ ] Hanging device events with the panel name
 - [ ] Check the GUI watchdog log on the lab PC
 
@@ -170,6 +175,7 @@
 - [ ] Export of fit results and plots in the Analyse tab
 - [ ] Mass axis calibration with the Simulation calculators
 - [ ] TOF histogram fits in a thread
+- [x] Binning in the Analyse tab (combines bins of the files)
 
 ## History / Database
 - [x] Downsampling with min/max envelopes, reloaded on zoom
@@ -179,7 +185,7 @@
 - [x] Fits of the pressure (exponential, power law, ...) in a thread
 - [x] Switches, presets, auto update values, hideable curve selection
 - [ ] Label valid at the time of the data for exports
-- [ ] Overlapping event labels
+- [x] Overlapping event labels (one label for events that are too close)
 - [ ] Remember the curve selection
 - [ ] Values of the auto update in the legend
 - [ ] Time limit and indicator for fits, several fits, fit results as CSV
@@ -193,8 +199,8 @@
 - [x] Scrollbars, panel widths, popped out panels remembered
 - [x] Icons from Lucide, dark theme icons
 - [x] CommandServer status in the status bar
-- [ ] Apply preferences without a restart
-- [ ] Plots in the colors of the dark theme
+- [x] Plots in the colors of the dark theme (palette of the application)
+- [ ] Choose a splash screen (`icons/splash_alternatives`)
 - [ ] Test on the lab PC: gauge names dialog, connect icons, leds as buttons
 
 ## Project

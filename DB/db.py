@@ -1150,10 +1150,10 @@ class DB:
         bt: float = -1,
         chf: float = -1,
         chp: float = -1,
-        mrr: float = -1,
+        mrr: float | None = -1,
         pw: int = -1,
-        rrd: int = -1,
-        sb: int = -1,
+        rrd: int | None = -1,
+        sb: int | None = -1,
         rl: float = -1
     ):
         """
@@ -1167,10 +1167,10 @@ class DB:
         :param bt: baseplate temperature in [°C]
         :param chf: chiller flowrate in [lpm]
         :param chp: chiller pressure (?CHP, most likely psi)
-        :param mrr: amplifier repetition rate in [kHz]
+        :param mrr: amplifier repetition rate in [kHz] (None: unknown, stored as NULL)
         :param pw: pulse width in [fs]
-        :param rrd: repetition rate divisor
-        :param sb: number of seeder bursts
+        :param rrd: repetition rate divisor (None: unknown)
+        :param sb: number of seeder bursts (None: unknown)
         :param rl: RF level in [%]
         """
 

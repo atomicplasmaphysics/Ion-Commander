@@ -8,20 +8,15 @@ from PyQt6.QtWidgets import QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QGrou
 
 
 from Config.GlobalConf import GlobalConf, DefaultParams
-from Config.StylesConf import Colors
 
 from DB.db import DB
 
 from Socket.CommandServer import DeviceTLPMxWrapper
 
-from Utility.Layouts import (
-    ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, DisplayLabel, SpinBox, ComboBox,
-    LatexLabel, ReadingAgeLabel, ConnectionStatusLabel
-)
+from Utility.Layouts import InsertingGridLayout, DoubleSpinBox, DisplayLabel, SpinBox, ComboBox, LatexLabel, ConnectionRow
 from Utility.Functions import getPrefix, isSaneNumber
 from Utility.AutoReconnect import AutoReconnect
 from Utility.Dialogs import showMessageBox
-from Utility.Icons import getIcon
 from Utility.Background import BackgroundRunner
 
 from Connection.TLPMx import TLPMxConnection, TLPMxValues, getResources, DriverNotFoundError, DRIVER_HINT
@@ -68,32 +63,11 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         self.connection_grid = InsertingGridLayout()
         self.connection_hbox.addLayout(self.connection_grid)
 
-        self.label_connection = QLabel('Connection')
-        self.indicator_connection = IndicatorLed(off_color=Colors.color_red)
-        self.indicator_connection.setToolTip('Green if the device is connected')
-        self.status_connection = ConnectionStatusLabel('Not connected')
-        self.status_reading_age = ReadingAgeLabel()
-
-        self.combobox_connection = ComboBox(entries=['None'], entries_save=[b'-1'])
-        self.combobox_connection.setToolTip('Power meter (refresh the list with the button on the right)')
-        self.button_connection = ConnectButton()
-        self.button_connection.setToolTip('Connect to / disconnect from the selected power meter')
-        self.button_connection.pressed.connect(self.manualConnect)
-
-        self.button_connection_refresh = IconButton()
-        self.button_connection_refresh.setToolTip('Refresh connections list')
-        self.button_connection_refresh.setIcon(getIcon('refresh.svg'))
-        self.button_connection_refresh.pressed.connect(self.setPortsComboBox)
-
-        self.connection_grid.addWidgets(
-            self.label_connection,
-            self.indicator_connection,
-            self.combobox_connection,
-            self.button_connection,
-            self.button_connection_refresh,
-            self.status_connection,
-            self.status_reading_age
-        )
+        self.connection_row = ConnectionRow('the device', self.manualConnect, self.setPortsComboBox)
+        self.connection_row.combobox.reinitialize(entries=['None'], entries_save=[b'-1'])
+        self.connection_row.combobox.setToolTip('Power meter (refresh the list with the button on the right)')
+        self.connection_row.button.setToolTip('Connect to / disconnect from the selected power meter')
+        self.connection_grid.addWidgets(*self.connection_row.widgets())
 
         # Settings Group Box
         self.settings_group_box = QGroupBox('Settings')
@@ -302,9 +276,9 @@ class PowerMeterVBoxLayout(QVBoxLayout):
     def updateLoop(self, set_startup: bool = False):
         """Called by timer; Updates all values"""
 
-        self.status_reading_age.setAge(
+        self.connection_row.reading_age.setAge(
             self.device_wrapper.threaded_connection.secondsSinceLastResult(),
-            self.indicator_connection.value()
+            self.connection_row.indicator.value()
         )
 
         if not self.checkConnection(False):
@@ -511,7 +485,7 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         :param messagebox: enable popup of infobox
         """
 
-        if self.indicator_connection.value():
+        if self.connection_row.indicator.value():
             return True
 
         if messagebox and not self.active_message_box:
@@ -538,7 +512,7 @@ class PowerMeterVBoxLayout(QVBoxLayout):
             return
 
         if not port:
-            port = self.combobox_connection.getValue(save=True)
+            port = self.connection_row.combobox.getValue(save=True)
         self.setPort(port)
 
         connect = self.device_wrapper.threaded_connection.isDummy()
@@ -546,9 +520,9 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         self.unconnect()
 
         if not connect:
-            self.combobox_connection.setEnabled(True)
-            self.button_connection_refresh.setEnabled(not self.background.isBusy())
-            self.button_connection.setConnected(False)
+            self.connection_row.combobox.setEnabled(True)
+            self.connection_row.button_refresh.setEnabled(not self.background.isBusy())
+            self.connection_row.button.setConnected(False)
             self.updateAllValues()
             return
 
@@ -575,10 +549,10 @@ class PowerMeterVBoxLayout(QVBoxLayout):
 
         # opening takes ~1.3 s (identification query), the GUI must not hang
         self.connecting = True
-        self.status_connection.setText('Connecting...')
-        self.button_connection.setEnabled(False)
-        self.combobox_connection.setEnabled(False)
-        self.button_connection_refresh.setEnabled(False)
+        self.connection_row.status.setText('Connecting...')
+        self.connection_row.button.setEnabled(False)
+        self.connection_row.combobox.setEnabled(False)
+        self.connection_row.button_refresh.setEnabled(False)
         self.background.run(
             lambda: TLPMxConnection(port, id_query=True, reset_device=False).open(),
             lambda connection: self.connectFinished(connection, port),
@@ -594,7 +568,7 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         """
 
         self.connecting = False
-        self.button_connection.setEnabled(True)
+        self.connection_row.button.setEnabled(True)
         if self.closing:
             connection.close()
             return
@@ -604,12 +578,8 @@ class PowerMeterVBoxLayout(QVBoxLayout):
             self.connection,
             self.connectionLost
         )
-        self.indicator_connection.setValue(True)
-        self.status_connection.setText('Connected')
+        self.connection_row.setConnected(True)
         self.last_port = port
-        self.combobox_connection.setEnabled(False)
-        self.button_connection_refresh.setEnabled(False)
-        self.button_connection.setConnected(True)
 
         self.device_wrapper.threaded_connection.setAutoRange((1, 1))
         self.auto_reconnect.reconnected()
@@ -626,7 +596,7 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         """
 
         self.connecting = False
-        self.button_connection.setEnabled(True)
+        self.connection_row.button.setEnabled(True)
         if self.closing:
             return
 
@@ -649,8 +619,8 @@ class PowerMeterVBoxLayout(QVBoxLayout):
 
         self.connection = None
         self.reset()
-        self.combobox_connection.setEnabled(True)
-        self.button_connection_refresh.setEnabled(not self.background.isBusy())
+        self.connection_row.combobox.setEnabled(True)
+        self.connection_row.button_refresh.setEnabled(not self.background.isBusy())
         self.auto_reconnect.logManualResult(False)
 
         GlobalConf.logger.info(f'{type(error).__name__}! Could not connect to ThorLabs Power Meter on port "{port}", because of: {error}')
@@ -669,11 +639,11 @@ class PowerMeterVBoxLayout(QVBoxLayout):
     def manualConnect(self):
         """Connect/disconnect button pressed by the user (stops automatic reconnecting, logged as event)"""
 
-        was_connected = self.indicator_connection.value()
+        was_connected = self.connection_row.indicator.value()
         self.auto_reconnect.stop()
         self.connect()
         # connecting runs in the background: the result is logged by connectFinished/connectFailed
-        self.auto_reconnect.logManual(was_connected, None if self.connecting else self.indicator_connection.value())
+        self.auto_reconnect.logManual(was_connected, None if self.connecting else self.connection_row.indicator.value())
 
     def connectionLost(self):
         """Called if the connection to the device was lost: disconnects and tries to reconnect periodically"""
@@ -714,7 +684,7 @@ class PowerMeterVBoxLayout(QVBoxLayout):
                 on_failed=lambda error: GlobalConf.logger.error(f'Power Meter: error while closing the connection: {error}')
             )
 
-        comport = self.combobox_connection.getValue(text=True)
+        comport = self.connection_row.combobox.getValue(text=True)
         self.reset()
         self.setPort(comport)
 
@@ -733,11 +703,11 @@ class PowerMeterVBoxLayout(QVBoxLayout):
             return str(value).lower()
 
         port = text(port)
-        names = [self.combobox_connection.entries or [], self.combobox_connection.entries_save or []]
+        names = [self.connection_row.combobox.entries or [], self.connection_row.combobox.entries_save or []]
         for entries in names:
             for index, entry in enumerate(entries):
                 if text(entry) == port:
-                    self.combobox_connection.setCurrentIndex(index)
+                    self.connection_row.combobox.setCurrentIndex(index)
                     return
 
     def reset(self):
@@ -747,9 +717,9 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         if self.connection is not None:
             self.connection.close()
 
-        self.indicator_connection.setValue(False)
-        self.status_connection.setText('No driver' if self.driver_missing else 'Not connected')
-        self.button_connection.setConnected(False)
+        self.connection_row.indicator.setValue(False)
+        self.connection_row.status.setText('No driver' if self.driver_missing else 'Not connected')
+        self.connection_row.button.setConnected(False)
 
         self.spinbox_wavelength.reset()
         self.status_wavelength.setValue(0)
@@ -775,7 +745,7 @@ class PowerMeterVBoxLayout(QVBoxLayout):
     def setPortsComboBox(self):
         """Searches the power meters in the background (~6 s) and shows them in the combobox"""
 
-        self.button_connection_refresh.setEnabled(False)
+        self.connection_row.button_refresh.setEnabled(False)
         self.background.run(getResources, self.setPortsComboBoxFinished, self.setPortsComboBoxFailed)
 
     def showDriverMissing(self, error: DriverNotFoundError):
@@ -788,11 +758,11 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         if not self.driver_missing:
             self.driver_missing = True
             GlobalConf.logger.warning(f'Power Meter: {hint} ({error})')
-        self.status_connection.setText('No driver')
-        self.status_connection.setToolTip(hint)
-        self.combobox_connection.reinitialize(entries=['No driver'], entries_save=[b'-1'], tooltips=[hint])
-        self.combobox_connection.setEnabled(False)
-        self.button_connection_refresh.setEnabled(not self.connecting)
+        self.connection_row.status.setText('No driver')
+        self.connection_row.status.setToolTip(hint)
+        self.connection_row.combobox.reinitialize(entries=['No driver'], entries_save=[b'-1'], tooltips=[hint])
+        self.connection_row.combobox.setEnabled(False)
+        self.connection_row.button_refresh.setEnabled(not self.connecting)
 
     def setPortsComboBoxFailed(self, error: Exception):
         """Called in the GUI thread if the power meters could not be searched"""
@@ -803,7 +773,7 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         GlobalConf.logger.error(f'Power Meter: could not search the power meters: {error}')
         if not self.closing:
             disconnected = self.device_wrapper.threaded_connection.isDummy()
-            self.button_connection_refresh.setEnabled(disconnected and not self.connecting)
+            self.connection_row.button_refresh.setEnabled(disconnected and not self.connecting)
 
     def setPortsComboBoxFinished(self, resources: dict[bytearray, tuple[bytearray, bytearray, bytearray, int]]):
         """
@@ -819,9 +789,9 @@ class PowerMeterVBoxLayout(QVBoxLayout):
             # the driver was installed in the meantime
             self.driver_missing = False
             GlobalConf.logger.info('Power Meter: the Thorlabs driver was found')
-            self.status_connection.setToolTip('')
+            self.connection_row.status.setToolTip('')
             if not self.connecting:
-                self.status_connection.setText('Not connected')
+                self.connection_row.status.setText('Not connected')
 
         names = []
         resource_names = []
@@ -838,7 +808,7 @@ class PowerMeterVBoxLayout(QVBoxLayout):
             resource_names = [b'-1']
             descriptions = ['There is no power meter available']
 
-        self.combobox_connection.reinitialize(
+        self.connection_row.combobox.reinitialize(
             entries=names,
             entries_save=resource_names,
             tooltips=descriptions
@@ -847,8 +817,8 @@ class PowerMeterVBoxLayout(QVBoxLayout):
             self.setPort(self.last_port)
 
         connected = not self.device_wrapper.threaded_connection.isDummy()
-        self.combobox_connection.setEnabled(not connected and not self.connecting)
-        self.button_connection_refresh.setEnabled(not connected and not self.connecting)
+        self.connection_row.combobox.setEnabled(not connected and not self.connecting)
+        self.connection_row.button_refresh.setEnabled(not connected and not self.connecting)
 
     def closeEvent(self):
         """Must be called when application is closed"""

@@ -207,6 +207,9 @@ class CameraConnection:
         self.acquiring = False
         # last image of captureImage (shown in the camera panel)
         self.last_capture: np.ndarray | None = None
+        # region of interest for the beam statistics (x, y, width, height in pixels), None: whole image; set by the
+        # camera panel, used for captureImage and the beam log as well
+        self.roi: tuple[int, int, int, int] | None = None
 
         # beam of every image into a CSV file (<startBeamLog>): open file, its writer, path and number of rows
         self._beam_file = None
@@ -551,7 +554,8 @@ class CameraConnection:
             acquisition is running (e.g. live image)
         :param folder: folder of the files, empty: the image folder of the camera panel ("Images")
         :returns: {'x', 'y': centroid in px, 'fwhm_x', 'fwhm_y': FWHM in px (nan without beam), 'maximum',
-            'saturation': saturated pixels in %, 'file': path of the PNG}
+            'saturation': saturated pixels in %, 'file': path of the PNG}; with the ROI of the camera panel switched on,
+            the statistics are only taken inside the ROI (centroid still in pixels of the whole image)
         """
 
         if fresh and self.acquiring:
@@ -563,7 +567,7 @@ class CameraConnection:
         base = Path(folder) if folder else IMAGE_FOLDER
         path = saveImageFiles(image, base / f'{name}_{datetime.now():%Y%m%d_%H%M%S_%f}'[:-3])
 
-        statistics = beamStatistics(image, self.getMaximumValue())
+        statistics = beamStatistics(image, self.getMaximumValue(), self.roi)
         return {
             'x': round(statistics['x'], 2),
             'y': round(statistics['y'], 2),
@@ -671,7 +675,7 @@ class CameraConnection:
             return
 
         now = time()
-        statistics = beamStatistics(image, self.getMaximumValue())
+        statistics = beamStatistics(image, self.getMaximumValue(), self.roi)
         beam = bool(np.isfinite(statistics['x']))
 
         def number(value: float, digits: int = 2) -> str:
@@ -696,17 +700,31 @@ class CameraConnection:
             self.stopBeamLog()
 
 
-def beamStatistics(image: np.ndarray, maximum_value: int, background_percentile: float = 10) -> dict[str, float]:
+def beamStatistics(
+    image: np.ndarray,
+    maximum_value: int,
+    roi: tuple[int, int, int, int] | None = None,
+    background_percentile: float = 10
+) -> dict[str, float]:
     """
     Simple beam profile statistics of an image
 
     :param image: 2D image
     :param maximum_value: saturation value of the camera
+    :param roi: only this region of the image (x, y, width, height in pixels, clipped to the image), None: whole image
     :param background_percentile: percentile of the pixels used as background
-    :returns: dictionary with maximum, saturation (fraction of saturated pixels), centroid x/y and rms width x/y (pixels)
+    :returns: dictionary with maximum, saturation (fraction of saturated pixels), centroid x/y and rms width x/y (pixels
+        of the whole image, also with a ROI)
     """
 
     image = np.asarray(image)
+    offset_x, offset_y = 0, 0
+    if roi is not None:
+        offset_x = min(max(int(roi[0]), 0), image.shape[1] - 1)
+        offset_y = min(max(int(roi[1]), 0), image.shape[0] - 1)
+        width = max(1, min(int(roi[2]), image.shape[1] - offset_x))
+        height = max(1, min(int(roi[3]), image.shape[0] - offset_y))
+        image = image[offset_y:offset_y + height, offset_x:offset_x + width]
     maximum = float(image.max())
     saturation = float(np.count_nonzero(image >= maximum_value)) / image.size
 
@@ -745,8 +763,8 @@ def beamStatistics(image: np.ndarray, maximum_value: int, background_percentile:
     cx = float((profile_x * x).sum() / total)
     cy = float((profile_y * y).sum() / total)
     statistics.update({
-        'x': cx,
-        'y': cy,
+        'x': cx + offset_x,
+        'y': cy + offset_y,
         'sigma_x': float(np.sqrt(max((profile_x * (x - cx) ** 2).sum() / total, 0))),
         'sigma_y': float(np.sqrt(max((profile_y * (y - cy) ** 2).sum() / total, 0))),
     })

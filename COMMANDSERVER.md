@@ -370,7 +370,7 @@ PSU panel (Control tab), ISEG crate power supply. Class `ISEGConnection` in `Con
 | `measureCurrent` | `(channel: int \| str \| list)` | Query the measured channel current in Ampere |
 | `measureVoltage` | `(channel: int \| str \| list)` | Query the measured channel voltage in Volt |
 | `open` | `()` | **Do not call** (low level, used by the GUI itself). Opens the connection |
-| `operationComplete` | `()` | Query the operation complete status. The query returns “1” when all commands before this query have been processed. |
+| `operationComplete` | `()` | Query the operation complete status, "1" when all commands before this query have been processed |
 | `read` | `(count: int = 1024)` | **Do not call** (low level, used by the GUI itself). Read defined length of output bytes |
 | `readChannelControl` | `(channel: int \| str \| list)` | Query the Channel Control register |
 | `readChannelEventMask` | `(channel: int \| str \| list)` | Query the Channel Event Mask register |
@@ -496,7 +496,7 @@ Laser panel (Control tab), Coherent Monaco. Class `MonacoConnection` in `Connect
 | `close` | `()` | **Do not call** (low level, used by the GUI itself). Closes Monaco connection |
 | `cpumtGet` | `()` | Returns CPU package temperature |
 | `cputGet` | `()` | Returns CPU chip temperature |
-| `crrGet` | `()` | Returns measured output repetition rate |
+| `crrGet` | `()` | Returns the output repetition rate in Hz calculated from the current amplifier repetition rate (?MRR in kHz, 0 while the laser is not running) and the divisor (?RRD), -1 if one of them could not be read. ?RR returns the output repetition rate of the laser itself |
 | `d1hGet` | `()` | Returns the number of operating hours on laser diode 1 |
 | `d1rcGet` | `()` | Returns the set maximum current of diode 1 in Amps |
 | `d1snGet` | `()` | Returns serial number of the diode 1 |
@@ -693,17 +693,17 @@ Delay Stage panel (Control tab), stepper motor delay stage (Arduino). Class `Adj
 | `halt` | `()` | Halts the motor immediately, returns the answer ("OK" or "ERR ...") |
 | `help` | `()` | Returns the firmware command list |
 | `identification` | `()` | Returns identification |
-| `move` | `(steps: int)` | Moves by a step count [in steps of the current mode], sign dictates the direction. Returns the answer ("OK" or "ERR ...") |
-| `moveTime` | `(time: float)` | Moves by a delay [in ps], rounded to steps of the current mode. Returns the answer ("OK" or "ERR ...") |
-| `moveToTime` | `(time: float)` | Moves to a delay relative to the zero-position [in ps], rounded to steps of the current mode. Returns the answer ("OK" or "ERR ...") |
+| `move` | `(steps: int)` | Moves by a step count [in steps of the current mode], returns the answer ("OK" or "ERR ...") |
+| `moveTime` | `(time: float)` | Moves by a delay [in ps] rounded to steps of the current mode, returns the answer ("OK" or "ERR ...") |
+| `moveToTime` | `(time: float)` | Moves to a delay relative to the zero-position [in ps], returns the answer ("OK" or "ERR ...") |
 | `moveZero` | `()` | Return to home position, returns the answer ("OK" or "ERR ...") |
 | `open` | `()` | **Do not call** (low level, used by the GUI itself). Opens the connection |
 | `read` | `(count: int = 1024)` | **Do not call** (low level, used by the GUI itself). Read defined length of output bytes |
 | `readline` | `()` | **Do not call** (low level, used by the GUI itself). Reads output line |
-| `setAccel` | `(accel: int)` | Sets the acceleration [in position units of the driver/sec²], 0: no ramp. Returns the answer ("OK" or "ERR ...") |
+| `setAccel` | `(accel: int)` | Sets the acceleration [in position units of the driver/sec², 0: no ramp], returns the answer ("OK" or "ERR ...") |
 | `setDisable` | `(disable: bool = True)` | Sets the current disabling status, returns the answer ("OK" or "ERR ...") |
 | `setEnable` | `(enable: bool = True)` | Sets the current enabling status, returns the answer ("OK" or "ERR ...") |
-| `setMode` | `(mode: Connection.AdjustableDelayStage.MicrostepMode \| str)` | Sets the current microstepping mode (also as text for scripts, e.g. 'SIXTEENTH'), returns the answer ("OK" or "ERR ...") |
+| `setMode` | `(mode: Connection.AdjustableDelayStage.MicrostepMode \| str)` | Sets the current microstepping mode |
 | `setSpeed` | `(speed: int)` | Sets the speed [in position units of the driver/sec], returns the answer ("OK" or "ERR ...") |
 | `setZero` | `()` | Sets current position as zero-position, returns the answer ("OK" or "ERR ...") |
 | `write` | `(cmd: str)` | **Do not call** (low level, used by the GUI itself). Write command string to connection |
@@ -752,7 +752,7 @@ Power Meter panel (Monitor tab), Thorlabs power meter. Class `TLPMxConnection` i
 |---|---|---|
 | `beep` | `()` | Plays a beep sound |
 | `cancelDarkAdjust` | `(channel: int = 1)` | Cancels a running dark current/zero offset adjustment procedure |
-| `checkError` | `(status: int)` |  |
+| `checkError` | `(status: int)` | Raises the error message of the driver if the status is an error |
 | `close` | `()` | **Do not call** (low level, used by the GUI itself). Closes the connection |
 | `configureBurstArrayMeasurementChannel` | `(channel: int = 1)` | Configure the burst array measurement of each channel. |
 | `configureBurstArrayMeasurementCurrentTrigger` | `(init_delay: int, burst_count: int, averaging: int)` | Configure the burst array measurement with current trigger |
@@ -790,14 +790,14 @@ Power Meter panel (Monitor tab), Thorlabs power meter. Class `TLPMxConnection` i
 | `getAverageTime` | `(attribute: Connection.TLPMx.TLPMxValues.Attribute, channel: int = 1)` | Returns the average time for measurement value generation |
 | `getBatteryVoltage` | `()` | Return the battery voltage readings from the instrument |
 | `getBeamDiameter` | `(attribute: Connection.TLPMx.TLPMxValues.Attribute, channel: int = 1)` | Returns the users beam diameter in millimeter [mm] |
-| `getBurstArraySamples` | `(start_index: int, sample_count: int, time_stamps, values_1, values_2)` | Read scope buffer content at index |
+| `getBurstArraySamples` | `(start_index: int, sample_count: int, time_stamps: _ctypes.Array, values_1: _ctypes.Array, values_2: _ctypes.Array)` | Read scope buffer content at index |
 | `getBurstArraySamplesCount` | `()` | Read the amount of samples in the burst array buffer |
 | `getCalibrationMessage` | `(channel: int = 1)` | Gets a calibration message |
 | `getCalibrationMsg` | `(channel: int = 1)` | Returns a human-readable calibration message |
 | `getChannels` | `()` | Returns the number of supported sensor channels |
 | `getCurrentAutoRange` | `(channel: int = 1)` | Returns the current auto range mode |
 | `getCurrentRange` | `(attribute: Connection.TLPMx.TLPMxValues.Attribute, channel: int = 1)` | Returns the actual current range value |
-| `getCurrentRanges` | `(current_value, channel: int = 1)` | Returns the actual voltage range value |
+| `getCurrentRanges` | `(current_value: _ctypes.Array, channel: int = 1)` | Returns the actual voltage range value |
 | `getCurrentReference` | `(attribute: Connection.TLPMx.TLPMxValues.Attribute, channel: int = 1)` | Returns the current reference value |
 | `getCurrentReferenceState` | `(channel: int = 1)` | Returns the current reference state |
 | `getDarkAdjustState` | `(channel: int = 1)` | Returns the state of a dark current/zero offset adjustment procedure previously initiated by <Start Dark Adjust> |
@@ -818,7 +818,7 @@ Power Meter panel (Monitor tab), Thorlabs power meter. Class `TLPMxConnection` i
 | `getEnergyRange` | `(attribute: Connection.TLPMx.TLPMxValues.Attribute, channel: int = 1)` | Returns the pyro sensor's energy range |
 | `getEnergyReference` | `(attribute: Connection.TLPMx.TLPMxValues.Attribute, channel: int = 1)` | Returns the specified pyro sensor's energy reference value |
 | `getEnergyReferenceState` | `(channel: int = 1)` | Returns the instrument's energy reference state |
-| `getExternalNtcParameter` | `(attribute, channel: int = 1)` | Gets the temperature calculation coefficients for the NTC sensor externally connected to the instrument (NTC IN) |
+| `getExternalNtcParameter` | `(attribute: Connection.TLPMx.TLPMxValues.Attribute, channel: int = 1)` | Gets the temperature calculation coefficients for the NTC sensor externally connected to the instrument (NTC IN) |
 | `getFanAdjustParameters` | `(channel: int = 1)` | Gets fan parameters (voltage_min, voltage_max, temperature_min, temperature_max) |
 | `getFanMode` | `(channel: int = 1)` | Fets the state of the fan |
 | `getFanRpm` | `(channel: int = 1)` | Gets fan RPM (max, target) |
@@ -842,9 +842,9 @@ Power Meter panel (Monitor tab), Thorlabs power meter. Class `TLPMxConnection` i
 | `getMeasurementPinEnergyLevel` | `(channel: int = 1)` | Returns the meas pin energy level in [J] |
 | `getMeasurementPinMode` | `(channel: int = 1)` | Returns the meas pin state (analog output hub in Volt [V]) |
 | `getMeasurementPinPowerLevel` | `(channel: int = 1)` | Returns the meas pin power level in [W] |
-| `getMeasurementSequence` | `(base_time: int, time_stamps, values_1, values_2, channel: int = 1)` | Get measurement sequence |
-| `getMeasurementSequenceHWTrigger` | `(base_time: int, time_stamps, values_1, values_2, channel: int = 1)` | Get measurement sequence with HW trigger |
-| `getNextFastArrayMeasurement` | `(timestamps, values_1, values_2, channel: int = 1)` | Obtain measurements from the instrument |
+| `getMeasurementSequence` | `(base_time: int, time_stamps: _ctypes.Array, values_1: _ctypes.Array, values_2: _ctypes.Array, channel: int = 1)` | Get measurement sequence |
+| `getMeasurementSequenceHWTrigger` | `(base_time: int, time_stamps: _ctypes.Array, values_1: _ctypes.Array, values_2: _ctypes.Array, channel: int = 1)` | Get measurement sequence with HW trigger |
+| `getNextFastArrayMeasurement` | `(timestamps: _ctypes.Array, values_1: _ctypes.Array, values_2: _ctypes.Array, channel: int = 1)` | Obtain measurements from the instrument |
 | `getPeakFilter` | `(channel: int = 1)` | Gets peak filter |
 | `getPeakThreshold` | `(attribute: Connection.TLPMx.TLPMxValues.Attribute, channel: int = 1)` | Returns the peak detector threshold |
 | `getPhotodiodeResponsivity` | `(attribute: Connection.TLPMx.TLPMxValues.Attribute, channel: int = 1)` | Returns the photodiode responsivity in ampere per watt [A/W] |
@@ -853,7 +853,7 @@ Power Meter panel (Monitor tab), Thorlabs power meter. Class `TLPMxConnection` i
 | `getPositionAnalogOutputVoltage` | `(attribute: Connection.TLPMx.TLPMxValues.Attribute, channel: int = 1)` | Returns the analog output in Volt [V] (x, y)-direction |
 | `getPositionAnalogOutputVoltageRange` | `(channel: int = 1)` | Returns the range in Volt [V] of the analog output (min, max) |
 | `getPowerAutoRange` | `(channel: int = 1)` | Returns the power auto range mode |
-| `getPowerCalibrationPoints` | `(index: int, point_counts: int, wavelengths, power_correction_factors, sensor_position: int, channel: int = 1)` | Returns the author of wavelength and the corresponding power correction factor |
+| `getPowerCalibrationPoints` | `(index: int, point_counts: int, wavelengths: _ctypes.Array, power_correction_factors: _ctypes.Array, sensor_position: int, channel: int = 1)` | Returns the author of wavelength and the corresponding power correction factor |
 | `getPowerCalibrationPointsInformation` | `(index: int, channel: int = 1)` | Queries the customer adjustment header (serial number, calibration date, calibration points count, author, sensor position) |
 | `getPowerCalibrationPointsState` | `(index: int, channel: int = 1)` | Queries the state if the power calibration of this sensor is activated |
 | `getPowerRange` | `(attribute: Connection.TLPMx.TLPMxValues.Attribute, channel: int = 1)` | Returns the actual power range value |
@@ -874,7 +874,7 @@ Power Meter panel (Monitor tab), Thorlabs power meter. Class `TLPMxConnection` i
 | `getTimeoutValue` | `()` | Fets the interface communication timeout value |
 | `getVoltageAutoRange` | `(channel: int = 1)` | Returns the voltage auto range mode |
 | `getVoltageRange` | `(attribute: Connection.TLPMx.TLPMxValues.Attribute, channel: int = 1)` | Returns the actual voltage range value |
-| `getVoltageRanges` | `(voltage_ranges, channel: int = 1)` | Returns the actual voltage range value |
+| `getVoltageRanges` | `(voltage_ranges: _ctypes.Array, channel: int = 1)` | Returns the actual voltage range value |
 | `getVoltageReference` | `(attribute: Connection.TLPMx.TLPMxValues.Attribute, channel: int = 1)` | Returns the voltage reference value |
 | `getVoltageReferenceState` | `(channel: int = 1)` | Returns the voltage reference state |
 | `getWavelength` | `(attribute: Connection.TLPMx.TLPMxValues.Attribute, channel: int = 1)` | Returns the users wavelength in nanometer [nm] |
@@ -978,10 +978,10 @@ Power Meter panel (Monitor tab), Thorlabs power meter. Class `TLPMxConnection` i
 | `setPeakThreshold` | `(peak_threshold: float, channel: int = 1)` | Sets the peak detector threshold |
 | `setPhotodiodeResponsivity` | `(responsivity: float, channel: int = 1)` | Sets the photodiode responsivity in ampere per watt [A/W] |
 | `setPositionAnalogOutputSlope` | `(slope: float, channel: int = 1)` | Sets the responsivity in volts per µm [V/µm] for the analog output |
-| `setPositiveDutyCycle` | `(duty_cycle, channel: int = 1)` | Sets the high duty cycle in [%] |
+| `setPositiveDutyCycle` | `(duty_cycle: float, channel: int = 1)` | Sets the high duty cycle in [%] |
 | `setPositivePulseWidth` | `(pulse_duration: float, channel: int = 1)` | Sets the high pulse duration in [s] |
 | `setPowerAutoRange` | `(power_auto_range_mode: int, channel: int = 1)` | Sets the power auto range mode |
-| `setPowerCalibrationPoints` | `(index: int, point_counts: int, wavelengths, power_correction_factors, channel: int = 1)` | Sets a list of wavelength and the corresponding power correction factor |
+| `setPowerCalibrationPoints` | `(index: int, point_counts: int, wavelengths: _ctypes.Array, power_correction_factors: _ctypes.Array, channel: int = 1)` | Sets a list of wavelength and the corresponding power correction factor |
 | `setPowerCalibrationPointsState` | `(index: int, state: int, channel: int = 1)` | Activates/inactivates the power calibration of this sensor |
 | `setPowerRange` | `(power_range: float, channel: int = 1)` | Sets the sensor's power range |
 | `setPowerReference` | `(power_reference_value: float, channel: int = 1)` | Sets the power reference value |
@@ -1011,7 +1011,7 @@ Power Meter panel (Monitor tab), Thorlabs power meter. Class `TLPMxConnection` i
 
 ### CAMERA
 
-Camera panel (Monitor tab), FLIR/Teledyne camera. Class `CameraConnection` in `Connection/Camera.py`, 19 functions.
+Camera panel (Monitor tab), FLIR/Teledyne camera. Class `CameraConnection` in `Connection/Camera.py`, 20 functions.
 
 | Function | Arguments | Description |
 |---|---|---|
@@ -1023,12 +1023,13 @@ Camera panel (Monitor tab), FLIR/Teledyne camera. Class `CameraConnection` in `C
 | `getGain` | `()` | Returns the gain in dB |
 | `getGainRange` | `()` | Returns (minimum, maximum) of the gain in dB |
 | `getMaximumValue` | `()` | Returns the maximum pixel value (saturation) of the current pixel format |
-| `grabImage` | `()` | Returns the next image as 2D numpy array (starts the acquisition if needed), raises TimeoutError if there is none within the timeout. |
+| `grabImage` | `()` | Returns the next image as 2D numpy array (starts the acquisition if needed), TimeoutError if there is none. The camera libraries keep the GIL while they wait, so the waiting is done in short steps with a sleep in between (a long wait inside them froze the GUI). |
 | `identification` | `()` | Returns model and serial number |
 | `isBeamLogging` | `()` | True while the beam of every image is written into a file |
 | `open` | `()` | **Do not call** (low level, used by the GUI itself). Opens the connection (raises ConnectionError if not possible) |
 | `restartAcquisition` | `()` | Stops and starts the acquisition again (recovers a camera that stopped sending images) |
 | `setExposure` | `(exposure: float)` | Sets the exposure time in µs (clipped to the allowed range) |
+| `setFrameRateLimit` | `(frame_rate: float \| None)` | Limits the frame rate of the camera (fewer images that are dropped anyway, less load on the USB) |
 | `setGain` | `(gain: float)` | Sets the gain in dB (clipped to the allowed range) |
 | `startAcquisition` | `()` | Starts the continuous acquisition |
 | `startBeamLog` | `(name: str = 'beam', folder: str = '', every: int = 1, save_images: bool = False)` | Writes the beam of every image (or every n-th image) of the live image, single images and captureImage into a CSV file until <stopBeamLog>, e.g. during a script or a measurement (the database only gets one value per logging interval with "Log beam"). The camera panel starts its live image if it is not running (and stops it again with stopBeamLog). A running beam log is stopped first. |
@@ -1087,7 +1088,7 @@ Electrometer panel (Monitor tab), Keithley 6514. Class `KeithleyPAmeterConnectio
 | `setLineFrequency` | `(frequency: Connection.KeithleyPAmeter.KeithleyPAmeterConnection.LineFrequency)` | Select power line frequency (in Hz); 50 or 60 |
 | `setLocal` | `()` | Takes the instrument out of remote, the front panel can be used again (RS-232 only) |
 | `setMedianFilter` | `(state: bool \| int, rank: int = 1)` | Median filter of rank 1 to 5 |
-| `setNPLC` | `(nplc: float)` | Sets the integration rate in power line cycles (0.01 to 10, global for all functions); 1 PLC = 20 ms at 50 Hz |
+| `setNPLC` | `(nplc: float)` | Sets the integration rate in power line cycles (0.01 to 10, global for all functions, 1 PLC = 20 ms at 50 Hz) |
 | `setRemote` | `()` | Puts the instrument into remote (RS-232 only) |
 | `setResistanceGuard` | `(state: bool \| int)` | Enable or disable guard |
 | `setResistanceRange` | `(input_range: Connection.KeithleyPAmeter.KeithleyPAmeterConnection.ResistanceRange \| float \| str)` | Sets resistance range (enum, value in Ohm or 'AUTO') |

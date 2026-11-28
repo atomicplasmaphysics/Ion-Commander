@@ -6,21 +6,16 @@ from PyQt6.QtWidgets import QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QGrou
 
 
 from Config.GlobalConf import GlobalConf, DefaultParams
-from Config.StylesConf import Colors
 
 from DB.db import DB
 
 from Socket.CommandServer import DeviceISEGWrapper
 
-from Utility.Layouts import (
-    ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, DisplayLabel, SpinBox, ComboBox,
-    ReadingAgeLabel
-)
+from Utility.Layouts import InsertingGridLayout, IndicatorLed, DoubleSpinBox, DisplayLabel, SpinBox, ComboBox, ConnectionRow
 from Utility.AutoReconnect import AutoReconnect
 from Utility.BackgroundConnect import BackgroundConnect
 from Utility.Dialogs import showMessageBox
 from Utility.ChannelRows import askChannelName, nominalMaxima, VoltageChannelRow, CurrentLimitRow
-from Utility.Icons import getIcon
 
 from Connection.USBPorts import getComports
 from Connection.ISEG import ISEGConnection
@@ -74,27 +69,8 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.connection_hbox.addLayout(self.connection_grid)
 
         # Connection
-        self.label_connection = QLabel('Connection')
-        self.indicator_connection = IndicatorLed(off_color=Colors.color_red)
-        self.indicator_connection.setToolTip('Green if the device is connected')
-        self.combobox_connection = ComboBox()
-        self.combobox_connection.setToolTip('Port of the device (refresh the list with the button on the right)')
-        self.button_connection = ConnectButton()
-        self.button_connection.setToolTip('Connect to / disconnect from the selected port')
-        self.button_connection.pressed.connect(self.manualConnect)
-        self.button_connection_refresh = IconButton()
-        self.button_connection_refresh.setToolTip('Refresh connections list')
-        self.button_connection_refresh.setIcon(getIcon('refresh.svg'))
-        self.button_connection_refresh.pressed.connect(self.setComportsComboBox)
-        self.status_reading_age = ReadingAgeLabel()
-        self.connection_grid.addWidgets(
-            self.label_connection,
-            self.indicator_connection,
-            self.combobox_connection,
-            self.button_connection,
-            self.button_connection_refresh,
-            self.status_reading_age
-        )
+        self.connection_row = ConnectionRow('the device', self.manualConnect, self.setComportsComboBox)
+        self.connection_grid.addWidgets(*self.connection_row.widgets())
 
         # Control Group Box
         self.control_group_box = QGroupBox('Potentials')
@@ -251,7 +227,7 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
         """Called by timer; Updates actual voltages"""
 
         reading_age = self.device_wrapper.threaded_connection.secondsSinceLastResult()
-        self.status_reading_age.setAge(reading_age, self.indicator_connection.value())
+        self.connection_row.reading_age.setAge(reading_age, self.connection_row.indicator.value())
 
         if not self.checkConnection(False):
             return
@@ -499,7 +475,7 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
         :param messagebox: enable popup of infobox
         """
 
-        if self.indicator_connection.value():
+        if self.connection_row.indicator.value():
             return True
 
         if messagebox and not self.active_message_box:
@@ -525,7 +501,7 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
         if self.connecting:
             return
         if not comport:
-            comport = self.combobox_connection.getValue(text=True)
+            comport = self.connection_row.combobox.getValue(text=True)
         self.setComport(comport)
 
         connect = self.device_wrapper.threaded_connection.isDummy()
@@ -543,9 +519,7 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
             self.openInBackground(connection, comport, messagebox, self.connectFinished, self.connectFailed)
             return
 
-        self.combobox_connection.setEnabled(True)
-        self.button_connection_refresh.setEnabled(True)
-        self.button_connection.setConnected(False)
+        self.connection_row.setConnected(False)
         self.updateAllValues()
 
     def connectFinished(self, connection: ISEGConnection, comport: str):
@@ -556,11 +530,8 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
             self.connection,
             self.connectionLost
         )
-        self.indicator_connection.setValue(True)
+        self.connection_row.setConnected(True)
         self.last_port = comport
-        self.combobox_connection.setEnabled(False)
-        self.button_connection_refresh.setEnabled(False)
-        self.button_connection.setConnected(True)
         self.auto_reconnect.reconnected()
         self.auto_reconnect.logManualResult(True)
         self.updateAllValues()
@@ -571,9 +542,7 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.connection = None
         self.reset()
         self.setComport(comport)
-        self.combobox_connection.setEnabled(True)
-        self.button_connection_refresh.setEnabled(True)
-        self.button_connection.setConnected(False)
+        self.connection_row.setConnected(False)
         self.auto_reconnect.logManualResult(False)
 
         GlobalConf.logger.info(f'Connection error! Could not connect to ISEG crate power supply on port "{comport}", because of: {error}')
@@ -592,11 +561,11 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
     def manualConnect(self):
         """Connect/disconnect button pressed by the user (stops automatic reconnecting, logged as event)"""
 
-        was_connected = self.indicator_connection.value()
+        was_connected = self.connection_row.indicator.value()
         self.auto_reconnect.stop()
         self.connect()
         # connecting runs in the background: the result is logged by connectFinished/connectFailed
-        self.auto_reconnect.logManual(was_connected, None if self.connecting else self.indicator_connection.value())
+        self.auto_reconnect.logManual(was_connected, None if self.connecting else self.connection_row.indicator.value())
 
     def publishChannelNames(self):
         """Channel numbers of scripts -> names, for the script editor"""
@@ -642,7 +611,7 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
             self.connection.close()
             self.connection = None
 
-        comport = self.combobox_connection.getValue(text=True)
+        comport = self.connection_row.combobox.getValue(text=True)
         self.reset()
         self.setComport(comport)
 
@@ -655,9 +624,9 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
 
         comport = comport.lower()
 
-        entries = {port.lower(): i for i, port in enumerate(self.combobox_connection.entries)}
+        entries = {port.lower(): i for i, port in enumerate(self.connection_row.combobox.entries)}
         if comport in entries.keys():
-            self.combobox_connection.setCurrentIndex(entries[comport])
+            self.connection_row.combobox.setCurrentIndex(entries[comport])
 
     def startRampVoltage(self):
         """Starts the voltage ramp with defined parameters"""
@@ -726,8 +695,7 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
         if self.connection is not None:
             self.connection.close()
 
-        self.indicator_connection.setValue(False)
-        self.button_connection.setConnected(False)
+        self.connection_row.setConnected(False)
 
         for row in self.channel_rows + self.limit_rows:
             row.reset()
@@ -735,8 +703,6 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.spinbox_advanced_settings_ramp.reset()
         self.stopRampVoltage()
 
-        self.combobox_connection.setEnabled(True)
-        self.button_connection_refresh.setEnabled(True)
         self.setComportsComboBox()
 
     def setComportsComboBox(self):
@@ -746,7 +712,7 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
         comport_ports = [port for port, description, hardware_id in comports]
         comport_description = [f'{port}: {description} [{hardware_id}]' for port, description, hardware_id in comports]
 
-        self.combobox_connection.reinitialize(
+        self.connection_row.combobox.reinitialize(
             entries=comport_ports,
             tooltips=comport_description
         )
@@ -762,7 +728,7 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
         # remember the port if connected or if the connection was lost (not if the user disconnected)
         last_connection = ''
         if self.connection is not None or self.auto_reconnect.active or was_connecting:
-            last_connection = self.last_port or self.combobox_connection.getValue(text=True)
+            last_connection = self.last_port or self.connection_row.combobox.getValue(text=True)
         self.auto_reconnect.stop()
         if self.connection is not None:
             self.connection.close()

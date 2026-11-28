@@ -13,13 +13,12 @@ from DB.db import DB
 
 from Socket.CommandServer import DeviceDelayStageWrapper
 
-from Utility.Layouts import ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, LedButton, DoubleSpinBox, SpinBox, ComboBox, ReadingAgeLabel
+from Utility.Layouts import InsertingGridLayout, IndicatorLed, LedButton, DoubleSpinBox, SpinBox, ComboBox, ConnectionRow
 from Utility.AutoReconnect import AutoReconnect
 from Utility.Dialogs import showMessageBox
-from Utility.Icons import getIcon
 
 from Connection.USBPorts import getComports
-from Connection.AdjustableDelayStage import AdjustableDelayStage, DelayStageStatus, MicrostepMode, A4988, IDENTIFICATION, SPEED_OF_LIGHT
+from Connection.AdjustableDelayStage import AdjustableDelayStage, DelayStageStatus, MicrostepMode, TMC2209, IDENTIFICATION, SPEED_OF_LIGHT
 from Connection.Threaded import ThreadedAdjustableDelayStage, ThreadedDummyConnection
 
 
@@ -34,8 +33,8 @@ class DelayStageVBoxLayout(QVBoxLayout):
     # interval of reading position and limit switches [in ms], also while moving
     status_interval = 200
 
-    # driver board of the stage, the step size offers its microstepping modes
-    driver = A4988
+    # driver board of the stage, the step size offers its microstepping modes (A4988 for the old board)
+    driver = TMC2209
 
     answers = {
         'ERR motor_disabled': 'Motor is off, switch it on first',
@@ -45,6 +44,7 @@ class DelayStageVBoxLayout(QVBoxLayout):
         'ERR stop_before_changing_speed_or_accel': 'Stop the stage before changing speed or acceleration',
         'ERR stop_before_changing_mode': 'Stop the stage before changing the step size',
         'ERR stop_before_zero': 'Stop the stage before setting the zero time',
+        'ERR driver_not_responding': 'The TMC2209 driver does not answer: is the motor supply on and the UART wire connected?',
     }
 
     def __init__(self, *args, **kwargs):
@@ -88,27 +88,10 @@ class DelayStageVBoxLayout(QVBoxLayout):
         self.connection_grid = InsertingGridLayout()
         self.connection_hbox.addLayout(self.connection_grid)
 
-        self.label_connection = QLabel('Connection')
-        self.indicator_connection = IndicatorLed(off_color=Colors.color_red)
-        self.indicator_connection.setToolTip('Green if the delay stage is connected')
-        self.combobox_connection = ComboBox()
-        self.combobox_connection.setToolTip('COM port of the Arduino of the delay stage')
-        self.button_connection = ConnectButton()
-        self.button_connection.setToolTip('Connect to / disconnect from the selected port. Disconnecting stops the motor and switches it off')
-        self.button_connection.pressed.connect(self.manualConnect)
-        self.button_connection_refresh = IconButton()
-        self.button_connection_refresh.setToolTip('Refresh connections list')
-        self.button_connection_refresh.setIcon(getIcon('refresh.svg'))
-        self.button_connection_refresh.pressed.connect(self.setComportsComboBox)
-        self.status_reading_age = ReadingAgeLabel()
-        self.connection_grid.addWidgets(
-            self.label_connection,
-            self.indicator_connection,
-            self.combobox_connection,
-            self.button_connection,
-            self.button_connection_refresh,
-            self.status_reading_age
-        )
+        self.connection_row = ConnectionRow('the delay stage', self.manualConnect, self.setComportsComboBox)
+        self.connection_row.combobox.setToolTip('COM port of the Arduino of the delay stage')
+        self.connection_row.button.setToolTip('Connect to / disconnect from the selected port. Disconnecting stops the motor and switches it off')
+        self.connection_grid.addWidgets(*self.connection_row.widgets())
 
         self.position_hbox = QHBoxLayout()
         self.position_vbox.addLayout(self.position_hbox)
@@ -308,10 +291,10 @@ class DelayStageVBoxLayout(QVBoxLayout):
     def manualConnect(self):
         """Connect/disconnect button pressed by the user (stops automatic reconnecting, logged as event)"""
 
-        was_connected = self.indicator_connection.value()
+        was_connected = self.connection_row.indicator.value()
         self.auto_reconnect.stop()
         self.connect()
-        self.auto_reconnect.logManual(was_connected, self.indicator_connection.value())
+        self.auto_reconnect.logManual(was_connected, self.connection_row.indicator.value())
 
     def connectionLost(self):
         """Called if the connection was lost: disconnects and tries to reconnect periodically"""
@@ -327,7 +310,7 @@ class DelayStageVBoxLayout(QVBoxLayout):
         if not self.device_wrapper.threaded_connection.isDummy():
             return True
         self.connect(self.last_port, False)
-        return self.indicator_connection.value()
+        return self.connection_row.indicator.value()
 
     def connect(self, comport: str = '', messagebox: bool = True):
         """
@@ -338,7 +321,7 @@ class DelayStageVBoxLayout(QVBoxLayout):
         """
 
         if not comport:
-            comport = self.combobox_connection.getValue(text=True)
+            comport = self.connection_row.combobox.getValue(text=True)
         self.setComport(comport)
 
         connect = self.device_wrapper.threaded_connection.isDummy()
@@ -353,10 +336,7 @@ class DelayStageVBoxLayout(QVBoxLayout):
             self.connection.open()
             self.device_wrapper.threaded_connection = ThreadedAdjustableDelayStage(self.connection, self.connectionLost)
             self.last_port = comport
-            self.indicator_connection.setValue(True)
-            self.combobox_connection.setEnabled(False)
-            self.button_connection_refresh.setEnabled(False)
-            self.button_connection.setConnected(True)
+            self.connection_row.setConnected(True)
 
             # the stage works with the selected settings, the motor stays as it is
             self.setMode()
@@ -395,22 +375,22 @@ class DelayStageVBoxLayout(QVBoxLayout):
                 GlobalConf.logger.debug(f'Delay stage: error while closing: {error}')
             self.connection = None
 
-        comport = self.combobox_connection.getValue(text=True)
+        comport = self.connection_row.combobox.getValue(text=True)
         self.reset()
         self.setComport(comport)
 
     def setComport(self, comport: str):
         """Selects the comport in the list of comports"""
 
-        entries = {port.lower(): i for i, port in enumerate(self.combobox_connection.entries)}
+        entries = {port.lower(): i for i, port in enumerate(self.connection_row.combobox.entries)}
         if comport.lower() in entries:
-            self.combobox_connection.setCurrentIndex(entries[comport.lower()])
+            self.connection_row.combobox.setCurrentIndex(entries[comport.lower()])
 
     def setComportsComboBox(self):
         """Sets available ports in the comports combobox"""
 
         comports = getComports(not_available_entry=True)
-        self.combobox_connection.reinitialize(
+        self.connection_row.combobox.reinitialize(
             entries=[port for port, _, _ in comports],
             tooltips=[f'{port}: {description} [{hardware_id}]' for port, description, hardware_id in comports]
         )
@@ -422,10 +402,7 @@ class DelayStageVBoxLayout(QVBoxLayout):
         self.status = None
         self.zero_set = False
         self.message = ''
-        self.indicator_connection.setValue(False)
-        self.button_connection.setConnected(False)
-        self.combobox_connection.setEnabled(True)
-        self.button_connection_refresh.setEnabled(True)
+        self.connection_row.setConnected(False)
         self.label_time.setText('-')
         self.label_length.setText('')
         self.button_enable.setValue(False)
@@ -451,7 +428,7 @@ class DelayStageVBoxLayout(QVBoxLayout):
     def checkConnection(self, messagebox: bool = True) -> bool:
         """Checks if the delay stage is connected"""
 
-        if self.indicator_connection.value():
+        if self.connection_row.indicator.value():
             return True
         if messagebox and not self.active_message_box:
             self.active_message_box = True
@@ -600,9 +577,9 @@ class DelayStageVBoxLayout(QVBoxLayout):
     def updateLoop(self):
         """Called by timer; requests a new status (only one request at a time)"""
 
-        connected = self.indicator_connection.value()
+        connected = self.connection_row.indicator.value()
         reading_age = self.device_wrapper.threaded_connection.secondsSinceLastResult()
-        self.status_reading_age.setAge(reading_age, connected)
+        self.connection_row.reading_age.setAge(reading_age, connected)
         if not connected or self.status_pending:
             return
         self.status_pending = True

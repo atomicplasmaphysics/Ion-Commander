@@ -8,7 +8,7 @@ import numpy as np
 import pyqtgraph as pg
 
 
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import Qt, QTimer, QRectF
 from PyQt6.QtWidgets import QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QGroupBox, QMessageBox
 
 
@@ -19,10 +19,7 @@ from DB.db import DB
 
 from Socket.CommandServer import DeviceCameraWrapper
 
-from Utility.Layouts import (
-    ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, DoubleSpinBox, SpinBox, ComboBox, ReadingAgeLabel,
-    IndicatorLedButton, ConnectionStatusLabel
-)
+from Utility.Layouts import InsertingGridLayout, DoubleSpinBox, SpinBox, IndicatorLedButton, ConnectionRow
 from Utility.AutoReconnect import AutoReconnect, EventLog
 from Utility.Dialogs import showMessageBox
 from Utility.Icons import getIcon
@@ -94,29 +91,11 @@ class CameraVBoxLayout(QVBoxLayout):
         self.connection_grid = InsertingGridLayout()
         self.connection_hbox.addLayout(self.connection_grid)
 
-        self.label_connection = QLabel('Connection')
-        self.indicator_connection = IndicatorLed(off_color=Colors.color_red)
-        self.indicator_connection.setToolTip('Green if the camera is connected')
-        self.status_connection = ConnectionStatusLabel('Not connected')
-        self.combobox_connection = ComboBox()
-        self.combobox_connection.setToolTip('Camera')
-        self.button_connection = ConnectButton()
-        self.button_connection.setToolTip('Connect to / disconnect from the selected camera')
-        self.button_connection.pressed.connect(self.manualConnect)
-        self.button_connection_refresh = IconButton()
-        self.button_connection_refresh.setToolTip('Refresh camera list')
-        self.button_connection_refresh.setIcon(getIcon('refresh.svg'))
-        self.button_connection_refresh.pressed.connect(self.setCamerasComboBox)
-        self.status_reading_age = ReadingAgeLabel()
-        self.connection_grid.addWidgets(
-            self.label_connection,
-            self.indicator_connection,
-            self.combobox_connection,
-            self.button_connection,
-            self.button_connection_refresh,
-            self.status_connection,
-            self.status_reading_age
-        )
+        self.connection_row = ConnectionRow('the camera', self.manualConnect, self.setCamerasComboBox)
+        self.connection_row.combobox.setToolTip('Camera')
+        self.connection_row.button.setToolTip('Connect to / disconnect from the selected camera')
+        self.connection_row.button_refresh.setToolTip('Refresh camera list')
+        self.connection_grid.addWidgets(*self.connection_row.widgets())
 
         # the backend is only shown as line if none is installed (with the installation hint), else as tooltip
         self.label_backend = QLabel(backendHelp())
@@ -125,8 +104,8 @@ class CameraVBoxLayout(QVBoxLayout):
         self.connection_vbox.addWidget(self.label_backend)
         if availableBackend():
             self.label_backend.hide()
-            self.label_connection.setToolTip(backendHelp())
-            self.combobox_connection.setToolTip(f'Camera ({backendHelp()})')
+            self.connection_row.label.setToolTip(backendHelp())
+            self.connection_row.combobox.setToolTip(f'Camera ({backendHelp()})')
 
         # Settings Group Box
         self.settings_group_box = QGroupBox('Settings')
@@ -173,6 +152,12 @@ class CameraVBoxLayout(QVBoxLayout):
         self.button_crosshair = IndicatorLedButton('Crosshair', initial_state=True)
         self.button_crosshair.setToolTip('Show the centroid of the beam')
         self.button_crosshair.clicked.connect(self.updateCrosshair)
+        self.button_roi = IndicatorLedButton(
+            'ROI',
+            initial_state=GlobalConf.settings.value(GlobalConf.camera_roi_active_name, defaultValue=False, type=bool)
+        )
+        self.button_roi.setToolTip('Only use the pixels inside the green rectangle for the beam (crosshair, FWHM, maximum, saturation),\ne.g. to ignore reflections. Move the rectangle by dragging it, resize it with the handles at the corners.\nLeave some space around the beam: the background is taken from the border of the ROI.\nAlso used for "Log beam", the beam file and CAMERA:captureImage.')
+        self.button_roi.clicked.connect(self.roiToggled)
         self.button_log = IndicatorLedButton('Log beam', initial_state=False)
         self.button_log.setToolTip('Store the centroid (crosshair), FWHM, maximum and saturation of the beam in the database at every logging interval\n(History tab, table "Camera"). Only new images are logged, so the live image must run. Off after a restart.')
         self.button_log.clicked.connect(self.logToggled)
@@ -182,6 +167,7 @@ class CameraVBoxLayout(QVBoxLayout):
         self.settings_grid.addWidgets(
             self.button_auto_levels,
             self.button_crosshair,
+            self.button_roi,
             self.button_log,
             self.button_beam_file
         )
@@ -248,21 +234,39 @@ class CameraVBoxLayout(QVBoxLayout):
         self.image_view.getView().addItem(self.crosshair_y)
         self.addWidget(self.image_view, stretch=1)
 
+        # region of interest for the beam statistics (whole pixels, handles at all corners)
+        roi_x, roi_y, roi_width, roi_height = self.savedRoi()
+        self.roi = pg.RectROI(
+            (roi_x, roi_y),
+            (roi_width, roi_height),
+            pen=pg.mkPen(Colors.color_green, width=2),
+            translateSnap=True,
+            scaleSnap=True,
+            snapSize=1
+        )
+        self.roi.addScaleHandle([0, 0], [1, 1])
+        self.roi.addScaleHandle([1, 0], [0, 1])
+        self.roi.addScaleHandle([0, 1], [1, 0])
+        self.roi.setZValue(10)
+        self.roi.sigRegionChangeFinished.connect(self.roiChanged)
+        self.image_view.getView().addItem(self.roi)
+        self.roi.setVisible(self.button_roi.value())
+
 
         self.reset()
 
         last_connection = GlobalConf.getConnection('camera')
-        if last_connection and last_connection in (self.combobox_connection.entries_save or []):
+        if last_connection and last_connection in (self.connection_row.combobox.entries_save or []):
             self.connect(last_connection, False)
 
     def manualConnect(self):
         """Connect/disconnect button pressed by the user (stops automatic reconnecting, logged as event)"""
 
-        was_connected = self.indicator_connection.value()
+        was_connected = self.connection_row.indicator.value()
         self.auto_reconnect.stop()
         self.resume_live = False
         self.connect()
-        self.auto_reconnect.logManual(was_connected, self.indicator_connection.value())
+        self.auto_reconnect.logManual(was_connected, self.connection_row.indicator.value())
 
     def connectionLost(self):
         """Called if the connection to the camera was lost: disconnects and tries to reconnect periodically"""
@@ -279,7 +283,7 @@ class CameraVBoxLayout(QVBoxLayout):
         if not self.device_wrapper.threaded_connection.isDummy():
             return True
         self.connect(self.last_port, False)
-        if not self.indicator_connection.value():
+        if not self.connection_row.indicator.value():
             return False
         if self.resume_live:
             self.resume_live = False
@@ -329,7 +333,7 @@ class CameraVBoxLayout(QVBoxLayout):
         """
 
         if not camera_id:
-            camera_id = self.combobox_connection.getValue(save=True)
+            camera_id = self.connection_row.combobox.getValue(save=True)
         self.setCamera(camera_id)
 
         connect = self.device_wrapper.threaded_connection.isDummy()
@@ -346,12 +350,9 @@ class CameraVBoxLayout(QVBoxLayout):
             # images of CAMERA:captureImage (scripts) are shown too
             self.device_wrapper.threaded_connection.worker.signal.result.connect(self.showCapturedImage)
             self.last_port = camera_id
-            self.indicator_connection.setValue(True)
-            self.status_connection.setText('Connected')
-            self.combobox_connection.setEnabled(False)
-            self.button_connection_refresh.setEnabled(False)
-            self.button_connection.setConnected(True)
+            self.connection_row.setConnected(True)
             self.maximum_value = self.connection.getMaximumValue()
+            self.connection.roi = self.roiValue()
             # without auto levels the color scale covers the full range of the camera
             self.image_view.setLevels(0, self.maximum_value)
             self.image_view.getHistogramWidget().setHistogramRange(0, self.maximum_value)
@@ -382,21 +383,21 @@ class CameraVBoxLayout(QVBoxLayout):
             self.connection.close()
             self.connection = None
 
-        camera_id = self.combobox_connection.getValue(save=True)
+        camera_id = self.connection_row.combobox.getValue(save=True)
         self.reset()
         self.setCamera(camera_id)
 
     def setCamera(self, camera_id: str):
         """Selects the camera in the list"""
 
-        if self.combobox_connection.entries_save and camera_id in self.combobox_connection.entries_save:
-            self.combobox_connection.setCurrentIndex(self.combobox_connection.entries_save.index(camera_id))
+        if self.connection_row.combobox.entries_save and camera_id in self.connection_row.combobox.entries_save:
+            self.connection_row.combobox.setCurrentIndex(self.connection_row.combobox.entries_save.index(camera_id))
 
     def setCamerasComboBox(self):
         """Sets the available cameras in the combobox"""
 
         cameras = listCameras()
-        self.combobox_connection.reinitialize(
+        self.connection_row.combobox.reinitialize(
             entries=[description for _, description in cameras],
             entries_save=[camera_id for camera_id, _ in cameras],
             tooltips=[f'Camera id: {camera_id}' if camera_id else 'There is no camera available' for camera_id, _ in cameras]
@@ -409,12 +410,8 @@ class CameraVBoxLayout(QVBoxLayout):
         self.grab_pending = False
         self.failed_grabs = 0
         self.frame_times = []
-        self.indicator_connection.setValue(False)
-        self.status_connection.setText('Not connected')
-        self.button_connection.setConnected(False)
+        self.connection_row.setConnected(False)
         self.showLiveState(False)
-        self.combobox_connection.setEnabled(True)
-        self.button_connection_refresh.setEnabled(True)
         self.status_exposure.setText('')
         self.status_gain.setText('')
         self.status_fps.setText('-')
@@ -423,7 +420,7 @@ class CameraVBoxLayout(QVBoxLayout):
     def checkConnection(self, messagebox: bool = True) -> bool:
         """Checks if the camera is connected"""
 
-        if self.indicator_connection.value():
+        if self.connection_row.indicator.value():
             return True
         if messagebox and not self.active_message_box:
             self.active_message_box = True
@@ -496,9 +493,9 @@ class CameraVBoxLayout(QVBoxLayout):
     def grabImage(self):
         """Requests one image (only one request at a time, so slow cameras do not fill the queue)"""
 
-        self.status_reading_age.setAge(
+        self.connection_row.reading_age.setAge(
             self.device_wrapper.threaded_connection.secondsSinceLastResult(),
-            self.indicator_connection.value()
+            self.connection_row.indicator.value()
         )
         if self.grab_pending or not self.checkConnection(not self.live_timer.isActive()):
             return
@@ -520,6 +517,8 @@ class CameraVBoxLayout(QVBoxLayout):
         self.failed_grabs = 0
         self.recover_count = 0
 
+        if self.image is None or self.image.shape != image.shape:
+            self.roi.maxBounds = QRectF(0, 0, image.shape[1], image.shape[0])
         self.image = image
         # pyqtgraph expects (x, y) axis order
         self.image_view.setImage(
@@ -529,9 +528,22 @@ class CameraVBoxLayout(QVBoxLayout):
             autoHistogramRange=self.button_auto_levels.value()
         )
 
-        statistics = beamStatistics(image, self.maximum_value)
-        self.beam_statistics = statistics
         self.beam_time = monotonic()
+        self.showStatistics()
+
+        now = monotonic()
+        self.frame_times = [t for t in self.frame_times if now - t < 2] + [now]
+        if len(self.frame_times) > 1:
+            fps = (len(self.frame_times) - 1) / (self.frame_times[-1] - self.frame_times[0])
+            self.status_fps.setText(f'{fps:.1f} fps')
+
+    def showStatistics(self):
+        """Calculates and shows the beam statistics of the current image (inside the ROI if it is on)"""
+
+        if self.image is None:
+            return
+        statistics = beamStatistics(self.image, self.maximum_value, self.roiValue())
+        self.beam_statistics = statistics
         saturated = statistics['saturation'] > 0
         self.status_maximum.setText(f'{statistics["maximum"]:.0f} / {self.maximum_value} ({statistics["saturation"] * 100:.2f} % saturated)')
         self.status_maximum.setStyleSheet(f'color: {Colors.color_red};' if saturated else '')
@@ -544,12 +556,6 @@ class CameraVBoxLayout(QVBoxLayout):
             self.status_centroid.setText('no beam')
             self.status_width.setText('-')
         self.updateCrosshair()
-
-        now = monotonic()
-        self.frame_times = [t for t in self.frame_times if now - t < 2] + [now]
-        if len(self.frame_times) > 1:
-            fps = (len(self.frame_times) - 1) / (self.frame_times[-1] - self.frame_times[0])
-            self.status_fps.setText(f'{fps:.1f} fps')
 
     def grabFailed(self, error: Exception | object):
         """
@@ -582,6 +588,54 @@ class CameraVBoxLayout(QVBoxLayout):
         visible = self.button_crosshair.value() and self.image is not None and self.status_centroid.text() not in ['-', 'no beam']
         self.crosshair_x.setVisible(visible)
         self.crosshair_y.setVisible(visible)
+
+    @staticmethod
+    def savedRoi() -> tuple[int, int, int, int]:
+        """Returns the stored ROI (x, y, width, height in pixels), a default one if none is stored"""
+
+        text = GlobalConf.settings.value(GlobalConf.camera_roi_name, defaultValue='', type=str)
+        try:
+            roi_x, roi_y, roi_width, roi_height = (int(value) for value in text.split(','))
+        except ValueError:
+            return 100, 100, 400, 300
+        return roi_x, roi_y, max(roi_width, 1), max(roi_height, 1)
+
+    def roiValue(self) -> tuple[int, int, int, int] | None:
+        """Returns the ROI (x, y, width, height in pixels), None if it is off"""
+
+        if not self.button_roi.value():
+            return None
+        position = self.roi.pos()
+        size = self.roi.size()
+        return round(position.x()), round(position.y()), max(round(size.x()), 1), max(round(size.y()), 1)
+
+    def roiToggled(self):
+        """ROI switched on/off: shows the rectangle (moved into the image if it lies outside) and calculates the beam again"""
+
+        active = self.button_roi.value()
+        GlobalConf.settings.setValue(GlobalConf.camera_roi_active_name, active)
+        GlobalConf.settings.sync()
+        if active and self.image is not None:
+            height, width = self.image.shape
+            position = self.roi.pos()
+            size = self.roi.size()
+            if position.x() + size.x() > width or position.y() + size.y() > height:
+                # the middle half of the image
+                self.roi.setPos((width // 4, height // 4), finish=False)
+                self.roi.setSize((width // 2, height // 2), finish=False)
+        self.roi.setVisible(active)
+        self.roiChanged()
+
+    def roiChanged(self):
+        """ROI moved or resized: stores it, passes it to the camera (beam log, captureImage) and shows the new beam"""
+
+        roi = self.roiValue()
+        if roi is not None:
+            GlobalConf.settings.setValue(GlobalConf.camera_roi_name, ','.join(str(value) for value in roi))
+            GlobalConf.settings.sync()
+        if self.connection is not None:
+            self.connection.roi = roi
+        self.showStatistics()
 
     def saveImage(self) -> Path | None:
         """Saves the current image as PNG (8 bit, scaled to the maximum) and NPY (raw values)"""

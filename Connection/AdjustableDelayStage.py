@@ -14,7 +14,7 @@ from Connection.USBPorts import COMConnection
 # speed of light in vacuum [in mm/ps]
 SPEED_OF_LIGHT = 0.299792458
 
-# identification of the firmware (Firmware/IR_delay_stage_A4988/IR_delay_stage_A4988.ino)
+# identification of the firmware (Firmware/IR_delay_stage_A4988 and Firmware/IR_delay_stage_TMC2209, same commands)
 IDENTIFICATION = 'AdjustableDelayStage by Alexander Redl'
 
 # full steps per rotation of the motor
@@ -98,13 +98,19 @@ A4988 = StepperDriver(
     (MicrostepMode.FULL, MicrostepMode.HALF, MicrostepMode.QUARTER, MicrostepMode.EIGHTH, MicrostepMode.SIXTEENTH)
 )
 
+# configured over its UART by the firmware: the same modes as the A4988 (finer ones would need another position unit)
+TMC2209 = StepperDriver(
+    'TMC2209',
+    (MicrostepMode.FULL, MicrostepMode.HALF, MicrostepMode.QUARTER, MicrostepMode.EIGHTH, MicrostepMode.SIXTEENTH)
+)
+
 
 @dataclass
 class DelayStageStatus:
     """
     Status of the delay stage
 
-    :param position: position [in position units of the driver, 16th-steps for the A4988]
+    :param position: position [in position units of the driver, 16th-steps for the A4988 and the TMC2209]
     :param moving: motor is moving
     :param enabled: motor is enabled
     :param limits: active limit switches
@@ -145,7 +151,7 @@ class AdjustableDelayStage(COMConnection):
         cleaning: bool = True,
         strict: str = '',
         startup_time: float = 3,
-        driver: StepperDriver = A4988
+        driver: StepperDriver = TMC2209
     ):
         self.driver = driver
         self.strict = strict

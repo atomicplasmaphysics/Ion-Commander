@@ -329,7 +329,7 @@ class GlobalConf:
     title = 'Ion Commander'
 
     # version (only set here)
-    version = '0.1.175'
+    version = '0.1.176'
 
     # logger
     logger = logging.getLogger(title)
@@ -365,6 +365,9 @@ class GlobalConf:
     # beam file of the camera panel
     camera_beam_every_name = 'camera_beam_every'
     camera_beam_images_name = 'camera_beam_images'
+    # region of interest of the beam statistics in the camera panel ("x,y,width,height" in pixels) and if it is on
+    camera_roi_name = 'camera_roi'
+    camera_roi_active_name = 'camera_roi_active'
 
     # pressure gauges on the ADC and on the RS485 bus
     pressure_gauges_name = 'pressure_gauges'

@@ -252,14 +252,14 @@ class MainWindow(QMainWindow):
 
         psu = control.psu_group_vbox
         settings['PSU'] = {
-            'connected': psu.indicator_connection.value(),
+            'connected': psu.connection_row.indicator.value(),
             'channels': {row.name: self.channelSettings(row) for row in psu.channel_rows}
         }
 
         if control.ebis_enabled:
             ebis = control.ebis_group_vbox
             settings['EBIS'] = {
-                'connected': ebis.indicator_connection.value(),
+                'connected': ebis.connection_row.indicator.value(),
                 'high_voltage': ebis.indicator_high_voltage.value(),
                 'channels': {row.name: self.channelSettings(row) for row in ebis.channel_rows},
                 'heating_current_set_A': ebis.spinbox_current_6.value(),
@@ -273,7 +273,7 @@ class MainWindow(QMainWindow):
 
         laser = control.laser_group_vbox
         settings['Laser'] = {
-            'connected': laser.indicator_connection.value(),
+            'connected': laser.connection_row.indicator.value(),
             'shutter_open': laser.indicator_shutter.value(),
             'pulsing': laser.indicator_pulsing.value(),
             'repetition_rate_set_Hz': laser.status_repetition_rate_set.value,
@@ -284,14 +284,14 @@ class MainWindow(QMainWindow):
 
         delay_stage = control.delay_stage_group_vbox
         settings['DelayStage'] = {
-            'connected': delay_stage.indicator_connection.value(),
+            'connected': delay_stage.connection_row.indicator.value(),
             'delay_ps': delay_stage.timeForLog(),
             'zero_time_set': delay_stage.zero_set,
         }
 
         electrometer = self.monitor_window.electrometer_group_vbox
         settings['Electrometer'] = {
-            'connected': electrometer.indicator_connection.value(),
+            'connected': electrometer.connection_row.indicator.value(),
             'current_A': electrometer.currentForLog(),
             'range': electrometer.combobox_range.getValue(save=True),
             'nplc': electrometer.spinbox_nplc.value(),
@@ -299,7 +299,7 @@ class MainWindow(QMainWindow):
 
         power_meter = self.monitor_window.power_meter_group_vbox
         settings['PowerMeter'] = {
-            'connected': power_meter.indicator_connection.value(),
+            'connected': power_meter.connection_row.indicator.value(),
             'power_W': power_meter.state_display_parameters[0],
             'wavelength_nm': power_meter.status_wavelength.value,
         }

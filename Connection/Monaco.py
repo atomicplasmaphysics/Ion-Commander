@@ -558,14 +558,18 @@ class MonacoConnection(TelnetConnection):
         return self._queryAndReturnFloat('?CPUT')
 
     def crrGet(self) -> float:
-        """Returns measured output repetition rate"""
+        """
+        Returns the output repetition rate in Hz calculated from the current amplifier repetition rate (?MRR in kHz, 0
+        while the laser is not running) and the divisor (?RRD), -1 if one of them could not be read. ?RR returns the
+        output repetition rate of the laser itself
+        """
         rrd = self.rrdGet()
-        mmr = self.mrrGet()
-        if rrd == 0 or mmr == 0:
-            return 0
-        if rrd == -1 or mmr == -1:
+        mrr = self.mrrGet()
+        if rrd == -1 or mrr == -1:
             return -1
-        return mmr / rrd
+        if rrd == 0 or mrr == 0:
+            return 0
+        return mrr * 1000 / rrd
 
     def dafGet(self) -> list[str]:
         """Returns descriptions of active faults (empty if "SYSTEM OK", the laser answers "SYSTEM OK-")"""

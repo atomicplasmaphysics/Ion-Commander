@@ -10,10 +10,10 @@ from PyQt6.QtGui import QDragEnterEvent, QDropEvent
 from PyQt6.QtWidgets import QGroupBox, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QGridLayout, QApplication
 
 
-from Utility.Layouts import IconButton, DeleteWidgetList, DeleteWidgetListItem, ComboBox, TOFCanvas, TabWidget, IndicatorLedButton
+from Utility.Layouts import IconButton, DeleteWidgetList, DeleteWidgetListItem, ComboBox, TOFCanvas, TabWidget, IndicatorLedButton, SpinBox
 from Utility.Dialogs import TACDialog, LMFDialog
 from Utility.FileDialogs import selectFileDialog
-from Utility.Fitting import getFileData, FitMethod, fittingFunctionsSingle, fittingFunctionsMultiple, supported_file_types
+from Utility.Fitting import getFileData, rebinHistogram, FitMethod, fittingFunctionsSingle, fittingFunctionsMultiple, supported_file_types
 from Utility.Icons import getIcon
 
 
@@ -152,6 +152,19 @@ class AnalyseWindow(TabWidget):
         self.button_fill_histo.clicked.connect(self.loadDataChecked)
         self.column_axis_manipulation.addWidget(self.button_fill_histo, alignment=Qt.AlignmentFlag.AlignTop)
 
+        self.binning_hbox = QHBoxLayout()
+        self.binning_hbox.setAlignment(Qt.AlignmentFlag.AlignLeft)
+        self.column_axis_manipulation.addLayout(self.binning_hbox)
+        self.label_binning = QLabel('Binning')
+        self.spinbox_binning = SpinBox(default=1, step_size=1, input_range=(1, 10000), buttons=True)
+        self.spinbox_binning.setToolTip('Number of bins of the files that are combined into one (sum of the counts), for all opened files.\nE.g. 4 with the TDC bin width of 25 ps gives 100 ps bins. The fits use the combined bins.')
+        self.spinbox_binning.valueChanged.connect(self.loadDataChecked)
+        self.status_bin_width = QLabel('')
+        self.status_bin_width.setToolTip('Bin width with the binning (of the first file shown)')
+        self.binning_hbox.addWidget(self.label_binning)
+        self.binning_hbox.addWidget(self.spinbox_binning)
+        self.binning_hbox.addWidget(self.status_bin_width)
+
         #
         # DISPLAY
         #
@@ -289,6 +302,7 @@ class AnalyseWindow(TabWidget):
 
         self.data = []
         self.graph.plotTOF(self.data)
+        self.status_bin_width.setText('')
 
     def loadData(self, rows: list[int]):
         """
@@ -315,13 +329,12 @@ class AnalyseWindow(TabWidget):
             if isinstance(widget, DeleteWidgetListItem):
                 try:
                     data = widget.data
-                    self.data.append(
-                        getFileData(
-                            widget.path,
-                            tac=data.get('tac', 50),
-                            delay=data.get('delay', 0)
-                        )
+                    x, y = getFileData(
+                        widget.path,
+                        tac=data.get('tac', 50),
+                        delay=data.get('delay', 0)
                     )
+                    self.data.append(rebinHistogram(x, y, self.spinbox_binning.value()))
 
                     if widget.checked():
                         widget.setBackgroundColor(self.graph.graph_colors[i])
@@ -333,6 +346,16 @@ class AnalyseWindow(TabWidget):
                     self.writeStatusBar(f'File could not be read: {error}')
 
         self.graph.plotTOF(self.data, view_all=view_all, fill_histogram=self.button_fill_histo.value())
+        self.showBinWidth()
+
+    def showBinWidth(self):
+        """Shows the bin width of the first shown file (x in ns) with the binning"""
+
+        if not self.data or len(self.data[0][0]) < 2:
+            self.status_bin_width.setText('')
+            return
+        width = float(np.median(np.diff(self.data[0][0])))
+        self.status_bin_width.setText(f'= {width * 1000:.4g} ps' if width < 1 else f'= {width:.4g} ns')
 
     def loadDataSelected(self, row: int):
         """

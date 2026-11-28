@@ -13,15 +13,14 @@ from DB.db import DB
 from Socket.CommandServer import DeviceISEGWrapper
 
 from Utility.Layouts import (
-    ConnectButton, IconButton, InsertingGridLayout, IndicatorLed, LedButton, DoubleSpinBox, DisplayLabel, ComboBox,
-    ScientificDoubleSpinBox, ReadingAgeLabel
+    InsertingGridLayout, IndicatorLed, LedButton, DoubleSpinBox, DisplayLabel, ComboBox, ScientificDoubleSpinBox,
+    ConnectionRow
 )
 from Utility.AutoReconnect import AutoReconnect
 from Utility.BackgroundConnect import BackgroundConnect
 from Utility.Dialogs import showMessageBox
 from Utility.ChannelRows import askChannelName, nominalMaxima, VoltageChannelRow, CurrentLimitRow
 from Utility.Interlock import PressureInterlock, InterlockLimits, InterlockResult
-from Utility.Icons import getIcon
 from Utility.PotentialDifferences import checkDifferences, askDifferenceViolation, DifferenceAnswer, PotentialDifferenceTable, PotentialDifferenceDialog
 
 from Connection.USBPorts import getComports
@@ -89,27 +88,8 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.connection_hbox.addLayout(self.connection_grid)
 
         # Connection
-        self.label_connection = QLabel('Connection')
-        self.indicator_connection = IndicatorLed(off_color=Colors.color_red)
-        self.indicator_connection.setToolTip('Green if the device is connected')
-        self.combobox_connection = ComboBox()
-        self.combobox_connection.setToolTip('Port of the device (refresh the list with the button on the right)')
-        self.button_connection = ConnectButton()
-        self.button_connection.setToolTip('Connect to / disconnect from the selected port')
-        self.button_connection.pressed.connect(self.manualConnect)
-        self.button_connection_refresh = IconButton()
-        self.button_connection_refresh.setToolTip('Refresh connections list')
-        self.button_connection_refresh.setIcon(getIcon('refresh.svg'))
-        self.button_connection_refresh.pressed.connect(self.setComportsComboBox)
-        self.status_reading_age = ReadingAgeLabel()
-        self.connection_grid.addWidgets(
-            self.label_connection,
-            self.indicator_connection,
-            self.combobox_connection,
-            self.button_connection,
-            self.button_connection_refresh,
-            self.status_reading_age
-        )
+        self.connection_row = ConnectionRow('the device', self.manualConnect, self.setComportsComboBox)
+        self.connection_grid.addWidgets(*self.connection_row.widgets())
 
         # Potentials Group Box
         self.potential_group_box = QGroupBox('Potentials')
@@ -485,7 +465,7 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         """Called by timer; Updates actual voltages"""
 
         reading_age = self.threaded_connection.secondsSinceLastResult()
-        self.status_reading_age.setAge(reading_age, self.indicator_connection.value())
+        self.connection_row.reading_age.setAge(reading_age, self.connection_row.indicator.value())
 
         if not self.checkConnection(False):
             return
@@ -854,7 +834,7 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
     def updateHeatingRamp(self):
         """Called by the ramp timer: moves the heating current one step towards the target"""
 
-        if self.heating_target is None or self.heating_setpoint is None or not self.indicator_connection.value():
+        if self.heating_target is None or self.heating_setpoint is None or not self.connection_row.indicator.value():
             self.stopHeatingRamp()
             return
 
@@ -924,7 +904,7 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         if self.interlock.isTripped():
             GlobalConf.logger.info(f'EBIS: Pressure interlock re-armed by user (was: {self.interlock.state.text()}: {self.interlock.trip_message})')
         self.interlock.reset()
-        if not self.indicator_connection.value():
+        if not self.connection_row.indicator.value():
             self.interlock.disable()
         self.updateInterlockDisplay()
 
@@ -937,7 +917,7 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         :returns: result of the check (None if the EBIS is not connected)
         """
 
-        if not self.indicator_connection.value():
+        if not self.connection_row.indicator.value():
             self.interlock.disable()
             self.updateInterlockDisplay(pressure, reading_age)
             return None
@@ -1059,7 +1039,7 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         :param messagebox: enable popup of infobox
         """
 
-        if self.indicator_connection.value():
+        if self.connection_row.indicator.value():
             return True
 
         if messagebox and not self.active_message_box:
@@ -1085,7 +1065,7 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         if self.connecting:
             return
         if not comport:
-            comport = self.combobox_connection.getValue(text=True)
+            comport = self.connection_row.combobox.getValue(text=True)
         self.setComport(comport)
 
         connect = self.threaded_connection.isDummy()
@@ -1103,9 +1083,7 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
             self.openInBackground(connection, comport, messagebox, self.connectFinished, self.connectFailed)
             return
 
-        self.combobox_connection.setEnabled(True)
-        self.button_connection_refresh.setEnabled(True)
-        self.button_connection.setConnected(False)
+        self.connection_row.setConnected(False)
         self.updateAllValues()
 
     def connectFinished(self, connection: ISEGConnection, comport: str):
@@ -1116,11 +1094,8 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
             self.connection,
             self.connectionLost
         )
-        self.indicator_connection.setValue(True)
+        self.connection_row.setConnected(True)
         self.last_port = comport
-        self.combobox_connection.setEnabled(False)
-        self.button_connection_refresh.setEnabled(False)
-        self.button_connection.setConnected(True)
         self.auto_reconnect.reconnected()
         self.auto_reconnect.logManualResult(True)
         self.updateAllValues()
@@ -1131,9 +1106,7 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.connection = None
         self.reset()
         self.setComport(comport)
-        self.combobox_connection.setEnabled(True)
-        self.button_connection_refresh.setEnabled(True)
-        self.button_connection.setConnected(False)
+        self.connection_row.setConnected(False)
         self.auto_reconnect.logManualResult(False)
 
         GlobalConf.logger.info(f'Connection error! Could not connect to EBIS power supply on port "{comport}", because of: {error}')
@@ -1152,11 +1125,11 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
     def manualConnect(self):
         """Connect/disconnect button pressed by the user (stops automatic reconnecting, logged as event)"""
 
-        was_connected = self.indicator_connection.value()
+        was_connected = self.connection_row.indicator.value()
         self.auto_reconnect.stop()
         self.connect()
         # connecting runs in the background: the result is logged by connectFinished/connectFailed
-        self.auto_reconnect.logManual(was_connected, None if self.connecting else self.indicator_connection.value())
+        self.auto_reconnect.logManual(was_connected, None if self.connecting else self.connection_row.indicator.value())
 
     def connectionLost(self):
         """Called if the connection to the device was lost: disconnects and tries to reconnect periodically"""
@@ -1185,7 +1158,7 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
             self.connection.close()
             self.connection = None
 
-        comport = self.combobox_connection.getValue(text=True)
+        comport = self.connection_row.combobox.getValue(text=True)
         self.reset()
         self.setComport(comport)
 
@@ -1198,9 +1171,9 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
 
         comport = comport.lower()
 
-        entries = {port.lower(): i for i, port in enumerate(self.combobox_connection.entries)}
+        entries = {port.lower(): i for i, port in enumerate(self.connection_row.combobox.entries)}
         if comport in entries.keys():
-            self.combobox_connection.setCurrentIndex(entries[comport])
+            self.connection_row.combobox.setCurrentIndex(entries[comport])
 
     def reset(self):
         """Resets everything to default"""
@@ -1209,8 +1182,7 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         if self.connection is not None:
             self.connection.close()
 
-        self.indicator_connection.setValue(False)
-        self.button_connection.setConnected(False)
+        self.connection_row.setConnected(False)
 
         self.indicator_high_voltage.setValue(False)
         self.status_high_voltage.setText('Disabled')
@@ -1228,8 +1200,6 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
 
         self.spinbox_advanced_settings_ramp.reset()
 
-        self.combobox_connection.setEnabled(True)
-        self.button_connection_refresh.setEnabled(True)
         self.setComportsComboBox()
 
     def setComportsComboBox(self):
@@ -1239,7 +1209,7 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         comport_ports = [port for port, description, hardware_id in comports]
         comport_description = [f'{port}: {description} [{hardware_id}]' for port, description, hardware_id in comports]
 
-        self.combobox_connection.reinitialize(
+        self.connection_row.combobox.reinitialize(
             entries=comport_ports,
             tooltips=comport_description
         )
@@ -1254,7 +1224,7 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         # remember the port if connected or if the connection was lost (not if the user disconnected)
         last_connection = ''
         if self.connection is not None or self.auto_reconnect.active or was_connecting:
-            last_connection = self.last_port or self.combobox_connection.getValue(text=True)
+            last_connection = self.last_port or self.connection_row.combobox.getValue(text=True)
         self.auto_reconnect.stop()
         if self.connection is not None:
             self.connection.close()

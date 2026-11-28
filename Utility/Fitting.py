@@ -141,6 +141,24 @@ def getFileData(filename: str, tac: int = -1, delay: float = 0) -> tuple[np.ndar
         raise NotImplementedError(f'Not implemented type of "{filetype}"! Should not happen!')
 
 
+def rebinHistogram(x: np.ndarray, y: np.ndarray, factor: int) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Combines <factor> neighbouring bins of a histogram into one (sum of the counts). The x-value of a new bin is the
+    x-value of its first bin (the start of the bin, as in the .cod files of lmf2txt -H). Bins at the end that do not
+    fill a whole new bin are dropped
+
+    :param x: x-values of the bins
+    :param y: counts of the bins
+    :param factor: number of bins that are combined (1: unchanged)
+    :return: x-array, y-array of the combined bins
+    """
+
+    if factor <= 1 or len(x) < factor:
+        return x, y
+    length = len(x) // factor * factor
+    return x[:length:factor], y[:length].reshape(-1, factor).sum(axis=1)
+
+
 def estimateGauss(x_data: np.ndarray, y_data: np.ndarray) -> tuple[float, float, float]:
     """
     Robust start values (sigma, mu, c) for a Gaussian peak: position and height of the maximum,

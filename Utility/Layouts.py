@@ -2400,6 +2400,93 @@ class ReadingAgeLabel(QLabel):
         self.setStyleSheet(f'color: {color};' if color else '')
 
 
+class ConnectionRow:
+    """
+    Widgets of the connection row of a device panel, in this order: label, led, port list and its refresh button (only
+    with <refresh>), connect button, settings button (only with <settings>), status and age of the last reading.
+    Added to a grid with <InsertingGridLayout.addWidgets(*row.widgets())>, so other rows can use the same columns
+
+    :param device: device in the tooltip of the led, e.g. 'the laser'
+    :param connect: called when the connect button is pressed
+    :param refresh: fills the port list again (None: no port list and no refresh button)
+    :param settings: opens the connection settings (None: no settings button)
+    :param label: text of the label
+    """
+
+    def __init__(
+        self,
+        device: str,
+        connect: Callable[[], None],
+        refresh: Callable[[], None] | None = None,
+        settings: Callable[[], None] | None = None,
+        label: str = 'Connection'
+    ):
+        self.has_ports = refresh is not None
+        self.has_settings = settings is not None
+
+        self.label = QLabel(label)
+        self.indicator = IndicatorLed(off_color=Colors.color_red)
+        self.indicator.setToolTip(f'Green if {device} is connected')
+
+        # always created (no None checks in the panels), only added to the grid with <refresh>
+        self.combobox = ComboBox()
+        self.combobox.setToolTip('Port of the device (refresh the list with the button on the right)')
+        self.button_refresh = IconButton()
+        self.button_refresh.setToolTip('Refresh connections list')
+        self.button_refresh.setIcon(getIcon('refresh.svg'))
+        if refresh is not None:
+            self.button_refresh.pressed.connect(refresh)
+
+        self.button = ConnectButton()
+        self.button.setToolTip('Connect to / disconnect from the selected port' if self.has_ports else f'Connect to / disconnect from {device}')
+        self.button.pressed.connect(connect)
+
+        self.button_settings = IconButton()
+        self.button_settings.setIcon(getIcon('preferences.svg'))
+        self.button_settings.setToolTip('Connection settings')
+        if settings is not None:
+            self.button_settings.pressed.connect(settings)
+
+        self.status = ConnectionStatusLabel('Not connected')
+        self.reading_age = ReadingAgeLabel()
+
+    def widgets(self) -> list[QWidget]:
+        """Returns the widgets of the row in their order"""
+
+        widgets: list[QWidget] = [self.label, self.indicator]
+        if self.has_ports:
+            widgets.append(self.combobox)
+        widgets.append(self.button)
+        if self.has_ports:
+            widgets.append(self.button_refresh)
+        if self.has_settings:
+            widgets.append(self.button_settings)
+        widgets += [self.status, self.reading_age]
+        return widgets
+
+    def isConnected(self) -> bool:
+        """True if the led shows a connection"""
+        return self.indicator.value()
+
+    def setConnected(self, connected: bool, status: str | None = None):
+        """
+        Shows the state of the connection: led, connect button and status. The port list and the settings can only be
+        changed while the device is not connected
+
+        :param connected: device is connected
+        :param status: status text (None: "Connected" / "Not connected", which are not shown)
+        """
+
+        self.indicator.setValue(connected)
+        self.button.setConnected(connected)
+        if status is None:
+            status = 'Connected' if connected else 'Not connected'
+        self.status.setText(status)
+        self.combobox.setEnabled(not connected)
+        self.button_refresh.setEnabled(not connected)
+        self.button_settings.setEnabled(not connected)
+
+
 class StackWidget(QLCDNumber):
     """
     Graphical widget that extends the QLCDNumber to display a LCD-styled number inside a colored stack.
@@ -3967,6 +4054,27 @@ class FittingWidget(QWidget):
         """
 
         self.main_layout.setValues(values)
+
+
+def applyPlotTheme():
+    """
+    Plots of pyqtgraph in the colors of the application (dark or light theme of Windows) instead of always black:
+    background of the text fields, axes and texts in the text color. Must be called before the first plot is created
+    """
+
+    palette = QApplication.palette()
+    pg.setConfigOptions(
+        background=palette.color(QPalette.ColorRole.Base),
+        foreground=palette.color(QPalette.ColorRole.WindowText)
+    )
+
+
+def plotBackground(alpha: int = 255) -> QColor:
+    """Background color of the plots (<applyPlotTheme>), e.g. for the boxes of labels in a plot"""
+
+    color = pg.mkColor(pg.getConfigOption('background'))
+    color.setAlpha(alpha)
+    return color
 
 
 class Canvas(pg.PlotWidget):
