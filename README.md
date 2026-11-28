@@ -55,6 +55,8 @@ While the GUI runs, other programs (Python, LabVIEW, MATLAB, PowerShell, an AI a
 (`localhost:6969`): send `PSU:measureVoltage(0)`, get `0:1234.5`. **[COMMANDSERVER.md](COMMANDSERVER.md)** documents the protocol,
 the answers and error states, the devices, examples in several languages and all functions of all devices.
 `Socket/CommandClient.py` is a small client (standard library only, can be copied into other programs).
+The tab `CommandServer` shows the state and the connected clients with their commands, restarts the server and sets the access of
+external clients (full, read only, or reading for everybody and all functions after `LOGIN <password>`); commands and answers are single lines.
 After adding or changing functions of a connection class, update the function reference by starting `Utility/CommandServerDoc.py`.
 
 ## Scripts
@@ -106,6 +108,24 @@ seconds (default: `TIME`); every reading is a row in the results. An error answe
 Without `TIMEOUT` it waits until Stop. The steps after it are planned from the end of the wait (no burst of steps).
 A `VAR <name> = <call>` whose device answers with an error stops the script; such variables cannot be loop values, ranges or
 `WAIT` times (those are needed before the script starts). A stopped script has a row `STOPPED` with the reason in the results.
+
+Branches and leaving a loop, decided while the script runs:
+```
+TIME 2
+PSU:voltageSet(0,%) 0:1000:10                  # voltage scan ...
+	VAR p = PRESSURE:getPressure(0)
+	IF $p > 1E-6                               # IF <DEVICE:function(...) or value> <comparison> <value>
+		PRINT pressure $p too high at % V
+		BREAK                                  # ... stops when the pressure rises (continues after the loop)
+	ELSE                                       # optional, directly below the IF block
+		ELECTROMETER:readAverage(10)
+IF LASER:stGet() == 'Standby'                  # texts only with == and != (quotes optional)
+	PRINT the laser is in standby
+```
+`IF` compares like `WAIT_UNTIL` (first number of the answer, True/False = 1/0) but only once; its device call is a row in the
+results, an error answer stops the script. `IF`, `ELSE` and `BREAK` take no time of their own (the block of an `IF` starts in
+the next step). `BREAK` leaves the innermost loop (line with values and an indented block). The planned duration counts every
+`IF`/`ELSE` block as executed and no `BREAK` as taken.
 
 A variable set inside a block is only valid in that block. The Scripts tab checks the script while editing and shows
 the number of steps and the planned duration (or the first error with its line), the progress bar shows the step,

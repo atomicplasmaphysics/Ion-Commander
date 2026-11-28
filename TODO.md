@@ -112,8 +112,9 @@
 - [ ] Frame rate limit and number of buffers in the preferences
 - [ ] Same pixel format for PySpin and harvesters
 - [ ] Producer version in the tooltip
-- [ ] When opening in separate panel/big, then different layout to not waste so much space and have more space for the camera image itself(almost full page)
-- [ ] When opening in separate panel/big, automatically take whole monitor by default
+- [x] Popped out: image next to the settings (almost the whole window for the image)
+- [x] Popped out: whole monitor by default (another one than the main window if there is one)
+- [ ] Check the popped out camera on the lab PC (two monitors, restored maximized after a restart)
 
 ## ARIS (mass spectrometer)
 - [x] Direct UDP connection without dis.exe, tested with the real device
@@ -149,19 +150,20 @@
 - [x] Results CSV, output folder, dry run, progress bar, duration estimate
 - [x] Editor: highlighting, autocomplete, syntax check, find/replace, indent, comments
 - [x] Reload of scripts changed outside of the GUI
-- [ ] `IF` blocks and `BREAK`
+- [x] `IF` blocks (with `ELSE`) and `BREAK`
 - [ ] `VAR` with a fallback value
 - [ ] Check types and ranges of constant arguments
 - [ ] Warn if steps take longer than the interval
 - [ ] Data elements for laser, power meter, camera and delay stage
-- [ ] Show the connected clients
-- [ ] Optionally log every command of external clients
+- [x] Show the connected clients (CommandServer tab)
+- [x] Optionally log every command of external clients (`log/logs/commandserver_<date>.log`)
 - [ ] Error answer if the device is lost during a command
-- [ ] Access control / read-only mode / password
+- [x] Access control: full, read only, password (`LOGIN`), functions of the connection itself never allowed
 - [ ] `list` command for the devices and functions
-- [ ] Message framing (newline terminated)
+- [x] Message framing (newline terminated, old clients without newline still work)
+- [ ] Check external clients of the lab (LabVIEW, MATLAB, ...) with the newline answers
 - [ ] Answer timeout in the ScriptServer
-- [ ] Restart button for the CommandServer
+- [x] Restart button for the CommandServer (applies host/port of the preferences)
 
 ## Measurement / Analysis
 - [x] Metadata JSON next to measured files
@@ -200,7 +202,7 @@
 - [x] Icons from Lucide, dark theme icons
 - [x] CommandServer status in the status bar
 - [x] Plots in the colors of the dark theme (palette of the application)
-- [ ] Choose a splash screen (`icons/splash_alternatives`)
+- [x] New splash screen (TOF design), subtitle, version and signature drawn by the code (`GlobalConf.splash_signature`)
 - [ ] Test on the lab PC: gauge names dialog, connect icons, leds as buttons
 
 ## Project

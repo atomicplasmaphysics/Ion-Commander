@@ -63,9 +63,11 @@ class MonitorWindow(TabWidget):
         self.splitter.addWidget(self.electrometer_vbox_parent)
 
         # CAMERA
-        self.camera_vbox = VBoxTitleLayout('Camera', parent=self, add_stretch=True, popout_enable=True)
+        # popped out: a whole monitor with the image next to the settings
+        self.camera_vbox = VBoxTitleLayout('Camera', parent=self, add_stretch=True, popout_enable=True, popout_maximized=True)
         self.camera_group_vbox = CameraVBoxLayout()
         self.camera_group_vbox.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.camera_vbox.popout_changed.connect(self.camera_group_vbox.setPoppedOut)
 
         self.camera_vbox_parent = QWidget(self)
         self.camera_vbox.setBodyLayout(self.camera_group_vbox)

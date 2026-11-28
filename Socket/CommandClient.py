@@ -1,5 +1,4 @@
 import ast
-from select import select
 from socket import create_connection, socket
 
 
@@ -38,8 +37,8 @@ class CommandError(RuntimeError):
 
 class CommandClient:
     """
-    Connection to the CommandServer. Send one command and wait for its answer before sending the next one
-    (the server has no message delimiter). Several clients can be connected at the same time.
+    Connection to the CommandServer. Commands and answers are single lines (terminated by "\n"); send one command and
+    wait for its answer before sending the next one. Several clients can be connected at the same time.
 
     :param host: host of the CommandServer (Preferences > CommandServer, default localhost)
     :param port: port of the CommandServer (default 6969)
@@ -53,6 +52,8 @@ class CommandClient:
         self.timeout = timeout
         self.encoding = encoding
         self.socket: socket | None = None
+        # received data after the last complete answer
+        self.buffer = b''
 
     def __enter__(self) -> 'CommandClient':
         """Connects to the server"""
@@ -67,7 +68,10 @@ class CommandClient:
     def open(self):
         """Connects to the server (raises ConnectionRefusedError if the GUI or its CommandServer is not running)"""
 
-        self.socket = create_connection((self.host, self.port), timeout=self.timeout)
+        # the server only listens on IPv4: "localhost" would try IPv6 first, which takes about 2 s on Windows
+        host = '127.0.0.1' if self.host == 'localhost' else self.host
+        self.socket = create_connection((host, self.port), timeout=self.timeout)
+        self.buffer = b''
 
     def close(self):
         """Closes the connection (the devices stay connected in the GUI)"""
@@ -80,31 +84,28 @@ class CommandClient:
         """
         Sends one command and returns (state, answer). State 0 = no error, see COMMANDSERVER.md for the others.
 
-        :param command: e.g. "PSU:measureVoltage(0)" (at most 1024 bytes)
+        :param command: e.g. "PSU:measureVoltage(0)" (one line)
         :raises TimeoutError: if there is no answer within the timeout (then reconnect, a late answer would be read
                               as the answer of the next command)
         """
 
+        if '\n' in command or '\r' in command:
+            raise ValueError('A command is one line (no line breaks)')
         if self.socket is None:
             self.open()
-        data = command.encode(self.encoding)
-        if len(data) > 1024:
-            raise ValueError('A command can have at most 1024 bytes')
-        self.socket.sendall(data)
+        self.socket.sendall(f'{command}\n'.encode(self.encoding))
         try:
-            answer = self.socket.recv(65536)
+            while b'\n' not in self.buffer:
+                data = self.socket.recv(65536)
+                if not data:
+                    self.close()
+                    raise ConnectionError('The CommandServer closed the connection')
+                self.buffer += data
         except TimeoutError:
             self.close()
             raise
-        if not answer:
-            raise ConnectionError('The CommandServer closed the connection')
-        # long answers can arrive in several packets (the answer has no end marker)
-        while select([self.socket], [], [], 0.01)[0]:
-            more = self.socket.recv(65536)
-            if not more:
-                break
-            answer += more
-        state, _, text = answer.decode(self.encoding).partition(':')
+        line, _, self.buffer = self.buffer.partition(b'\n')
+        state, _, text = line.decode(self.encoding).partition(':')
         return int(state), text
 
     def value(self, command: str) -> object:
@@ -118,6 +119,22 @@ class CommandClient:
         if state != 0:
             raise CommandError(command, state, answer)
         return parseAnswer(answer)
+
+    def login(self, password: str):
+        """
+        Allows all functions for this connection if the CommandServer needs a password (access "Password" in the
+        CommandServer tab); without it the connection can only read
+
+        :raises CommandError: if the password is wrong
+        """
+
+        state, answer = self.query(f'LOGIN {password}')
+        if state != 0:
+            raise CommandError('LOGIN', state, answer)
+
+    def access(self) -> str:
+        """Returns the access of this connection ("Full access" or "Read only")"""
+        return self.query('ACCESS')[1]
 
     def isConnected(self, device: str) -> bool:
         """Returns if a device is connected in the GUI (e.g. "PSU")"""

@@ -9,7 +9,7 @@ import pyqtgraph as pg
 
 
 from PyQt6.QtCore import Qt, QTimer, QRectF
-from PyQt6.QtWidgets import QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QGroupBox, QMessageBox
+from PyQt6.QtWidgets import QVBoxLayout, QHBoxLayout, QBoxLayout, QLabel, QPushButton, QGroupBox, QMessageBox, QWidget
 
 
 from Config.GlobalConf import GlobalConf, DefaultParams
@@ -78,9 +78,16 @@ class CameraVBoxLayout(QVBoxLayout):
         self.beam_log_timer.timeout.connect(self.checkBeamLog)
         self.beam_log_timer.start()
 
+        # connection, settings and beam: above the image, next to it when the panel is popped out (<setPoppedOut>)
+        self.controls_widget = QWidget()
+        self.controls_vbox = QVBoxLayout(self.controls_widget)
+        self.controls_vbox.setContentsMargins(0, 0, 0, 0)
+        self.controls_vbox.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.addWidget(self.controls_widget)
+
         # Connection Group Box
         self.connection_group_box = QGroupBox('Connection')
-        self.addWidget(self.connection_group_box)
+        self.controls_vbox.addWidget(self.connection_group_box)
         self.connection_vbox = QVBoxLayout()
         self.connection_group_box.setLayout(self.connection_vbox)
 
@@ -109,7 +116,7 @@ class CameraVBoxLayout(QVBoxLayout):
 
         # Settings Group Box
         self.settings_group_box = QGroupBox('Settings')
-        self.addWidget(self.settings_group_box)
+        self.controls_vbox.addWidget(self.settings_group_box)
         self.settings_hbox = QHBoxLayout()
         self.settings_hbox.setAlignment(Qt.AlignmentFlag.AlignLeft)
         self.settings_group_box.setLayout(self.settings_hbox)
@@ -204,7 +211,7 @@ class CameraVBoxLayout(QVBoxLayout):
 
         # Beam statistics
         self.statistics_group_box = QGroupBox('Beam')
-        self.addWidget(self.statistics_group_box)
+        self.controls_vbox.addWidget(self.statistics_group_box)
         self.statistics_hbox = QHBoxLayout()
         self.statistics_hbox.setAlignment(Qt.AlignmentFlag.AlignLeft)
         self.statistics_group_box.setLayout(self.statistics_hbox)
@@ -258,6 +265,21 @@ class CameraVBoxLayout(QVBoxLayout):
         last_connection = GlobalConf.getConnection('camera')
         if last_connection and last_connection in (self.connection_row.combobox.entries_save or []):
             self.connect(last_connection, False)
+
+    def setPoppedOut(self, popped_out: bool):
+        """
+        Layout of the panel: popped out (a whole monitor) the image is on the left and takes all the space, the
+        settings are a column on the right; in the Monitor tab the settings are above the image
+
+        :param popped_out: the panel is popped out
+        """
+
+        self.setDirection(QBoxLayout.Direction.RightToLeft if popped_out else QBoxLayout.Direction.TopToBottom)
+        # popped out the image takes the whole height of the window, in the tab the panel is aligned at the top
+        self.setAlignment(Qt.AlignmentFlag(0) if popped_out else Qt.AlignmentFlag.AlignTop)
+        # the image fills the new space (after the new layout is applied)
+        if self.image is not None:
+            QTimer.singleShot(0, lambda: self.image_view.getView().autoRange())
 
     def manualConnect(self):
         """Connect/disconnect button pressed by the user (stops automatic reconnecting, logged as event)"""

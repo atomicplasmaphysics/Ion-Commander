@@ -329,7 +329,9 @@ class GlobalConf:
     title = 'Ion Commander'
 
     # version (only set here)
-    version = '0.1.176'
+    version = '0.1.177'
+    # lines bottom right of the splash screen (right aligned, the first one bigger)
+    splash_signature = ('Alexander Redl', 'redl@iap.tuwien.ac.at')
 
     # logger
     logger = logging.getLogger(title)
@@ -368,6 +370,11 @@ class GlobalConf:
     # region of interest of the beam statistics in the camera panel ("x,y,width,height" in pixels) and if it is on
     camera_roi_name = 'camera_roi'
     camera_roi_active_name = 'camera_roi_active'
+
+    # CommandServer: access of external clients (name of AccessMode), "salt:hash" of the password, log of the commands
+    cs_access_name = 'cs_access'
+    cs_password_name = 'cs_password_hash'
+    cs_log_commands_name = 'cs_log_commands'
 
     # pressure gauges on the ADC and on the RS485 bus
     pressure_gauges_name = 'pressure_gauges'

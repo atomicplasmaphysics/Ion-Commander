@@ -1,9 +1,10 @@
 import ast
 import csv
 from datetime import datetime
+from itertools import count
 import operator
 import re
-from typing import Callable, NamedTuple, Self
+from typing import Callable, Iterator, NamedTuple, Self
 from pathlib import Path
 from socket import socket, AF_INET, SOCK_STREAM
 from time import time, sleep
@@ -54,6 +55,10 @@ CONDITION_PATTERN = re.compile(r'^(?P<call>[^<>=!\s]+?)\s*(?P<op><=|>=|==|!=|<|>
 # VAR <name> = <call>: variable from the answer of a device (read when the script runs)
 DEVICE_VARIABLE_PATTERN = re.compile(r'^VAR\s+\$?(?P<name>[^\s=]+)\s*=\s*(?P<call>.*)$', re.IGNORECASE)
 RUNTIME_TOKEN_PATTERN = re.compile(r'\$[A-Za-z_]\w*')
+# IF <left> <comparison> <right>: left is a device call or a value ($name, %, math), right a value or a text
+IF_PATTERN = re.compile(r'^(?P<left>.+?)\s*(?P<op><=|>=|==|!=|<|>)\s*(?P<right>.+?)$')
+# control steps of IF/ELSE/BREAK ("<keyword> <id> ..."): the script jumps to the matching ELSE/ENDIF/ENDLOOP step
+CONTROL_KEYWORDS = ('IF', 'ELSE', 'ENDIF', 'BREAK', 'ENDLOOP')
 COMPARISONS = {
     '<': operator.lt, '<=': operator.le, '>': operator.gt, '>=': operator.ge, '==': operator.eq, '!=': operator.ne,
 }
@@ -337,9 +342,47 @@ def parseCondition(text: str) -> dict[str, str] | None:
     return condition
 
 
-def stepCall(command: str) -> str | None:
-    """The device call of a WAIT_UNTIL/SETVAR step command (None for other commands)"""
+def isControl(command: str) -> bool:
+    """True for the control steps of IF, ELSE and BREAK ("IF 3 <condition>", "ELSE 3", "ENDIF 3", "BREAK 2", "ENDLOOP 2")"""
 
+    parts = command.split(' ', 2)
+    return len(parts) >= 2 and parts[0] in CONTROL_KEYWORDS and parts[1].isdigit()
+
+
+def parseIf(text: str) -> dict[str, str] | None:
+    """Parts of "<left> <comparison> <right>" of an IF line or None if it is invalid: {'left', 'op', 'right'}"""
+
+    match = IF_PATTERN.match(text.strip())
+    if match is None:
+        return None
+    return {'left': match.group('left').strip(), 'op': match.group('op'), 'right': match.group('right').strip()}
+
+
+def compareValues(left: float | str, op: str, right: float | str) -> bool:
+    """
+    Compares two values of an IF: numbers with all comparisons, texts (quotes are removed) only with == and !=
+
+    :raises ValueError: if a text is compared with <, <=, > or >=
+    """
+
+    try:
+        return COMPARISONS[op](float(left), float(right))
+    except ValueError:
+        pass
+    left_text, right_text = str(left).strip('\'"'), str(right).strip('\'"')
+    if op not in ('==', '!='):
+        raise ValueError(f'"{left_text}" {op} "{right_text}": texts can only be compared with == and !=')
+    return COMPARISONS[op](left_text, right_text)
+
+
+def stepCall(command: str) -> str | None:
+    """The device call of a WAIT_UNTIL/SETVAR/IF step command (None for other commands)"""
+
+    if isControl(command):
+        if not command.startswith('IF '):
+            return None
+        condition = parseIf(command.split(' ', 2)[2])
+        return condition['left'] if condition is not None and CALL_PATTERN.match(condition['left']) else None
     if isWaitUntil(command):
         condition = parseCondition(command[len('WAIT_UNTIL '):])
         return condition['call'] if condition is not None else None
@@ -393,8 +436,8 @@ def stepDuration(commands: list[str], interval: float) -> float:
     waits = [seconds for seconds in (waitSeconds(command) for command in commands) if seconds is not None]
     if waits:
         return max(waits)
-    # WAIT_UNTIL waits as long as needed (not planned), a step with nothing else takes no time of its own
-    if commands and all(isPrint(command) or isWaitUntil(command) for command in commands):
+    # WAIT_UNTIL waits as long as needed (not planned), a step with nothing else takes no time of its own (also IF/ELSE/BREAK)
+    if commands and all(isPrint(command) or isWaitUntil(command) or isControl(command) for command in commands):
         return 0.
     return interval
 
@@ -448,6 +491,8 @@ def dryRun(
         for command in commands:
             if check is None or isPrint(command) or command == 'WAIT' or waitSeconds(command) is not None:
                 continue
+            if isControl(command) and stepCall(command) is None:
+                continue
             call = stepCall(command) or command
             # variables from device answers are only known when the script runs: checked with a number
             call = RUNTIME_TOKEN_PATTERN.sub('0', call)
@@ -462,6 +507,8 @@ def dryRun(
     waits = sum(1 for step in queue.queue for command in stepCommands(step) if isWaitUntil(command))
     waits_text = f', plus the time of {waits} WAIT_UNTIL' if waits else ''
     lines.append(f'End at {formatClock(sum(durations))} (planned, longer if commands take longer than the interval{waits_text})')
+    if any(isControl(command) for step in queue.queue for command in stepCommands(step)):
+        lines.append('The planned time counts every IF block and ELSE block as executed and no BREAK as taken')
     if check is not None:
         if problems:
             plural = '' if problems == 1 else 's'
@@ -509,9 +556,9 @@ class ScriptLine(NamedTuple):
 
     :param number: line number (starting with 1)
     :param indent: number of tabs
-    :param kind: 'COMMAND', 'PRINT', 'WAIT', 'VAR', 'WAIT_UNTIL' or 'SETVAR' (VAR <name> = <call>)
+    :param kind: 'COMMAND', 'PRINT', 'WAIT', 'VAR', 'WAIT_UNTIL', 'SETVAR' (VAR <name> = <call>), 'IF', 'ELSE' or 'BREAK'
     :param text: command, text of PRINT, seconds of WAIT ('' = one interval), name of the variable,
-                 condition of WAIT_UNTIL or "<name> <call>"
+                 condition of WAIT_UNTIL or IF, "<name> <call>" ('' for ELSE and BREAK)
     :param values: values after the command (not evaluated yet, empty: no values)
     :param source: line without tabs (for error messages)
     """
@@ -552,6 +599,8 @@ class CommandQueue:
         self.error = error
         # line number of the error (0: no error or unknown)
         self.error_line = 0
+        # step of every ELSE/ENDIF/ENDLOOP control step, e.g. {'ENDIF 3': 12} (where IF and BREAK jump to)
+        self.targets: dict[str, int] = {}
 
     def getQueue(self) -> list[str | list[str]]:
         """Returns the queue"""
@@ -613,6 +662,14 @@ class CommandQueue:
         if line.kind == 'SETVAR':
             name, call = line.text.split(' ', 1)
             return f'SETVAR {name} {substituteValues(call, values)}'
+        if line.kind == 'IF':
+            # the condition (without the id of the IF): placeholders and known variables are replaced
+            condition = parseIf(line.text)
+            if CALL_PATTERN.match(condition['left']):
+                left = substituteValues(condition['left'], values)
+            else:
+                left = evaluateText(condition['left'], values)
+            return f'{left} {condition["op"]} {evaluateText(condition["right"], values)}'
         return substituteValues(line.text, values)
 
     @staticmethod
@@ -620,29 +677,75 @@ class CommandQueue:
         lines: list[ScriptLine],
         index: int = 0,
         loop_values: dict[str, str] | None = None,
-        variables: dict[str, str] | None = None
+        variables: dict[str, str] | None = None,
+        ids: Iterator[int] | None = None,
+        loop_id: int | None = None,
+        breaks: set[int] | None = None
     ) -> tuple[list[str | list[str]], int]:
         """
         Builds the steps from the lines. An indented block is a loop: it is executed for every value of the line
         directly above it (the first step of the block is combined with the command of that line, a VAR line has no
         command of its own). Lines on the same level are executed one after another.
+        The block of an IF (and ELSE) is executed when the script runs, depending on the condition: control steps
+        "IF <id> <condition>", "ELSE <id>", "ENDIF <id>" mark it; "BREAK <id>" jumps behind "ENDLOOP <id>" of its loop.
 
         :param lines: parsed lines in the order of the script
         :param index: index of the first line of this level
         :param loop_values: values of the enclosing loop lines {'%1': value, '%2': value, ...}
         :param variables: variables {'$name': value} (a VAR line without block sets a variable for the following lines)
+        :param ids: numbers of the IF blocks and loops (unique in the script, also for every repetition of a loop)
+        :param loop_id: number of the innermost loop (where a BREAK leaves), None outside of loops
+        :param breaks: numbers of the loops with a BREAK (they get an ENDLOOP step)
         :returns: (steps, index of the first line that does not belong to this level anymore)
         :raises ScriptError: if a line cannot be built
         """
 
         loop_values = dict(loop_values or {})
         variables = dict(variables or {})
+        if ids is None:
+            ids = count(1)
+        if breaks is None:
+            breaks = set()
 
         steps = []
         level = lines[index].indent if index < len(lines) else 0
         while index < len(lines) and lines[index].indent == level:
             line = lines[index]
             has_block = index + 1 < len(lines) and lines[index + 1].indent > level
+
+            if line.kind == 'BREAK':
+                if has_block:
+                    raise ScriptError(line.number, line.source, 'BREAK cannot have an indented block')
+                if loop_id is None:
+                    raise ScriptError(line.number, line.source, 'BREAK leaves a loop: it is only possible inside the indented block of a line with values (or of an IF in it)')
+                steps.append(f'BREAK {loop_id}')
+                breaks.add(loop_id)
+                index += 1
+                continue
+
+            if line.kind == 'ELSE':
+                raise ScriptError(line.number, line.source, 'ELSE needs an IF with an indented block directly above it (with the same indentation)')
+
+            if line.kind == 'IF':
+                if not has_block:
+                    raise ScriptError(line.number, line.source, 'IF needs an indented block below (executed if the condition is true)')
+                try:
+                    condition = CommandQueue._lineCommand(line, {**loop_values, **variables})
+                except ValueError as error:
+                    raise ScriptError(line.number, line.source, str(error))
+                if_id = next(ids)
+                block, index = CommandQueue._buildCommands(lines, index + 1, loop_values, variables, ids, loop_id, breaks)
+                steps.append(f'IF {if_id} {condition}')
+                steps.extend(block)
+                if index < len(lines) and lines[index].indent == level and lines[index].kind == 'ELSE':
+                    else_line = lines[index]
+                    if not (index + 1 < len(lines) and lines[index + 1].indent > level):
+                        raise ScriptError(else_line.number, else_line.source, 'ELSE needs an indented block below (executed if the condition of the IF is false)')
+                    else_block, index = CommandQueue._buildCommands(lines, index + 1, loop_values, variables, ids, loop_id, breaks)
+                    steps.append(f'ELSE {if_id}')
+                    steps.extend(else_block)
+                steps.append(f'ENDIF {if_id}')
+                continue
 
             try:
                 context = {**loop_values, **variables}
@@ -694,13 +797,22 @@ class CommandQueue:
                 index += 1
             else:
                 next_index = index + 1
+                block_loop_id = next(ids)
                 for value_context, command in entries:
                     block_loop_values = {}
                     for key, value in value_context.items():
                         if key.startswith('%') and key != '%':
                             block_loop_values[key] = value
                     block_variables = {key: value for key, value in value_context.items() if key.startswith('$')}
-                    block, next_index = CommandQueue._buildCommands(lines, index + 1, block_loop_values, block_variables)
+                    block, next_index = CommandQueue._buildCommands(
+                        lines,
+                        index + 1,
+                        block_loop_values,
+                        block_variables,
+                        ids,
+                        block_loop_id,
+                        breaks
+                    )
                     if command is None:
                         steps.extend(block)
                     elif not block:
@@ -712,6 +824,9 @@ class CommandQueue:
                         steps.extend(block[1:])
                     if len(steps) > MAX_STEPS:
                         raise ScriptError(line.number, line.source, f'the script has more than {MAX_STEPS} steps')
+                # a BREAK in the block continues behind all repetitions of the loop
+                if block_loop_id in breaks:
+                    steps.append(f'ENDLOOP {block_loop_id}')
                 index = next_index
         return steps, index
 
@@ -737,6 +852,25 @@ class CommandQueue:
 
         if func_name.upper() == 'TIME':
             raise ScriptError(line_nbr, line, 'TIME already set in line 1')
+
+        # IF <call or value> <comparison> <value>: the indented block only runs if the condition is true (ELSE: if not)
+        if func_name.upper() == 'IF':
+            condition = parseIf(line[len(func_name):])
+            if condition is None:
+                raise ScriptError(
+                    line_nbr,
+                    line,
+                    '"IF <DEVICE:function(...) or value> <comparison> <value>" expected, comparisons: < <= > >= == !=, e.g. "IF PRESSURE:getPressure(0) > 1E-6", "IF $i >= 5" or "IF LASER:stGet() == \'Standby\'"'
+                )
+            if ';' in condition['left']:
+                raise ScriptError(line_nbr, line, 'IF reads one device call, ";" is not possible')
+            return ScriptLine(line_nbr, indent, 'IF', line[len(func_name):].strip(), [], line)
+
+        # ELSE: block if the condition of the IF above is false, BREAK: leaves the loop
+        if func_name.upper() in ('ELSE', 'BREAK'):
+            if len(parts) > 1:
+                raise ScriptError(line_nbr, line, f'{func_name.upper()} has no arguments (the block of ELSE is indented below it)')
+            return ScriptLine(line_nbr, indent, func_name.upper(), '', [], line)
 
         # WAIT_UNTIL <call> <comparison> <value> [TIMEOUT <seconds>] [EVERY <seconds>]: reads the device again and again
         if func_name.upper() == 'WAIT_UNTIL':
@@ -872,6 +1006,11 @@ class CommandQueue:
             cmd_queue.queue, index = cls._buildCommands(lines)
             if index < len(lines):
                 raise ScriptError(lines[index].number, lines[index].source, 'indentation is less than in the first line of the script')
+            # where IF, ELSE and BREAK jump to
+            for step_index, step in enumerate(cmd_queue.queue):
+                for command in stepCommands(step):
+                    if isControl(command) and command.split(' ')[0] in ('ELSE', 'ENDIF', 'ENDLOOP'):
+                        cmd_queue.targets[command] = step_index
 
         except ScriptError as error:
             cmd_queue.queue = []
@@ -925,6 +1064,8 @@ class ScriptServerWorker(QRunnable):
         self.variables: dict[str, str] = {}
         # why the script stopped by itself ('' if it finished or was stopped by the user)
         self.error = ''
+        # received data after the last complete answer (answers are single lines)
+        self.buffer = b''
 
     def stepDuration(self, commands: list[str]) -> float:
         """Duration of a step (see <stepDuration>)"""
@@ -967,6 +1108,21 @@ class ScriptServerWorker(QRunnable):
                 return
             if command == 'WAIT' or waitSeconds(command) is not None:
                 continue
+            if isControl(command):
+                try:
+                    target = self.control(command)
+                except ValueError as error:
+                    self.fail(f'"{command}": {error}')
+                    return
+                except OSError as error:
+                    if self.is_running:
+                        self.fail(f'"{command}": connection to the CommandServer lost ({error})')
+                    return
+                if target is not None:
+                    # the rest of this step is skipped, the script continues with the target step
+                    self.command_queue_idx = target
+                    return
+                continue
             if isPrint(command):
                 elapsed_time = time() - self.command_queue.start_time
                 text = replaceTokens(command[len('PRINT'):].strip(), self.variables, strict=False)
@@ -998,8 +1154,67 @@ class ScriptServerWorker(QRunnable):
             except ValueError as error:
                 self.fail(f'"{command}": {error}')
                 return
+            except OSError as error:
+                # e.g. the CommandServer was restarted (ConnectionError is an OSError)
+                if self.is_running:
+                    self.fail(f'"{command}": connection to the CommandServer lost ({error})')
+                return
 
         self.command_queue_idx += 1
+
+    def control(self, command: str) -> int | None:
+        """
+        Executes a control step of IF, ELSE or BREAK
+
+        :param command: "IF <id> <condition>", "ELSE <id>", "ENDIF <id>", "BREAK <id>" or "ENDLOOP <id>"
+        :returns: step to continue with (None: the next command)
+        :raises ValueError: if the condition cannot be evaluated
+        """
+
+        keyword, control_id, *rest = command.split(' ', 2)
+        targets = self.command_queue.targets
+        if keyword == 'IF':
+            fulfilled, text = self.evaluateCondition(rest[0])
+            elapsed_time = time() - self.command_queue.start_time
+            self.signal.log.emit(f'IF {text}: {"true" if fulfilled else "false"}')
+            # empty state: no command was sent
+            self.signal.result.emit(elapsed_time, self.command_queue_idx, f'IF {rest[0]}', f':{text}: {fulfilled}')
+            if fulfilled:
+                return None
+            if f'ELSE {control_id}' in targets:
+                return targets[f'ELSE {control_id}'] + 1
+            return targets[f'ENDIF {control_id}']
+        if keyword == 'ELSE':
+            # the block of the IF was executed: the ELSE block is skipped
+            return targets[f'ENDIF {control_id}']
+        if keyword == 'BREAK':
+            self.signal.log.emit('BREAK: the loop is left')
+            return targets[f'ENDLOOP {control_id}']
+        return None
+
+    def evaluateCondition(self, text: str) -> tuple[bool, str]:
+        """
+        Evaluates the condition of an IF: a device call is sent (its first number or text is compared), variables from
+        device answers are replaced
+
+        :param text: "<left> <comparison> <right>" (placeholders already replaced)
+        :returns: (condition is true, condition with the values for the output)
+        :raises ValueError: if the device answers with an error or the values cannot be compared
+        """
+
+        condition = parseIf(text)
+        left = condition['left']
+        if CALL_PATTERN.match(left):
+            answer = self.send(self.substituteVariables(left))
+            left_value = answerValue(answer)
+            if left_value is None:
+                raise ValueError(f'"{left}" answered with an error ("{answer}")')
+        else:
+            left_value = evaluateText(left, self.variables)
+        right_value = evaluateText(condition['right'], self.variables)
+        left_text = formatNumber(left_value) if isinstance(left_value, float) else left_value
+        fulfilled = compareValues(left_value, condition['op'], right_value)
+        return fulfilled, f'{left_text} {condition["op"]} {right_value}'
 
     def substituteVariables(self, command: str) -> str:
         """Replaces the variables from device answers in a command (math in the arguments is calculated)"""
@@ -1008,10 +1223,16 @@ class ScriptServerWorker(QRunnable):
     def send(self, command: str) -> str:
         """Sends one command, returns the answer (written to the log and the results)"""
 
-        self.socket_connection.sendall(command.encode(self.encoding))
+        self.socket_connection.sendall(f'{command}\n'.encode(self.encoding))
         elapsed_time = time() - self.command_queue.start_time
         self.command_queue.command_times.append(elapsed_time)
-        recv_msg = self.socket_connection.recv(4096).decode(self.encoding)
+        while b'\n' not in self.buffer:
+            data = self.socket_connection.recv(4096)
+            if not data:
+                raise ConnectionError('the CommandServer closed the connection')
+            self.buffer += data
+        line, _, self.buffer = self.buffer.partition(b'\n')
+        recv_msg = line.decode(self.encoding)
         self.signal.log.emit(f'ScriptServer sent "{command}" at {elapsed_time:.3f} seconds and received "{recv_msg}"')
         self.signal.result.emit(elapsed_time, self.command_queue_idx, command, recv_msg)
         return recv_msg

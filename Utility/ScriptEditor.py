@@ -54,6 +54,20 @@ SCRIPT_KEYWORDS = {
                   'Every reading is written to the results. After TIMEOUT the script stops, with CONTINUE it goes on\n'
                   '(no TIMEOUT: waits until Stop). An error answer (device not connected) counts as "not yet".',
     'PRINT': 'PRINT <text>\nWrites the text into the output and the results (takes no time, %, %1 and $name are replaced)',
+    'IF': 'IF <DEVICE:function(...) or value> <comparison> <value>\n'
+          'The indented block below only runs if the condition is true (checked when the script reaches the line), e.g.\n'
+          '    IF PRESSURE:getPressure(0) > 1E-6\n'
+          '    IF $i >= 5\n'
+          '    IF LASER:stGet() == \'Standby\'\n'
+          'Comparisons: < <= > >= == !=, the first number of the answer is compared (True/False = 1/0), texts only with == and !=.\n'
+          'The device call is written to the results, an error answer stops the script. IF takes no time of its own.',
+    'ELSE': 'ELSE\nDirectly below the block of an IF (same indentation): its indented block runs if the condition of the IF is false',
+    'BREAK': 'BREAK\nLeaves the innermost loop (line with values and an indented block), the script continues after all its\n'
+             'repetitions. Usually inside an IF, e.g.\n'
+             '    PSU:voltageSet(0,%) 0:1000:10\n'
+             '    \tVAR p = PRESSURE:getPressure(0)\n'
+             '    \tIF $p > 1E-6\n'
+             '    \t\tBREAK',
 }
 
 # placeholders "%", "%1", ... and variables "$name" (same as the parser)
@@ -63,16 +77,17 @@ STRING_PATTERN = re.compile(r'\'[^\']*\'?|"[^"]*"?')
 # "DEVICE:function" at the start of a single command
 COMMAND_PATTERN = re.compile(r'\s*([A-Za-z_]\w*)(?::([A-Za-z_]\w*))?')
 INDENT_PATTERN = re.compile(r'^\t*')
-# device call in "WAIT_UNTIL <call> ..." and "VAR <name> = <call>"
+# device call in "WAIT_UNTIL <call> ...", "IF <call> ..." and "VAR <name> = <call>"
 KEYWORD_CALL_PATTERNS = (
     re.compile(r'(WAIT_UNTIL\s+)([^<>=!\s]+)', re.IGNORECASE),
+    re.compile(r'(IF\s+)([A-Za-z_]\w*:[^<>=!\s]+)', re.IGNORECASE),
     re.compile(r'(VAR\s+\$?[A-Za-z_]\w*\s*=\s*)(\S+)', re.IGNORECASE),
 )
 OPTION_PATTERN = re.compile(r'(?<=\s)(TIMEOUT|EVERY|CONTINUE)(?=\s|$)', re.IGNORECASE)
 
 
 def keywordCall(body: str) -> tuple[int, str] | None:
-    """(position, call) of the device call of a WAIT_UNTIL or "VAR <name> = <call>" line (body without tabs), else None"""
+    """(position, call) of the device call of a WAIT_UNTIL, IF or "VAR <name> = <call>" line (body without tabs), else None"""
 
     for pattern in KEYWORD_CALL_PATTERNS:
         match = pattern.match(body)
@@ -273,7 +288,7 @@ class ScriptCatalog:
             if line_nbr == 1 or not text or text.startswith('#'):
                 continue
             if text.split(' ')[0].upper() in SCRIPT_KEYWORDS:
-                # WAIT_UNTIL and "VAR <name> = <call>" contain a device call
+                # WAIT_UNTIL, IF and "VAR <name> = <call>" contain a device call
                 call = keywordCall(text)
                 if call is None:
                     continue

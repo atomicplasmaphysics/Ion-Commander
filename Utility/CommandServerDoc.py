@@ -3,7 +3,7 @@ from pathlib import Path
 
 from Socket.CommandServer import (
     DeviceISEGWrapper, DeviceMonacoWrapper, DeviceDelayStageWrapper, DeviceMixedPressureWrapper, DeviceTLPMxWrapper,
-    DeviceCameraWrapper, DeviceKeithleyWrapper, DeviceCoboldWrapper
+    DeviceCameraWrapper, DeviceKeithleyWrapper, DeviceCoboldWrapper, FORBIDDEN_FUNCTIONS
 )
 from Utility.ScriptEditor import deviceFunctions
 
@@ -24,10 +24,6 @@ DEVICES = [
     ('ELECTROMETER', DeviceKeithleyWrapper, 'Electrometer panel (Monitor tab), Keithley 6514'),
     ('COBOLD', DeviceCoboldWrapper, 'Measure tab, CoboldPC (currently disabled: not registered in the CommandServer)'),
 ]
-
-# functions that must not be called via the CommandServer: they open/close the connection of the GUI or read/write
-# directly (the answer would be missing for the GUI)
-FORBIDDEN = {'open', 'close', 'clean', 'read', 'readline', 'readBytes', 'readInit', 'parseRead', 'write', 'writeBytes', 'query'}
 
 
 def summary(doc: str) -> str:
@@ -65,7 +61,7 @@ def functionReference() -> str:
         parts.append('|---|---|---|')
         for function in functions.values():
             text = summary(function.doc)
-            if function.name in FORBIDDEN:
+            if function.name in FORBIDDEN_FUNCTIONS:
                 text = f'**Do not call** (low level, used by the GUI itself). {text}'
             parts.append(f'| `{function.name}` | `{cell(function.signature)}` | {cell(text)} |')
         parts.append('')

@@ -20,7 +20,7 @@ from PyQt6.QtGui import QDesktopServices, QCloseEvent
 from Config.GlobalConf import GlobalConf, DefaultParams
 from Config.StylesConf import Colors
 
-from Socket.ScriptServer import ScriptServer, CommandQueue, formatDuration, dryRun, stepCommands, isWaitUntil
+from Socket.ScriptServer import ScriptServer, CommandQueue, formatDuration, dryRun, stepCommands, isWaitUntil, isControl
 
 from Utility.AutoReconnect import EventLog
 from Utility.Layouts import IconButton, TabWidget, VBoxTitleLayout, FilesList, FileEditor, FilePath
@@ -480,6 +480,8 @@ class ScriptsWindow(TabWidget):
         if waits:
             info += f' + {waits} WAIT_UNTIL'
             tooltip += '\nplus the time of the WAIT_UNTIL lines (they wait until their condition is true)'
+        if any(isControl(command) for step in queue.queue for command in stepCommands(step)):
+            tooltip += '\nwith every IF/ELSE block executed and no BREAK taken (shorter if blocks are skipped)'
         # the parser does not know the devices: unknown devices/functions and wrong arguments are only found here
         unknown = self.script_editor.catalog.checkScript(script)
         if unknown:

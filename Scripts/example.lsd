@@ -145,10 +145,30 @@ VAR p = PRESSURE:getPressure(0)
 PRINT pressure of gauge 0: $p mbar
 # compare with the value read before: true at once if gauge 1 is below 10 times gauge 0, else it goes on after 3 s
 WAIT_UNTIL PRESSURE:getPressure(1) < $p*10 TIMEOUT 3 EVERY 1 CONTINUE
+
+
+# --- 11. IF, ELSE and BREAK: decisions while the script runs ----------------------------------------------------------
+#   IF <DEVICE:function(...) or value> <comparison> <value>   with an indented block below (runs if the condition is true)
+#   ELSE                                                      directly below the IF block, its block runs if it is false
+#   BREAK                                                     leaves the innermost loop (line with values and a block)
+# Comparisons like WAIT_UNTIL (first number of the answer), texts only with == and != (e.g. IF LASER:stGet() == 'Standby').
+# The condition is checked once when the script reaches the line; a device call in it is a row in the results.
+# IF, ELSE and BREAK take no time of their own. Up to 5 readings, the loop is left at the first one below 1000 mbar:
+VAR n 1:5:1
+	VAR q = PRESSURE:getPressure(0)
+	IF $q < 1000
+		PRINT reading $n: $q mbar is below 1000 mbar, the loop is left
+		BREAK
+	ELSE
+		PRINT reading $n: $q mbar
+IF PRESSURE:getPressure(1) > $p*10
+	PRINT gauge 1 is more than 10 times gauge 0
+ELSE
+	PRINT gauge 1 is at most 10 times gauge 0
 PRINT Example script finished
 
 
-# --- 11. Results ------------------------------------------------------------------------------------------------------
+# --- 12. Results ------------------------------------------------------------------------------------------------------
 # Every run writes into the output folder below the editor (the button next to it opens the folder):
 #   <script>_<date>_<time>.csv: every command with time_s, step, command, state, answer, value, unit, elements, value_2, ...
 #                               (state 0 = no error, value = first number of the answer, PRINT texts are rows as well,
@@ -157,7 +177,7 @@ PRINT Example script finished
 #   <script>_<date>_<time>.log: the output that is shown below the editor
 
 
-# --- 12. Scans that CHANGE something: remove the "#" at the beginning of the lines of a scan to use it ----------------
+# --- 13. Scans that CHANGE something: remove the "#" at the beginning of the lines of a scan to use it ----------------
 # Check the polarity and the output state of the channels first!
 # The EBIS potential differences of the preferences are NOT checked for scripts, the limits of the panels neither.
 # Strings in arguments are only replaced, not calculated, e.g. 'run_%.lmf'.

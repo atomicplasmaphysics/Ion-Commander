@@ -16,6 +16,8 @@ Only use reading functions unless the user asked you to change something on a de
 - [Devices](#devices)
 - [Common commands](#common-commands)
 - [Clients](#clients)
+- [Access and password](#access-and-password)
+- [CommandServer tab](#commandserver-tab)
 - [Rules and pitfalls](#rules-and-pitfalls)
 - [Scripts or direct commands?](#scripts-or-direct-commands)
 - [Function reference](#function-reference)
@@ -23,14 +25,14 @@ Only use reading functions unless the user asked you to change something on a de
 ## Quick start
 
 The GUI must be running (the server starts with it). The status bar of the GUI (bottom right) shows
-`CommandServer on localhost:6969, 0 clients`.
+`CommandServer on localhost:6969, 0 clients`, the tab `CommandServer` shows the clients and their commands.
 
 ```python
 import socket
 
-with socket.create_connection(('localhost', 6969), timeout=10) as s:
-    s.sendall(b'PSU:measureVoltage(0)')     # one command ...
-    print(s.recv(65536).decode())           # ... then wait for its answer: "0:1234.5"
+with socket.create_connection(('127.0.0.1', 6969), timeout=10) as s:
+    s.sendall(b'PSU:measureVoltage(0)\n')   # one command per line ...
+    print(s.makefile().readline())          # ... the answer is one line: "0:1234.5"
 ```
 
 Or with the client of this repository (`Socket/CommandClient.py`, standard library only, can be copied):
@@ -59,12 +61,13 @@ venv\Scripts\python.exe -c "from Socket.CommandClient import CommandClient; prin
 | Port | `6969` |
 | Encoding | UTF-8 |
 | Clients | up to 10 at the same time (plus the Scripts tab) |
-| Authentication | none |
+| Messages | one command per line, one answer line per command (`\n` at the end) |
+| Authentication | optional: read only, or a password for all functions (see [Access and password](#access-and-password)) |
 
 Host, port and the number of clients are set in the GUI under `Settings > Preferences... > CommandServer`
-(`cs_host`, `cs_port`, `cs_max_connections`, applied after a restart). To allow other PCs, set the host to the IP
-address of this PC or to `0.0.0.0`. **There is no password**: anybody who can reach the port can switch high voltages
-and the laser, so only do this in a protected lab network.
+(`cs_host`, `cs_port`, `cs_max_connections`, applied with `Restart` in the CommandServer tab or after a restart of the GUI).
+To allow other PCs, set the host to the IP address of this PC or to `0.0.0.0`. With full access anybody who can reach the
+port can switch high voltages and the laser: use "Read only" or "Password" and a protected lab network.
 
 If the port is used by another program (e.g. a second Ion Commander), the GUI still runs without the server and the
 status bar shows `CommandServer not running (port 6969: ...)`.
@@ -75,17 +78,19 @@ the duration and the number of commands) and marked in the History plots. Connec
 
 ## Protocol
 
-**Request:** one command as text, without a line ending (`PSU\n` is not found as device):
+**Request:** one command per line, terminated by `\n` (`\r\n` works too):
 
 | Request | Meaning |
 |---|---|
 | `DEVICE` | Is the device connected in the GUI? |
 | `DEVICE:function(arguments)` | Calls the function of the device (Python syntax, see [Arguments](#arguments)) |
+| `ACCESS` | Access of this connection: `Full access` or `Read only` |
+| `LOGIN <password>` | All functions for this connection (access "Password", see [Access and password](#access-and-password)) |
 | `help` (also `?`, `-h`, `--help`) | Short help text |
 
-**Answer:** `STATE:text`, without a line ending. `text` is `str()` of the return value of the function, e.g.
+**Answer:** one line `STATE:text\n`. `text` is `str()` of the return value of the function, e.g.
 `0:1234.5`, `0:[1.0, 2.0]`, `0:(1.2e-09, 3e-12, 10)`, `0:None` (function without return value, e.g. a set
-function), `0:Ok` (device connected).
+function), `0:Ok` (device connected). Line breaks inside the text are sent as the two characters `\n`.
 
 | State | Meaning | Example answer |
 |---|---|---|
@@ -94,6 +99,8 @@ function), `0:Ok` (device connected).
 | `2` | The device is not connected in the GUI | `2:Device connection is not established` |
 | `3` | The command could not be parsed (not a function call, arguments are not literals) | `3:Got error while parsing function call "PSU:measureVoltage" with error: The provided string is not a function call` |
 | `4` | The function could not be started (e.g. the queue of the device is full) | `4:Got error while calling function ...` |
+| `5` | Not allowed: functions of the connection itself (`open`, `close`, `read`, ...) or, with read-only access, a function that changes something | `5:"voltageSet" is not allowed: this connection can only read ...` |
+| `6` | `LOGIN` failed (wrong password or no password set in the GUI) | `6:Wrong password, access: read only` |
 
 Unknown devices answer `1:Device XYZ not in device list dict_keys(['PSU', ...])`.
 
@@ -101,13 +108,12 @@ Unknown devices answer `1:Device XYZ not in device list dict_keys(['PSU', ...])`
 and answered when the device has executed it, typically within 10-200 ms. Some functions take longer, e.g.
 `ELECTROMETER:readAverage(100)` or `DELAY` moves that wait for the motor.
 
-**Framing (important):** the server reads one command per `recv` (at most 1024 bytes) and the answer has no end
-marker. Therefore:
-- Send **one command, then wait for its answer** before sending the next one on the same connection. Two commands
-  sent directly after each other can arrive as one text and fail with state 3.
-- For several commands in parallel, open several connections.
-- An answer can be longer than one network packet (rare, e.g. long lists): read until no more data arrives within a
-  few milliseconds (`CommandClient.query` does this).
+**Framing:** commands and answers are lines. Read the answer until `\n` (it can arrive in several network packets).
+Several commands can be sent at once (one per line), the answers come in the same order for the commands of one device;
+commands for different devices can be answered in another order (every device has its own queue), so it is simplest to
+send one command and wait for its answer. For commands in parallel, open several connections.
+Clients written before the framing (no `\n`) still work: a text without `\n` is taken as one command if nothing follows
+within 0.3 s (the answer then has a `\n` at the end).
 
 ## Arguments
 
@@ -228,36 +234,70 @@ The file only uses the standard library: copy it into another project to use it 
 ```python
 import socket
 
-def query(sock: socket.socket, command: str) -> tuple[int, str]:
-    sock.sendall(command.encode('utf-8'))
-    state, _, answer = sock.recv(65536).decode('utf-8').partition(':')
+def query(sock: socket.socket, reader, command: str) -> tuple[int, str]:
+    sock.sendall(f'{command}\n'.encode('utf-8'))
+    state, _, answer = reader.readline().rstrip('\n').partition(':')
     return int(state), answer
 
-with socket.create_connection(('localhost', 6969), timeout=10) as sock:
-    print(query(sock, 'PRESSURE:getPressureAll()'))
+with socket.create_connection(('127.0.0.1', 6969), timeout=10) as sock:
+    reader = sock.makefile('r', encoding='utf-8')
+    print(query(sock, reader, 'PRESSURE:getPressureAll()'))
 ```
 
 ### PowerShell
 
 ```powershell
-$client = New-Object System.Net.Sockets.TcpClient('localhost', 6969)
+$client = New-Object System.Net.Sockets.TcpClient('127.0.0.1', 6969)
 $stream = $client.GetStream()
-$bytes = [Text.Encoding]::UTF8.GetBytes('PRESSURE:getPressure(0)')
-$stream.Write($bytes, 0, $bytes.Length)
-$buffer = New-Object byte[] 65536
-$count = $stream.Read($buffer, 0, $buffer.Length)
-[Text.Encoding]::UTF8.GetString($buffer, 0, $count)    # 0:2.3e-08
+$writer = New-Object System.IO.StreamWriter($stream); $writer.AutoFlush = $true
+$reader = New-Object System.IO.StreamReader($stream)
+$writer.WriteLine('PRESSURE:getPressure(0)')
+$reader.ReadLine()    # 0:2.3e-08
 $client.Close()
 ```
 
 ### Other languages
 
-Any language with TCP sockets works the same way (LabVIEW: TCP Open/Write/Read, MATLAB: `tcpclient`): connect, write
-the command as UTF-8 bytes without line ending, read the answer, split it at the first `:`.
+Any language with TCP sockets works the same way (LabVIEW: TCP Open/Write/Read in CRLF mode, MATLAB: `tcpclient` with
+`writeline`/`readline`): connect, write the command as one UTF-8 line, read one line, split it at the first `:`.
+Connect to `127.0.0.1` instead of `localhost`: the server only listens on IPv4 and Windows first tries IPv6 for
+`localhost`, which takes about 2 s (`CommandClient` does this by itself).
+
+## Access and password
+
+The access of external clients is set in the CommandServer tab (stored, applied immediately, also to connected clients).
+The scripts of the Scripts tab always have full access.
+
+| Access | External clients can call |
+|---|---|
+| Full access | every function (default) |
+| Read only | only functions that read: names starting with `get`, `is`, `has`, `read`, `measure`, `identification` and the laser functions ending with `Get` (e.g. `PSU:measureVoltage(0)`, `LASER:rlGet()`); everything else is answered with state 5 |
+| Password | like "Read only"; after `LOGIN <password>` all functions for this connection (`CommandClient.login(password)`) |
+
+The password is set with `Set password...` in the tab; only a salted hash is stored. A wrong password is answered after
+1 s (state 6) and logged as event `login_failed`, a successful login as `login`. Functions of the connection itself
+(`open`, `close`, `read`, `readline`, `write`, `query`, ...) are never allowed (state 5).
+
+```python
+with CommandClient() as client:
+    client.login('secret')                  # only needed with the access "Password"
+    print(client.access())                  # "Full access"
+    client.value('PSU:voltageSet(0, 100)')
+```
+
+## CommandServer tab
+
+- State (running, address, start time, devices) and `Restart`: stops the server, closes all connections (running scripts
+  stop) and starts it again with host, port and number of clients of the preferences. Restarts are logged as events.
+- Access of external clients and the password (see above).
+- Connected clients: address, script or external, connect time, number of commands, access, last command.
+- The last 1000 commands and answers; commands of scripts only with "Show the commands of scripts".
+- "Log commands of external clients": every command and answer of external clients into `log/logs/commandserver_<date>.log`.
+- The status bar (bottom right) shows the state too, a click on it opens the tab.
 
 ## Rules and pitfalls
 
-- **One command at a time per connection**, wait for the answer (see [Framing](#protocol)).
+- **One command per line**, read the answer until the line end (see [Framing](#protocol)).
 - **Keep the connection open** for many commands: every connect/disconnect is logged as event (see [Connection](#connection)).
 - **Always use a timeout.** If a device loses its connection while executing a command, the GUI starts reconnecting
   and this command is never answered.
@@ -276,10 +316,10 @@ the command as UTF-8 bytes without line ending, read the answer, split it at the
 
 The Scripts tab (`Scripts/*.lsd`, documented in the README and in `Scripts/example.lsd`) sends exactly these commands
 with a fixed time per step, loops, ranges, math and a results CSV, and it checks the functions and their arguments
-while editing. Scripts can also wait for a condition (`WAIT_UNTIL PRESSURE:getPressure(0) < 1E-8 TIMEOUT 3600`) and use
-values read from a device (`VAR i = ELECTROMETER:readAverage(10)`, then `$i` in the following commands). Use a script for
-scans that are written by hand; use the CommandServer directly from your own program when you need more logic (branches,
-fits, combining with other instruments).
+while editing. Scripts can also wait for a condition (`WAIT_UNTIL PRESSURE:getPressure(0) < 1E-8 TIMEOUT 3600`), use
+values read from a device (`VAR i = ELECTROMETER:readAverage(10)`, then `$i` in the following commands) and branch
+(`IF $i > 1E-9` with an indented block, `ELSE`, `BREAK` to leave a loop). Use a script for scans that are written by hand;
+use the CommandServer directly from your own program when you need more logic (fits, combining with other instruments).
 
 ## Function reference
 

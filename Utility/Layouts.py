@@ -24,7 +24,7 @@ from PyQt6.QtWidgets import (
     QListWidget, QListWidgetItem, QApplication, QStyleOption, QTableWidget, QTableWidgetItem, QAbstractItemView,
     QGridLayout, QLCDNumber, QFrame, QTextEdit, QMenuBar, QMessageBox, QInputDialog, QMenu, QColorDialog, QDialog,
     QGroupBox, QDateTimeEdit, QCalendarWidget, QDial, QHeaderView, QPlainTextEdit, QScrollArea, QSizePolicy, QStyle,
-    QStyleOptionButton, QStylePainter, QToolButton, QLayout
+    QStyleOptionButton, QStylePainter, QToolButton, QLayout, QSplashScreen
 )
 from PyQt6.QtSvgWidgets import QSvgWidget
 from PyQt6.QtSvg import QSvgRenderer
@@ -54,37 +54,88 @@ if TYPE_CHECKING:
 
 class SplashPixmap(QPixmap):
     """
-    Class that extends the QPixmap for generating Splash Screen Images
+    Splash screen image (icons/splash.png, 2300 x 1150 with the title and transparent rounded corners) with texts drawn
+    on it: the subtitle below the title, the version bottom left and the signature bottom right (right aligned, so
+    longer lines extend to the left). The texts have a dark outline to be readable on the image
 
     :param image: image path
-    :param text: text string
-    :param box: rectangular position for text
-    :param align: alignment for text
-    :param color: color for text
-    :param font_size: font size for text
+    :param subtitle: text below the title, e.g. "shutting down..."
+    :param version: text bottom left, e.g. "v0.1.177"
+    :param signature: lines bottom right, the first one bigger (e.g. name and e-mail)
     """
 
     def __init__(
         self,
         image: str,
-        text: str,
-        box: QRect,
-        *args,
-        align: Qt.AlignmentFlag = Qt.AlignmentFlag.AlignRight,
-        color: Qt.GlobalColor | QColor = Qt.GlobalColor.black,
-        font_size: int = 20,
-        **kwargs
+        subtitle: str,
+        version: str,
+        signature: tuple[str, ...] | list[str]
     ):
-        super().__init__(image, *args, **kwargs)
+        super().__init__(image)
 
-        self.painter = QPainter(self)
-        self.painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        self.font = QApplication.font()
-        self.font.setPixelSize(font_size)
-        self.painter.setFont(self.font)
-        self.painter.setPen(color)
-        self.painter.drawText(box, align, text)
-        self.painter.end()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        width, height = self.width(), self.height()
+
+        self.drawOutlinedText(painter, subtitle, QRect(0, 330, width, 120), Qt.AlignmentFlag.AlignHCenter, 92)
+        self.drawOutlinedText(painter, version, QRect(70, height - 150, width // 2, 80), Qt.AlignmentFlag.AlignLeft, 64)
+
+        # bottom up: the last line at the bottom, the first (biggest) line on top
+        bottom = height - 70
+        for index, line in reversed(list(enumerate(signature))):
+            size = 64 if index == 0 else 52
+            self.drawOutlinedText(painter, line, QRect(0, bottom - size - 12, width - 70, size + 12), Qt.AlignmentFlag.AlignRight, size)
+            bottom -= size + 12
+        painter.end()
+
+    @staticmethod
+    def drawOutlinedText(painter: QPainter, text: str, box: QRect, align: Qt.AlignmentFlag, pixel_size: int):
+        """
+        Draws a white text with a dark outline, aligned horizontally in the box and centered vertically
+
+        :param painter: painter of the pixmap
+        :param text: text (nothing is drawn if empty)
+        :param box: box of the text
+        :param align: horizontal alignment (AlignLeft, AlignHCenter or AlignRight)
+        :param pixel_size: font size in pixels
+        """
+
+        if not text:
+            return
+        font = QFont('Bahnschrift')
+        font.setPixelSize(pixel_size)
+        font.setWeight(QFont.Weight.DemiBold)
+        metrics = QFontMetrics(font)
+        text_width = metrics.horizontalAdvance(text)
+        x = box.left()
+        if align == Qt.AlignmentFlag.AlignHCenter:
+            x = box.left() + (box.width() - text_width) // 2
+        elif align == Qt.AlignmentFlag.AlignRight:
+            x = box.right() - text_width
+        y = box.top() + (box.height() + metrics.ascent() - metrics.descent()) // 2
+
+        path = QPainterPath()
+        path.addText(QPointF(x, y), font, text)
+        painter.strokePath(path, QPen(QColor(5, 5, 20), pixel_size / 12))
+        painter.fillPath(path, QColor(235, 240, 255))
+
+
+def createSplashScreen(subtitle: str) -> QSplashScreen:
+    """
+    Splash screen of the start and the shutdown: icons/splash.png with the subtitle, the version and the signature of
+    <GlobalConf.splash_signature>, scaled to at most half of the screen
+
+    :param subtitle: text below the title
+    """
+
+    pixmap = SplashPixmap('icons/splash.png', subtitle, f'v{GlobalConf.version}', GlobalConf.splash_signature)
+    screen = QApplication.primaryScreen().availableVirtualGeometry()
+    splash_size = QSize(int(min(766., screen.width() * 0.5)), int(min(383., screen.height() * 0.5)))
+    pixmap = pixmap.scaled(splash_size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    splash = QSplashScreen(pixmap)
+    # the rounded corners are transparent
+    splash.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    return splash
 
 
 class TabWidget(QWidget):
@@ -142,7 +193,11 @@ class PopoutWidget(QDialog):
         super().__init__(self.vbox_title_layout.parent)
 
         self.setWindowTitle(self.vbox_title_layout.title_str)
-        self.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.WindowStaysOnTopHint)
+        if self.vbox_title_layout.popout_maximized:
+            # a normal window (with maximize button, not always on top: it would cover the main window)
+            self.setWindowFlags(Qt.WindowType.Window)
+        else:
+            self.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.WindowStaysOnTopHint)
 
         self.vbox_layout = QVBoxLayout()
         self.setLayout(self.vbox_layout)
@@ -150,12 +205,17 @@ class PopoutWidget(QDialog):
         self.vbox_title_layout.body_scroll.setParent(self)
         self.vbox_layout.addWidget(self.vbox_title_layout.body_scroll)
 
+        main_screen = self.vbox_title_layout.parent.screen() if self.vbox_title_layout.parent is not None else QApplication.primaryScreen()
+        if self.vbox_title_layout.popout_maximized:
+            # the whole monitor, preferably another one than the one of the main window
+            other_screens = [screen for screen in QApplication.screens() if screen is not main_screen]
+            screen = other_screens[0] if other_screens else main_screen
+            self.setGeometry(screen.availableGeometry())
+            return
+
         # as large as the content, but at most 90 % of the screen
         content_size = self.vbox_title_layout.body_widget.sizeHint() + QSize(40, 40)
-        if self.vbox_title_layout.parent is not None:
-            screen = self.vbox_title_layout.parent.screen().availableGeometry()
-        else:
-            screen = QApplication.primaryScreen().availableGeometry()
+        screen = main_screen.availableGeometry()
         width = min(content_size.width(), int(screen.width() * 0.9))
         height = min(content_size.height(), int(screen.height() * 0.9))
         self.resize(width, height)
@@ -203,10 +263,13 @@ class VBoxTitleLayout(QVBoxLayout):
                         if integer: addSpacing(addStretch) after title
     :param scroll_horizontal: if False, the panel is never narrower than its content
     :param fit_content: the panel is never wider than its content
+    :param popout_maximized: the popped out window takes a whole monitor (another one than the main window if there is one)
     """
 
     # all layouts that can be popped out (to store and restore popped out panels)
     popout_instances: list[VBoxTitleLayout] = []
+    # True when the panel was popped out, False when it was put back (e.g. for another layout of the panel)
+    popout_changed = pyqtSignal(bool)
 
     def __init__(
         self,
@@ -219,12 +282,14 @@ class VBoxTitleLayout(QVBoxLayout):
         spacing: int = 0,
         add_stretch: bool | int = 0,
         scroll_horizontal: bool = True,
-        fit_content: bool = False
+        fit_content: bool = False,
+        popout_maximized: bool = False
     ):
         super().__init__(parent)
         self.parent = parent
         self.scroll_horizontal = scroll_horizontal
         self.fit_content = fit_content
+        self.popout_maximized = popout_maximized
         self.title_str = title
         self.title_style = title_style
         self.title_style_busy = title_style_busy
@@ -350,8 +415,12 @@ class VBoxTitleLayout(QVBoxLayout):
             self.body_scroll.setParent(None)
 
             self.popout_widget = PopoutWidget(self)
-            self.popout_widget.show()
+            if self.popout_maximized:
+                self.popout_widget.showMaximized()
+            else:
+                self.popout_widget.show()
             self.body_replacement_widget.setVisible(True)
+            self.popout_changed.emit(True)
 
         else:
             self.restoreMainWidget()
@@ -388,17 +457,31 @@ class VBoxTitleLayout(QVBoxLayout):
             GlobalConf.logger.info(f'Popped out panel "{self.title_str}" would be outside of the screens, using default position')
             return
 
+        if not self.popout_maximized:
+            self.popout_widget.setGeometry(rect)
+            return
+
+        # a window that was maximized when it was stored is maximized again (on the screen of the stored geometry)
+        self.popout_widget.showNormal()
         self.popout_widget.setGeometry(rect)
+        screen = QApplication.screenAt(rect.center())
+        if screen is not None:
+            available = screen.availableGeometry()
+            if rect.width() >= 0.95 * available.width() and rect.height() >= 0.9 * available.height():
+                self.popout_widget.showMaximized()
 
     def restoreMainWidget(self):
         """Restores all widgets inside this VBoxTitleLayout"""
 
         self.body_replacement_widget.setVisible(False)
 
+        popped_out = self.popout_widget is not None
         if self.popout_widget:
             self.popout_widget.close()
             self.popout_widget = None
         self.addWidget(self.body_scroll)
+        if popped_out:
+            self.popout_changed.emit(False)
 
 
 class InsertingGridLayout(QGridLayout):

@@ -2,9 +2,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 
-from PyQt6.QtCore import QCoreApplication, QPoint, QTimer, QSize, Qt, QUrl
-from PyQt6.QtGui import QCloseEvent, QPixmap, QDesktopServices
-from PyQt6.QtWidgets import QMainWindow, QTabWidget, QApplication, QSplashScreen, QLabel, QDialog, QMessageBox
+from PyQt6.QtCore import QCoreApplication, QPoint, QTimer, Qt, QUrl
+from PyQt6.QtGui import QCloseEvent, QDesktopServices
+from PyQt6.QtWidgets import QMainWindow, QTabWidget, QApplication, QLabel, QDialog, QMessageBox
 
 
 from Config.GlobalConf import GlobalConf, DefaultParams
@@ -13,7 +13,7 @@ from DB.db import DB
 
 from Socket.CommandServer import CommandServer
 
-from Utility.Layouts import TabWidget, VBoxTitleLayout
+from Utility.Layouts import TabWidget, VBoxTitleLayout, createSplashScreen
 from Utility.AutoReconnect import EventLog
 from Utility.Dialogs import showMessageBox
 from Utility.GuiWatchdog import GuiWatchdog
@@ -26,6 +26,7 @@ from Windows.MassSpec import MassSpecWindow
 # from Windows.Measure import MeasureWindow
 from Windows.History import HistoryWindow
 from Windows.Scripts import ScriptsWindow
+from Windows.Server import ServerWindow
 from Windows.Tips import TipsWindow
 from Windows.Analyse import AnalyseWindow
 from Windows.Simulation import SimulationWindow
@@ -123,10 +124,20 @@ class MainWindow(QMainWindow):
         }
         if self.control_window.ebis_enabled:
             devices['EBIS'] = self.control_window.ebis_group_vbox.device_wrapper
-        self.server = CommandServer(devices)
+        self.server = CommandServer(
+            devices,
+            access=ServerWindow.savedAccess(),
+            password_hash=ServerWindow.savedPasswordHash()
+        )
         self.server.startServer()
         # autocomplete and check of the device functions in the script editor
         self.scripts_window.setDevices({name: wrapper.connection_class for name, wrapper in devices.items()})
+
+        # Add CommandServer tab (after the Scripts tab)
+        self.server_window = ServerWindow(self, self.server)
+        self.addTab(self.server_window, 'CommandServer', 'State, restart and access of the CommandServer, connected clients and their commands')
+        self.tabs.tabBar().moveTab(self.tabs.indexOf(self.server_window), self.tabs.indexOf(self.scripts_window) + 1)
+        self.tabs.setCurrentIndex(0)
 
         # store the current labels of the logged columns (rename-proof history)
         self.updateDatabaseLabels()
@@ -182,7 +193,9 @@ class MainWindow(QMainWindow):
 
         # permanent CommandServer status (running, connected clients)
         self.label_server_status = QLabel()
-        self.label_server_status.setToolTip(f'Status of the CommandServer that forwards commands from scripts/other programs to the devices\nDevices: {", ".join(self.server.devices.keys())}')
+        self.label_server_status.setToolTip(f'Status of the CommandServer that forwards commands from scripts/other programs to the devices\nDevices: {", ".join(self.server.devices.keys())}\nClick: CommandServer tab')
+        self.label_server_status.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.label_server_status.mousePressEvent = lambda event: self.tabs.setCurrentWidget(self.server_window)
         self.statusBar().addPermanentWidget(self.label_server_status)
         self.updateServerStatus()
 
@@ -499,11 +512,7 @@ class MainWindow(QMainWindow):
         self.gui_watchdog.stop()
 
         # show splash screen while shutting down
-        screen = QApplication.primaryScreen().availableVirtualGeometry()
-        splash_size = QSize(int(min(766, screen.width() * 0.5)), int(min(383, screen.height() * 0.5)))
-        pixmap = QPixmap('icons/splash_shutdown.png')
-        pixmap = pixmap.scaled(splash_size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-        splash = QSplashScreen(pixmap)
+        splash = createSplashScreen('shutting down...')
         splash.show()
         QApplication.processEvents()
 
