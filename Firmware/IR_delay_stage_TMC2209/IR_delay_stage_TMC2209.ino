@@ -3,25 +3,14 @@
 #include <string.h>
 #include <stdint.h>
 
-#include <TMCStepper.h>  // library "TMCStepper" by teemuatlut (Arduino library manager)
+#include <TMCStepper.h>
 
 
-// Same serial commands and answers as Firmware/IR_delay_stage_A4988 (the GUI works with both), but with a TMC2209.
-// The TMC2209 is configured over its UART (PDN_UART pin): microstepping, motor current and StealthChop are set here
-// in the code, so the potentiometer (Vref) and the pins MS1/MS2 do not select the step size or the current.
-//
-// Wiring of the TMC2209 module (e.g. BIGTREETECH/FYSETC, R_SENSE = 0.11 Ohm):
-//   DIR  -> D2, STEP -> D3, EN -> D8 (active LOW like the A4988)
-//   PDN_UART -> D4 (RX) directly and -> D5 (TX) through a 1 kOhm resistor (one-wire UART)
-//   MS1, MS2 -> GND (UART address 0)
-//   VM 12-24 V with a capacitor (>= 100 uF) close to the module, VIO 5 V of the Arduino, GND of both connected
-//   Limit switches NC to GND on D9 (LIMIT1, top) and D10 (LIMIT2) like for the A4988
-//
-// Motor current (RMS, about 0.7-0.8 of the rated current):
+// using the TMC2209 over UART (library TMCStepper): PDN_UART to RX directly and to TX via 1k, MS1/MS2 to GND
 // NEMA   (Model. Nr  )  Rated   RUN_CURRENT_MA
 // NEMA8  (8HS11-0204S)  0.2 A   150
 // NEMA11 (11HS20-0674S) 0.67 A  500
-// NEMA14 (14HS20-1504S) 1.5 A   1000 (1.5 A gets hot, as for the A4988 1 A is enough)
+// NEMA14 (14HS20-1504S) 1.5 A   1000
 
 // ---------- Pin assignment ----------
 const uint8_t PIN_DIR     = 2;
@@ -36,12 +25,12 @@ const uint8_t PIN_LIMIT2  = 10;
 // LOW = normal, HIGH = limit activated / wire disconnected.
 // Positive direction = upward, toward TOP.
 
-// ---------- Driver settings ----------
-const float R_SENSE = 0.11f;              // sense resistor of the module in Ohm (BIGTREETECH/FYSETC: 0.11)
-const uint8_t DRIVER_ADDRESS = 0;         // MS1 and MS2 at GND
-const uint16_t RUN_CURRENT_MA = 1000;     // RMS current while moving, see the table above
-const float HOLD_MULTIPLIER = 0.5f;       // current at standstill as part of the run current
-const uint32_t UART_BAUD = 57600;         // SoftwareSerial is not reliable at 115200 on a 16 MHz Arduino
+// ---------- Driver ----------
+const float R_SENSE = 0.11f;            // Ohm
+const uint8_t DRIVER_ADDRESS = 0;       // MS1 and MS2 at GND
+const uint16_t RUN_CURRENT_MA = 1000;   // RMS
+const float HOLD_MULTIPLIER = 0.5f;     // hold current / run current
+const uint32_t UART_BAUD = 57600;       // SoftwareSerial is not reliable at 115200
 
 TMC2209Stepper driver(PIN_UART_RX, PIN_UART_TX, R_SENSE, DRIVER_ADDRESS);
 
@@ -62,7 +51,7 @@ bool enabled = false;
 bool moving = false;
 int8_t motionDirection = 0;
 bool zeroSet = false;          // ZERO was called since the start of the Arduino (position is lost on a restart)
-bool driverOk = false;         // the TMC2209 answers on the UART and has the settings of this firmware
+bool driverOk = false;         // driver answers and has the settings of configureDriver()
 
 // Speed and acceleration are in 1/16 steps in every mode, so changing the mode does not change the speed.
 uint32_t maxSpeed = 10000;     // 1/16 steps/s
@@ -96,7 +85,6 @@ const char* modeName() {
   return "?";
 }
 
-// MRES of the TMC2209: 8 = full step, 7 = 1/2, 6 = 1/4, 5 = 1/8, 4 = 1/16 (0 = 1/256)
 uint8_t modeMres() {
   switch (mode) {
     case FULL:      return 8;
@@ -115,29 +103,26 @@ bool limit2Hit() {
   return digitalRead(PIN_LIMIT2) == HIGH;
 }
 
-// Writes all settings into the TMC2209 and reads the step size back. The driver forgets them when its motor supply
-// (VM) is switched off, so checkDriver() calls this again after a reset of the driver.
 void configureDriver() {
-  driver.GSTAT(0b111);              // clear reset/error flags (reset is set again by the next power-up of the driver)
-  driver.pdn_disable(true);         // PDN_UART pin is the UART, not power down
-  driver.mstep_reg_select(true);    // step size from MRES, not from the pins MS1/MS2
-  driver.I_scale_analog(false);     // current from the register, not from the potentiometer (Vref)
-  driver.toff(4);                   // enables the driver stage (0 would switch it off)
+  driver.GSTAT(0b111);              // clear reset flag
+  driver.pdn_disable(true);         // PDN_UART is UART
+  driver.mstep_reg_select(true);    // step size from MRES, not MS1/MS2
+  driver.I_scale_analog(false);     // current from RUN_CURRENT_MA, not Vref
+  driver.toff(4);
   driver.blank_time(24);
   driver.rms_current(RUN_CURRENT_MA, HOLD_MULTIPLIER);
-  driver.iholddelay(10);            // slowly down to the hold current after a move
-  driver.TPOWERDOWN(20);            // about 0.4 s after the last step
-  driver.en_spreadCycle(false);     // StealthChop: quiet, no vibrations of the delay line
+  driver.iholddelay(10);
+  driver.TPOWERDOWN(20);
+  driver.en_spreadCycle(false);     // StealthChop
   driver.pwm_autoscale(true);
   driver.pwm_autograd(true);
-  driver.intpol(true);              // steps interpolated to 1/256 inside the driver (smoother, same position)
+  driver.intpol(true);
   driver.mres(modeMres());
 
   driverOk = driver.mres() == modeMres();
 }
 
-// True if the TMC2209 answers and has the settings of this firmware (configured again after a reset of the driver).
-// Takes a few milliseconds, so it is not called while moving.
+// The driver loses its settings when VM is switched off (reset flag set). Takes a few ms, not while moving.
 bool checkDriver() {
   if (driver.test_connection() != 0) {
     driverOk = false;
@@ -157,8 +142,7 @@ void reportStatus(const char* arg) {
   else if (!strcmp(arg, "MOVING")) Serial.println(moving ? 1 : 0);
   else if (!strcmp(arg, "LIMIT"))  Serial.println((limit1Hit() ? 1 : 0) | (limit2Hit() ? 2 : 0)); // Bit 0 = LIMIT1; bit 1 = LIMIT2
   else if (!strcmp(arg, "ZEROED")) Serial.println(zeroSet ? 1 : 0);
-  // only in this firmware: 1 if the TMC2209 answers on the UART and is configured (not while moving, takes a few ms)
-  else if (!strcmp(arg, "DRIVER")) Serial.println(moving ? (driverOk ? 1 : 0) : (checkDriver() ? 1 : 0));
+  else if (!strcmp(arg, "DRIVER")) Serial.println((moving ? driverOk : checkDriver()) ? 1 : 0);
   else                             Serial.println("ERR unknown_argument");
 }
 
@@ -205,8 +189,6 @@ void startMove(long steps) {
     return;
   }
 
-  // Without the driver (no motor supply, UART wire) the position would be counted although the motor does not move,
-  // and after a reset of the driver the step size would be wrong.
   if (!checkDriver()) {
     Serial.println("ERR driver_not_responding");
     return;
@@ -273,7 +255,6 @@ void processCommand(char* line) {
       Serial.println("ERR unexpected_argument");
       return;
     }
-    // same identification as the A4988 firmware: the GUI checks it when connecting
     Serial.println("AdjustableDelayStage by Alexander Redl");
     return;
   }
@@ -281,6 +262,10 @@ void processCommand(char* line) {
   if (!strcmp(cmd, "STATUS")) {
     if (arg == NULL) {
       Serial.println("ERR missing_status");
+      return;
+    }
+    if (extra != NULL) {
+      Serial.println("ERR unexpected_extra");
       return;
     }
     reportStatus(arg);
@@ -300,10 +285,9 @@ void processCommand(char* line) {
     }
 
     if (!value && moving) stopImmediately();
-    // the settings are written again if the driver was reset (motor supply switched on after the Arduino)
     if (value) checkDriver();
     enabled = value;
-    digitalWrite(PIN_ENABLE, enabled ? LOW : HIGH); // TMC2209 EN is active LOW
+    digitalWrite(PIN_ENABLE, enabled ? LOW : HIGH); // TMC2209 ENABLE is active LOW
 
     Serial.println("OK");
     return;
@@ -331,7 +315,6 @@ void processCommand(char* line) {
       return;
     }
 
-    // the mode is kept also without the driver, it is written with the other settings once the driver answers
     mode = newMode;
     if (driver.test_connection() == 0) {
       driver.mres(modeMres());
@@ -479,7 +462,7 @@ void updateMotion() {
 
         digitalWrite(PIN_DIR, direction > 0 ? HIGH : LOW);
         digitalWrite(PIN_STEP, HIGH);
-        delayMicroseconds(3);       // TMC2209 needs at least 100 ns
+        delayMicroseconds(3);
         digitalWrite(PIN_STEP, LOW);
 
         position += direction * stepSize();
@@ -495,12 +478,11 @@ void setup() {
   pinMode(PIN_LIMIT2, INPUT_PULLUP);
 
   digitalWrite(PIN_STEP,   LOW);
-  digitalWrite(PIN_ENABLE, HIGH);   // motor off until ENABLE 1
+  digitalWrite(PIN_ENABLE, HIGH);
 
   Serial.begin(115200);
 
   driver.beginSerial(UART_BAUD);
-  // the driver may not answer yet (motor supply off): then it is configured with the next ENABLE 1, MOVE or STATUS DRIVER
   checkDriver();
 }
 

@@ -54,7 +54,7 @@ if TYPE_CHECKING:
 
 class SplashPixmap(QPixmap):
     """
-    Splash screen image (icons/splash.png, 2300 x 1150 with the title and transparent rounded corners) with texts drawn
+    Splash screen image (icons/splash/splash.png, 2300 x 1150 with the title and transparent rounded corners) with texts drawn
     on it: the subtitle below the title, the version bottom left and the signature bottom right (right aligned, so
     longer lines extend to the left). The texts have a dark outline to be readable on the image
 
@@ -122,13 +122,13 @@ class SplashPixmap(QPixmap):
 
 def createSplashScreen(subtitle: str) -> QSplashScreen:
     """
-    Splash screen of the start and the shutdown: icons/splash.png with the subtitle, the version and the signature of
+    Splash screen of the start and the shutdown: icons/splash/splash.png with the subtitle, the version and the signature of
     <GlobalConf.splash_signature>, scaled to at most half of the screen
 
     :param subtitle: text below the title
     """
 
-    pixmap = SplashPixmap('icons/splash.png', subtitle, f'v{GlobalConf.version}', GlobalConf.splash_signature)
+    pixmap = SplashPixmap('icons/splash/splash.png', subtitle, f'v{GlobalConf.version}', GlobalConf.splash_signature)
     screen = QApplication.primaryScreen().availableVirtualGeometry()
     splash_size = QSize(int(min(766., screen.width() * 0.5)), int(min(383., screen.height() * 0.5)))
     pixmap = pixmap.scaled(splash_size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
