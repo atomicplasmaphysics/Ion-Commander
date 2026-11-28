@@ -1,3 +1,6 @@
+from pathlib import Path
+
+
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -170,3 +173,15 @@ def roundCorners(image: np.ndarray) -> Image.Image:
 def createSplashImage() -> Image.Image:
     """Splash image without subtitle, version and signature (they are drawn by <SplashPixmap>)"""
     return roundCorners(title(spectrum(floorGrid(background()))))
+
+
+def main():
+    """Draws the splash image into splash.png next to this file (needs numpy and pillow, takes about 10 s)"""
+
+    path = Path(__file__).resolve().parent / 'splash.png'
+    createSplashImage().save(path, optimize=True)
+    print(f'Splash image written to {path}')
+
+
+if __name__ == '__main__':
+    main()
