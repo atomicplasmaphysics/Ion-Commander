@@ -194,6 +194,7 @@
 - [ ] Store prediction fits
 - [ ] "Compact" button for the database
 - [ ] Automatic backups, delete old ones, other disk
+- [ ] only connect "close" points (so no line if we dont have a measurement for e.g. 1min)
 
 ## GUI
 - [x] Tooltips everywhere
