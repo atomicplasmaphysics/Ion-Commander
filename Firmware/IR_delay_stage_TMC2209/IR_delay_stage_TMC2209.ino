@@ -20,9 +20,12 @@ const uint8_t PIN_UART_TX = 5;
 const uint8_t PIN_ENABLE  = 8;
 const uint8_t PIN_LIMIT1  = 9;
 const uint8_t PIN_LIMIT2  = 10;
+const uint8_t PIN_LED_LIMIT1 = 11;
+const uint8_t PIN_LED_LIMIT2 = 12;
 
 // NC switches to GND (INPUT_PULLUP):
 // LOW = normal, HIGH = limit activated / wire disconnected.
+// The limit LEDs (pin -> resistor -> LED -> GND) light while their switch reads HIGH.
 // Positive direction = upward, toward TOP.
 
 // ---------- Driver ----------
@@ -476,6 +479,8 @@ void setup() {
 
   pinMode(PIN_LIMIT1, INPUT_PULLUP);
   pinMode(PIN_LIMIT2, INPUT_PULLUP);
+  pinMode(PIN_LED_LIMIT1, OUTPUT);
+  pinMode(PIN_LED_LIMIT2, OUTPUT);
 
   digitalWrite(PIN_STEP,   LOW);
   digitalWrite(PIN_ENABLE, HIGH);
@@ -506,4 +511,7 @@ void loop() {
   }
 
   updateMotion();
+
+  digitalWrite(PIN_LED_LIMIT1, limit1Hit() ? HIGH : LOW);
+  digitalWrite(PIN_LED_LIMIT2, limit2Hit() ? HIGH : LOW);
 }
