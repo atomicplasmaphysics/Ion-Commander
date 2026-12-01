@@ -11,8 +11,8 @@ class BackgroundConnect:
     Mixin for device panels: opens the connection in a background thread (opening a serial port and the identification
     of the ISEG/Keithley devices take a while, the GUI must not hang meanwhile).
 
-    The panel needs combobox_connection, button_connection and button_connection_refresh; status_connection is used if
-    it exists. Call <initBackgroundConnect> in __init__ and <finishBackgroundConnect> in closeEvent.
+    The panel needs a <ConnectionRow> as connection_row. Call <initBackgroundConnect> in __init__ and
+    <finishBackgroundConnect> in closeEvent.
     """
 
     def initBackgroundConnect(self):
@@ -46,11 +46,10 @@ class BackgroundConnect:
 
         self.connecting = True
         self.opening_connection = connection
-        self.button_connection.setEnabled(False)
-        self.combobox_connection.setEnabled(False)
-        self.button_connection_refresh.setEnabled(False)
-        if hasattr(self, 'status_connection'):
-            self.status_connection.setText('Connecting...')
+        self.connection_row.button.setEnabled(False)
+        self.connection_row.combobox.setEnabled(False)
+        self.connection_row.button_refresh.setEnabled(False)
+        self.connection_row.status.setText('Connecting...')
 
         def done(_result: object):
             """The connection is open"""
@@ -61,7 +60,7 @@ class BackgroundConnect:
             if self.closing:
                 self._closeQuietly(connection)
                 return
-            self.button_connection.setEnabled(True)
+            self.connection_row.button.setEnabled(True)
             finished(connection, port)
 
         def error(exception: Exception):
@@ -72,7 +71,7 @@ class BackgroundConnect:
             self._closeQuietly(connection)
             if self.closing:
                 return
-            self.button_connection.setEnabled(True)
+            self.connection_row.button.setEnabled(True)
             failed(exception, port, messagebox)
 
         self.background.run(connection.open, done, error)

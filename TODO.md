@@ -32,7 +32,8 @@
 - [x] ARIS
 - [x] Test tools (`ARISTest`, `CameraSoak`, `Interlock`, `Requirements`, `Changelog`) as `main()` blocks, no `python -m`
 - [x] Review every file together in PyCharm
-- [ ] Lab test of the `cleanup` branch, then merge into `main`
+- [x] Merged into `main` (fast-forward, v0.1.175)
+- [ ] Lab test of the cleaned-up code
 
 ## Safety (EBIS interlock)
 - [x] Fail-safe pressure interlock (no or stale reading lowers the heating current)
@@ -101,9 +102,10 @@
 - [x] Panel in the Monitor tab, tested with the Blackfly S
 - [x] Beam logged to the database and to CSV files, raw images, `captureImage` for scripts
 - [x] Stalls solved: 10 buffers and 35 fps limit (soak test: 6 d 21 h without a stall)
-- [ ] Check the GUI with live image for a few days (automatic restarts in the log?)
+- [ ] Check the GUI with live image for a few days (log: 1 automatic restart on 2026-11-18, none since)
 - [x] ROI for the beam (crosshair, FWHM, log, beam file, `captureImage`)
-- [ ] Test the ROI with the real camera
+- [x] ROI tested with the real camera (no laser spot: crop, clipping, centroid in image pixels, `captureImage`, beam log)
+- [ ] ROI with a laser spot on the camera, moving the rectangle in the GUI
 - [ ] Exposure/gain limits from the camera
 - [ ] Beam log with a time interval, disk space check before raw images
 - [ ] `captureImage` with averaging
@@ -114,23 +116,24 @@
 - [ ] Producer version in the tooltip
 - [x] Popped out: image next to the settings (almost the whole window for the image)
 - [x] Popped out: whole monitor by default (another one than the main window if there is one)
-- [ ] Check the popped out camera on the lab PC (two monitors, restored maximized after a restart)
+- [x] Popped out on the lab PC: maximized on the other monitor, restored maximized after a restart
 
 ## ARIS (mass spectrometer)
 - [x] Direct UDP connection without dis.exe, tested with the real device
 - [x] One-to-one port of the dis.exe server, save files identical to dis.exe
 - [x] Mass Spec tab and a total pressure row in the pressure panel
-- [ ] Test the Mass Spec tab with the real device (read only first, then with control)
-- [ ] Move `Utility/ARISTest.py` into `Connection/ARIS.py` when the ARIS work is finished
-- [ ] Test the ported model with the real device (single measurement + save, compare with dis.exe)
-- [ ] Temporal mode and spectrum history with the real device
-- [ ] Init/Shutdown and range change with the real device (only with OK, vacuum below 1E-4 mbar)
+- [x] Mass Spec tab with the real device: read only sends only `GET_PARA`, then Init, measurements, Shutdown
+- [x] `Utility/ARISTest.py` moved into `main()` of `Connection/ARIS.py` (self test, then the Mass Spec window)
+- [x] Ported model with the real device: single measurement + save, same structure and values as the dis.exe saves
+- [x] Temporal mode and spectrum history with the real device (3 measurements, history CSV)
+- [x] Init/Shutdown with the real device (Medium pressure, 1.1E-8 mbar)
+- [ ] Low pressure: "Regulation Error" (online change and Init), emission only ~186 µA at 1.77 A after the 60 s limit (June: 200 µA at 1.7 A): check with dis.exe, cathode wear?
 - [ ] Another local port than 12888?
 - [ ] Gas correction: ask D.I.S for the files and the formula
 - [ ] Meaning of the 4th firmware byte
 - [ ] Pressure only while counting: background measurement for a pressure reading
 - [ ] Pressures in the database, CommandServer commands, interlock shutdown
-- [ ] Unit of the Pirani reading
+- [x] Unit of the Pirani reading: raw value without unit, not mbar (~440-700 at 1E-8 to 1E-5 mbar, only the trip limit)
 
 ## Connections
 - [x] Automatic reconnect, last ports remembered
@@ -140,7 +143,8 @@
 - [ ] Connect pressure gauges, delay stage, camera and laser in the background
 - [x] Shared widget for the connection rows (`ConnectionRow`)
 - [ ] Hanging device events with the panel name
-- [ ] Check the GUI watchdog log on the lab PC
+- [x] GUI watchdog log on the lab PC: since 2026-11-28 only short blocks (< 2 s) when connecting/closing
+- [ ] Database commit in the GUI thread (blocked it for ~1 s twice on 2026-11-28)
 
 ## Scripts / CommandServer
 - [x] `COMMANDSERVER.md` and `Socket/CommandClient.py`
@@ -194,7 +198,7 @@
 - [ ] Store prediction fits
 - [ ] "Compact" button for the database
 - [ ] Automatic backups, delete old ones, other disk
-- [ ] only connect "close" points (so no line if we dont have a measurement for e.g. 1min)
+- [x] No line between points more than 10 s apart (`history_gap`, Preferences > History)
 
 ## GUI
 - [x] Tooltips everywhere
@@ -211,7 +215,7 @@
 - [x] Package check at startup
 - [x] Changelog from the commit messages
 - [ ] Command line arguments (log level, no CommandServer)
-- [ ] DuckDB 2.0: nanobind leak warnings on exit
+- [x] DuckDB 2.0: nanobind leak warnings on exit (duckdb 2.0.1, pin removed)
 
 ## Bugs
 - [x] Laser: `readline()` looped forever when the laser closed the connection

@@ -106,6 +106,8 @@ class DefaultParams:
     db_backup_folder = 'backup'
     db_file_sqlite3 = 'Laserlab.db'
     db_file_duckdb = 'Laserlab.duckdb'
+    # History: no line between two points further apart than this (s)
+    history_gap = 10
 
     # logging parameters
     logging_folder = 'log'
@@ -198,6 +200,7 @@ class DefaultParams:
         'delay_stage_path_factor': ('Delay stage', 'Change of the laser path per distance of the slide', '', 1, 100),
         'delay_stage_travel': ('Delay stage', 'Length of the stage, limits the input fields of the delay', 'mm', 1, 10000),
         'delay_stage_invert': ('Delay stage', 'Positive motor steps shorten the delay instead of extending it (true/false)', '', None, None),
+        'history_gap': ('History', 'No line between two points further apart than this (zoomed out: at least 1.5 time buckets)', 's', 1, 86400),
         'cs_host': ('CommandServer', 'Host of the CommandServer', '', None, None),
         'cs_port': ('CommandServer', 'Port of the CommandServer', '', 1, 65535),
         'cs_max_connections': ('CommandServer', 'Maximum number of simultaneous clients', '', 1, 1000),
@@ -329,7 +332,7 @@ class GlobalConf:
     title = 'Ion Commander'
 
     # version (only set here)
-    version = '0.1.181'
+    version = '0.1.183'
     # lines bottom right of the splash screen (right aligned, the first one bigger)
     splash_signature = ('Alexander Redl', 'redl@iap.tuwien.ac.at')
 

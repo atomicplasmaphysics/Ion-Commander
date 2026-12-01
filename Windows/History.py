@@ -676,7 +676,10 @@ class HistoryWindow(TabWidget):
             self.drawEnvelopes()
 
             series = self.getSeries(start_time, end_time, bucket_seconds, self.button_envelope_preview.value())
+            # a missing bucket is no gap in averaged data, so at least 1.5 buckets
+            gap = max(DefaultParams.history_gap, 1.5 * bucket_seconds)
             for label, x, y, *envelope in series:
+                x, y, *envelope = self.insertGaps(gap, x, y, *envelope)
                 self.time_canvas.plot(x, y, label=label, plot_params={'connect': 'finite'})
                 curve = self.time_canvas.graph_curves[-1]
                 # clipping and peak-downsampling of pyqtgraph keep the rendering fast and spikes visible
@@ -772,6 +775,22 @@ class HistoryWindow(TabWidget):
 
         for index, (label, x, _) in enumerate(self.value_labels):
             label.setPos(min(x, x_max), toView(positions[index]))
+
+    @staticmethod
+    def insertGaps(gap: float, x: np.ndarray, *columns: np.ndarray) -> list[np.ndarray]:
+        """
+        Inserts a nan point between two points further apart than <gap>, so no line is drawn where there was no data
+
+        :param gap: largest time between two connected points in s
+        :param x: time values
+        :param columns: values of the same length as <x> (e.g. values, minima, maxima)
+        :return: [x, *columns] with the inserted points
+        """
+
+        indices = np.flatnonzero(np.diff(x) > gap) + 1
+        if not indices.size:
+            return [x, *columns]
+        return [np.insert(x, indices, x[indices - 1] + gap)] + [np.insert(column, indices, np.nan) for column in columns]
 
     def drawEnvelopes(self):
         """Draws the shaded bands of the curves again (e.g. after the y-axis was changed between linear and logarithmic)"""

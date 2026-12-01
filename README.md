@@ -13,7 +13,7 @@ numpy       1.24.3
 scipy       1.10.1
 matplotlib  3.8.3
 pyserial    3.5
-duckdb      1.3.2 (< 2, see requirements.txt)
+duckdb      1.3.2
 ```
 `pip install -r requirements.txt` installs all of them.
 **Close Ion Commander before updating packages**: Windows cannot replace files of packages that are loaded by a running

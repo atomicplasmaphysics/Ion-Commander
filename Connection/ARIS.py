@@ -1559,7 +1559,7 @@ def compareStructure(original: object, mine: object, path: str = '') -> list[str
     return differences
 
 
-def main(original_file: Path | str | None = Path(DefaultParams.aris_folder) / 'saves' / 'ARIS_2026-11-10T11-26-25.json'):
+def selfTest(original_file: Path | str | None = Path(DefaultParams.aris_folder) / 'saves' / 'ARIS_2026-11-10T11-26-25.json'):
     """
     Self test without the device (nothing is sent): init values, window function, number format and, with a save file of
     dis.exe, the JSON writer, the config and the keys of the state
@@ -1611,6 +1611,35 @@ def main(original_file: Path | str | None = Path(DefaultParams.aris_folder) / 's
         assert list(state.keys()) == keys, (list(state.keys()), keys)
         print(f'JSON writer, config and state keys identical to {original_file}')
     print('ARIS self test passed')
+
+
+def main(control: bool = False) -> int:
+    """
+    Self test without the device, then the Mass Spec tab in its own window connected to the ARIS (dis.exe must be
+    closed, it uses the same port). Uncaught exceptions are printed instead of closing the window.
+
+    :param control: send commands and parameters (Init, Start, Stop, ...), otherwise read only
+    """
+
+    # imported here: the Mass Spec tab imports this module
+    import sys
+    import traceback
+    from PyQt6.QtWidgets import QApplication
+    from Windows.MassSpec import MassSpecWindow
+
+    selfTest()
+
+    app = QApplication(sys.argv)
+    sys.excepthook = lambda kind, error, trace: print(''.join(traceback.format_exception(kind, error, trace)), file=sys.stderr)
+    window = MassSpecWindow(None)
+    window.setWindowTitle('ARIS test')
+    window.resize(1600, 900)
+    aris = window.aris_group_vbox
+    aris.setReadOnly(not control)
+    if not aris.connected:
+        aris.connect()
+    window.show()
+    return app.exec()
 
 
 if __name__ == '__main__':

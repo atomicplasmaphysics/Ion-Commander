@@ -87,6 +87,14 @@ class SettingsDialog(QDialog):
         self.button_save.clicked.connect(self.save)
         buttons_layout.addWidget(self.button_save)
 
+        # wide enough for the longest description and the units (no horizontal scrollbar), at most the screen width;
+        # 80 % of the screen height
+        margins = self.main_layout.contentsMargins()
+        width = scroll_widget.sizeHint().width() + scroll_area.verticalScrollBar().sizeHint().width()
+        width += 2 * scroll_area.frameWidth() + margins.left() + margins.right()
+        screen = self.screen().availableGeometry()
+        self.resize(min(max(width, self.minimumWidth()), screen.width()), max(int(0.8 * screen.height()), self.minimumHeight()))
+
     def restoreDefaults(self):
         """Fills in the default values"""
 

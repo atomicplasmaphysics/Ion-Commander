@@ -350,7 +350,7 @@ class ARISVBoxLayout(QVBoxLayout):
         sem = jsNumber(state.get('uSemTarget'))
         drift_tube = jsNumber(state.get('u0'))
         emission = jsNumber(state.get('ieTarget'))
-        text = f'Init switches on the high voltages (SEM up to {sem:.0f} V, drift tube {drift_tube:.0f} V) and the filament (emission {emission:g} µA, {state.get("rangeMode")}).\n\nThe pressure must be below 1E-4 mbar (Pirani reading now: {pirani}).\n\nInitialize?'
+        text = f'Init switches on the high voltages (SEM up to {sem:.0f} V, drift tube {drift_tube:.0f} V) and the filament (emission {emission:g} µA, {state.get("rangeMode")}).\n\nThe pressure must be below 1E-4 mbar (Pirani reading now: {pirani}, a raw value of the ARIS without unit, not mbar).\n\nInitialize?'
         answer = QMessageBox.question(None, 'Initialize ARIS', text)
         if answer == QMessageBox.StandardButton.Yes:
             self.run('Init', self.model.init)
@@ -848,7 +848,7 @@ class MassSpecWindow(TabWidget):
     """
     Widget of the ARIS mass spectrometer: device panel, charts and parameters
 
-    :param parent: parent widget (None: own window, e.g. in Utility/ARISTest.py)
+    :param parent: parent widget (None: own window, e.g. in main() of Connection/ARIS.py)
     """
 
     def __init__(self, parent: MainWindow | None):

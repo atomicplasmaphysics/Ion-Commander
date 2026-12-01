@@ -506,6 +506,8 @@ class DB:
         self.db_type = db_type
         self.connection: Connection | DuckDBPyConnection | None = None
         self.cursor: Cursor | DuckDBPyConnection | None = None
+        # set by close(): data that still arrives while the GUI shuts down is dropped without an error
+        self.closed = False
 
         self.connect()
 
@@ -565,12 +567,24 @@ class DB:
             GlobalConf.logger.info(f'Using database system "{self.db_type}"')
 
             self.cursor = self.connection.cursor()
+            self.closed = False
 
         except (OperationalError, CatalogException) as error:
             GlobalConf.logger.error(f'DB: Can not connect to database in file "{self.database_path}" because: {error}')
 
         # the labels can be different in a restored database
         self.labels_cache = {}
+
+    def isOpen(self) -> bool:
+        """Returns if the database can be used (logs an error if not, unless it was closed on purpose)"""
+
+        if self.connection is not None and self.cursor is not None:
+            return True
+        if self.closed:
+            GlobalConf.logger.debug('DB: already closed, query skipped')
+        else:
+            GlobalConf.logger.error('DB: connection or cursor is None')
+        return False
 
     def _execute(self, query: str, force_commit: bool = False):
         """
@@ -580,8 +594,7 @@ class DB:
         :param force_commit: forces a commit
         """
 
-        if self.connection is None or self.cursor is None:
-            GlobalConf.logger.error(f'DB: connection or cursor is None')
+        if not self.isOpen():
             return
 
         if self.debug:
@@ -604,8 +617,7 @@ class DB:
         :param force_commit: forces a commit
         """
 
-        if self.connection is None or self.cursor is None:
-            GlobalConf.logger.error(f'DB: connection or cursor is None')
+        if not self.isOpen():
             return
 
         if self.debug:
@@ -627,8 +639,7 @@ class DB:
         :return: list of results
         """
 
-        if self.connection is None or self.cursor is None:
-            GlobalConf.logger.error(f'DB: connection or cursor is None')
+        if not self.isOpen():
             return []
 
         self._execute(query, force_commit)
@@ -637,8 +648,7 @@ class DB:
     def _commit(self):
         """Commits to database"""
 
-        if self.connection is None or self.cursor is None:
-            GlobalConf.logger.error(f'DB: connection or cursor is None')
+        if not self.isOpen():
             return
 
         self.connection.commit()
@@ -647,8 +657,7 @@ class DB:
     def deleteAllTables(self):
         """Deletes all tables on the database"""
 
-        if self.connection is None or self.cursor is None:
-            GlobalConf.logger.error(f'DB: connection or cursor is None')
+        if not self.isOpen():
             return
 
         self._execute('''SELECT name FROM sqlite_master WHERE type='table';''')
@@ -1430,8 +1439,7 @@ class DB:
         :returns: list of (time, source, type, message, value)
         """
 
-        if self.connection is None or self.cursor is None:
-            GlobalConf.logger.error(f'DB: connection or cursor is None')
+        if not self.isOpen():
             return []
 
         conditions = []
@@ -1636,8 +1644,7 @@ class DB:
     def close(self):
         """Must be called on close"""
 
-        if self.connection is None or self.cursor is None:
-            GlobalConf.logger.error(f'DB: connection or cursor is None')
+        if not self.isOpen():
             return
 
         self.connection.commit()
@@ -1646,6 +1653,7 @@ class DB:
         self.connection.close()
         self.cursor = None
         self.connection = None
+        self.closed = True
 
 
 def main():
