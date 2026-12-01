@@ -42,6 +42,8 @@ class DefaultParams:
     # watchdog parameters (s, 0: off): blocked GUI thread is logged, hanging device call is reconnected
     gui_block_warning = 0.5
     device_hang_time = 60.
+    # memory of the process in the log every this many minutes (0: off), with the Python objects that grew
+    memory_log_interval = 10
 
     # PSU parameters (voltages in V, current limits in mA, ramp speed in %/s of the nominal voltage)
     psu_voltage_deviation = 5
@@ -160,6 +162,7 @@ class DefaultParams:
         'reconnect_interval_time': ('General', 'Time between reconnect attempts after a lost connection', 'ms', 1000, 600000),
         'reconnect_interval_time_laser': ('General', 'Time between reconnect attempts of the laser', 'ms', 1000, 600000),
         'gui_block_warning': ('General', 'Log if the GUI was blocked (frozen) longer than this (0: off)', 's', 0, 60),
+        'memory_log_interval': ('General', 'Log the memory of the program and the Python objects that grew every this many minutes (0: off)', 'min', 0, 1440),
         'device_hang_time': ('General', 'A device that does not answer a call for this time hangs: reconnect (0: off)', 's', 0, 3600),
         'psu_voltage_deviation': ('PSU', 'Allowed deviation of the measured voltage', 'V', 0, 1000),
         'psu_voltage_maximum': ('PSU', 'Maximum voltage of the input fields', 'V', 0, 100000),
@@ -337,7 +340,7 @@ class GlobalConf:
     title = 'Ion Commander'
 
     # version (only set here)
-    version = '0.1.185'
+    version = '0.1.186'
     # lines bottom right of the splash screen (right aligned, the first one bigger)
     splash_signature = ('Alexander Redl', 'redl@iap.tuwien.ac.at')
 

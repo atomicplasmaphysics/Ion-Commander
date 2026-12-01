@@ -17,6 +17,7 @@ from Utility.Layouts import TabWidget, VBoxTitleLayout, createSplashScreen
 from Utility.AutoReconnect import EventLog
 from Utility.Dialogs import showMessageBox
 from Utility.GuiWatchdog import GuiWatchdog
+from Utility.MemoryMonitor import MemoryMonitor
 from Utility.ChannelRows import VoltageChannelRow
 
 from Windows.Control import ControlWindow
@@ -232,6 +233,9 @@ class MainWindow(QMainWindow):
         # takes a while on purpose (database, connections)
         self.gui_watchdog = GuiWatchdog(DefaultParams.gui_block_warning, parent=self)
         QTimer.singleShot(5000, self.gui_watchdog.start)
+        # logs the memory of the process and the Python objects that grow (memory leaks)
+        self.memory_monitor = MemoryMonitor(DefaultParams.memory_log_interval, parent=self)
+        QTimer.singleShot(60000, self.memory_monitor.start)
 
     def showMigrationError(self):
         """Shows if the old pressure data could not be moved to the new table"""
@@ -511,6 +515,7 @@ class MainWindow(QMainWindow):
 
         # closing takes a while (connections, database): not a block to report
         self.gui_watchdog.stop()
+        self.memory_monitor.stop()
 
         # show splash screen while shutting down
         splash = createSplashScreen('shutting down...')

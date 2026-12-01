@@ -227,6 +227,7 @@
 - [x] DuckDB 2.0: nanobind leak warnings on exit (duckdb 2.0.1, pin removed)
 
 ## Bugs
+- [ ] Memory leak: the GUI grew ~45 MB/min (4.3 GB private after 70 min, 2026-12-01, camera/ARIS disconnected; not the DuckDB inserts): see the "Memory:" lines of the memory monitor
 - [x] Laser: `readline()` looped forever when the laser closed the connection
 - [x] `nan`/`inf` broke the SQL insert (now `NULL`)
 - [ ] Pack images in executable (splash screens and `Tips` use paths relative to the working directory)
