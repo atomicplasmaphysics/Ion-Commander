@@ -1551,7 +1551,7 @@ def compareStructure(original: object, mine: object, path: str = '') -> list[str
     return differences
 
 
-def selfTest(original_file: Path | str | None = Path(DefaultParams.aris_folder) / 'saves' / 'ARIS_2026-11-10T11-26-25.json'):
+def selfTest(original_file: Path | str | None = Path(DefaultParams.aris_folder) / 'saves' / 'DIS_medium_single_2026-12-01T09-19-06.json'):
     """
     Self test without the device (nothing is sent): init values, window function, number format and, with a save file of
     dis.exe, the JSON writer, the config and the keys of the state
@@ -1565,7 +1565,8 @@ def selfTest(original_file: Path | str | None = Path(DefaultParams.aris_folder) 
     hardware = model.device.hardware_values
     init = {p['name']: hardware[p['name']] for p in model.device.config['params'] if p['kind'] in ('hwInit', 'hwPid')}
     print('init (Medium pressure):', init)
-    # what dis.exe sent at the init on 2026-11-18 09:39 (Medium pressure)
+    # what dis.exe sent at the init on 2026-11-18 09:39 (Medium pressure), maxRegulationTime 120 since the config fix of
+    # D.I.S (ARIS_3-C-01-3_mod1.json, 2026-12-01; before 60)
     expected = {
         'u0': 411,
         'ua': 0,
@@ -1579,7 +1580,7 @@ def selfTest(original_file: Path | str | None = Path(DefaultParams.aris_folder) 
         'ieTarget': 384,
         'ieMin': 307,
         'ieMax': 461,
-        'maxRegulationTime': 60
+        'maxRegulationTime': 120
     }
     assert init == expected, init
     state = model.state

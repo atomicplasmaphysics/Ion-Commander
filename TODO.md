@@ -128,9 +128,9 @@
 - [x] Temporal mode and spectrum history with the real device (3 measurements, history CSV)
 - [x] Init/Shutdown with the real device (Medium pressure, 1.1E-8 mbar)
 - [x] Reference run with dis.exe (Medium, 60 s): same spectrum (correlation 0.993, same peaks), same Pirani value
-- [ ] Low pressure: "Regulation Error" also in dis.exe (emission ~185 µA at 1.77 A after 60 s, June: 200 µA at 1.7 A): ask D.I.S, cathode wear?
-- [ ] High pressure range and continuous mode with the real device
-- [ ] Species file of D.I.S only up to mass 19 (no N₂/CO, O₂, Ar, CO₂) and 18 = OH, 19 = H₂O: own species list?
+- [x] Low pressure: "Regulation Error" fixed with the config of D.I.S (`maxRegulationTime` 120 s, High 235 s; old config in `ARIS\devcfg_backup`), Medium → Low online works (~3.5 min)
+- [x] All modes (raw, single, continuous, temporal) and High pressure compared with dis.exe: same file structure, states and spectra
+- [x] Own species list (`Utility/ARISAnalysis.py`, ~90 masses) on the detected peaks, leak gases He/N₂/IPA in their color with their share
 - [ ] ARIS pressure (~5E-8 mbar) vs. LSD gauge (1.1E-8 mbar): compare at a few pressures
 - [ ] Another local port than 12888?
 - [ ] Gas correction: ask D.I.S for the files and the formula
@@ -140,6 +140,9 @@
 - [x] Unit of the Pirani reading: raw value without unit, not mbar (~440-700 at 1E-8 to 1E-5 mbar, dis.exe shows the same)
 - [x] No read only mode, IP address and port in the panel (standard 192.168.15.7:12888, `aris_ip`/`aris_port`)
 - [x] Init dialog with the pressures of all gauges, plot from 0, zoom only x (y follows), log y connected, green switches
+- [x] Parameters always in the admin user level (no user level selection)
+- [x] "Saved spectra" tab: spectra of a folder, difference to a baseline, partial pressures, leak rates with a pump (HiPace 300 H, own pumps)
+- [ ] Check the leak rates of the "Saved spectra" tab with a known leak (sensitivities and fractions are literature values)
 
 ## Connections
 - [x] Automatic reconnect, last ports remembered

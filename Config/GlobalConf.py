@@ -337,7 +337,7 @@ class GlobalConf:
     title = 'Ion Commander'
 
     # version (only set here)
-    version = '0.1.184'
+    version = '0.1.185'
     # lines bottom right of the splash screen (right aligned, the first one bigger)
     splash_signature = ('Alexander Redl', 'redl@iap.tuwien.ac.at')
 
@@ -372,6 +372,8 @@ class GlobalConf:
     aris_save_folder_name = 'aris_save_folder'
     # address chosen in the ARIS panel ("ip:port", empty: DefaultParams)
     aris_address_name = 'aris_address'
+    # pumps for the leak rates of the saved ARIS spectra (JSON list of {name, speeds})
+    aris_pumps_name = 'aris_pumps'
     cobold_measurement_folder_name = 'cobold_measurement_folder'
 
     # beam file of the camera panel

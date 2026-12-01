@@ -2,7 +2,6 @@ from __future__ import annotations
 import math
 import traceback
 from datetime import datetime
-from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
@@ -14,7 +13,7 @@ from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QCloseEvent
 from PyQt6.QtWidgets import (
     QSplitter, QWidget, QBoxLayout, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox, QLabel, QPushButton, QComboBox,
-    QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit, QListWidget, QMessageBox
+    QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit, QListWidget, QMessageBox, QTabWidget
 )
 
 
@@ -24,31 +23,27 @@ from Config.StylesConf import Colors
 from Utility.Layouts import TabWidget, VBoxTitleLayout, IndicatorLedButton, FilePath, ConnectionRow
 from Utility.Dialogs import showMessageBox, IPDialog
 from Utility.FileDialogs import selectFolderDialog
+from Utility.ARISAnalysis import SPECIES, LeakGas, Peak, findPeaks, detectLeakGases, leakGasText
 
 from Connection.ARIS import ARISConfig, ARISModel, jsNumber, isDefined
+
+from Windows.MassSpecAnalysis import SavedSpectraVBoxLayout
 
 if TYPE_CHECKING:
     from Windows.Main import MainWindow
 
+# color of the labels of unassigned peaks
+UNASSIGNED_COLOR = '#909090'
 
-class ARISRole(Enum):
-    """User levels of the parameters in the device config of the manufacturer (visible, editable)"""
 
-    USER = 'user'
-    ADVANCED = 'advanced'
-    ADMIN = 'admin'
+def levelAllowed(level: str) -> bool:
+    """
+    If a parameter or chart with this visible/editable level of the device config is shown/editable: the panel always
+    uses the highest user level of dis.exe (admin), only 'none' is never shown/editable
 
-    def allows(self, required: str) -> bool:
-        """
-        If a parameter with this visible/editable level is shown/editable for this user level
-
-        :param required: level of the parameter (e.g. 'none': never)
-        """
-
-        levels = [role.value for role in ARISRole]
-        if required not in levels:
-            return False
-        return levels.index(self.value) >= levels.index(required)
+    :param level: 'user', 'advanced', 'admin' or 'none'
+    """
+    return level in ('user', 'advanced', 'admin')
 
 
 def formatValue(value: object, parameter: dict) -> str:
@@ -480,8 +475,8 @@ class ARISVBoxLayout(QVBoxLayout):
 
 class ARISParametersVBoxLayout(QVBoxLayout):
     """
-    Parameters of the ARIS session like on the web page of dis.exe (from the device config, depending on the user level
-    and the mode)
+    Parameters of the ARIS session like on the web page of dis.exe in the admin user level (from the device config,
+    depending on the mode)
 
     :param aris: panel of the ARIS with the model
     """
@@ -493,17 +488,6 @@ class ARISParametersVBoxLayout(QVBoxLayout):
         self.parameter_widgets: dict[str, QWidget] = {}
         self.shown_mode = None
 
-        self.role_hbox = QHBoxLayout()
-        self.role_hbox.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        self.addLayout(self.role_hbox)
-        self.role_hbox.addWidget(QLabel('User level'))
-        self.combobox_role = QComboBox()
-        self.combobox_role.setToolTip('User level of the parameters (like the login of the dis.exe web page)')
-        for role in ARISRole:
-            self.combobox_role.addItem(role.value, role)
-        self.combobox_role.currentIndexChanged.connect(self.buildParameters)
-        self.role_hbox.addWidget(self.combobox_role)
-
         self.parameter_group_box = QGroupBox('Parameters')
         self.addWidget(self.parameter_group_box)
         self.parameter_grid = QGridLayout()
@@ -512,10 +496,6 @@ class ARISParametersVBoxLayout(QVBoxLayout):
         self.aris.state_updated.connect(self.updateState)
         self.aris.connection_changed.connect(self.buildParameters)
         self.buildParameters()
-
-    def role(self) -> ARISRole:
-        """User level of the combobox"""
-        return self.combobox_role.currentData()
 
     def state(self) -> dict:
         """State of the session (the input before the first update)"""
@@ -538,7 +518,7 @@ class ARISParametersVBoxLayout(QVBoxLayout):
         modes = parameter.get('modes')
         return (
             parameter['type'] != 'chart' and parameter.get('position', 'params') == 'params'
-            and self.role().allows(parameter.get('visible', 'user')) and (not modes or self.mode() in modes)
+            and levelAllowed(parameter.get('visible', 'user')) and (not modes or self.mode() in modes)
         )
 
     def buildParameters(self, *args: object):
@@ -575,7 +555,7 @@ class ARISParametersVBoxLayout(QVBoxLayout):
         """
 
         name = parameter['name']
-        if not self.role().allows(parameter.get('editable', 'none')):
+        if not levelAllowed(parameter.get('editable', 'none')):
             label = QLabel(formatValue(value, parameter))
             label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             return label
@@ -662,15 +642,12 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
     Charts of the device config (spectrum, history, ...) with the species on the peaks and the partial pressures
 
     :param aris: panel of the ARIS with the model
-    :param role_function: returns the user level (charts depend on it)
     """
 
-    def __init__(self, aris: ARISVBoxLayout, role_function: Callable[[], ARISRole], *args, **kwargs):
+    def __init__(self, aris: ARISVBoxLayout, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.aris = aris
-        self.role_function = role_function
         self.charts = [parameter for parameter in aris.model.parameters if parameter['type'] == 'chart'] if aris.model else []
-        self.species_map: dict = aris.model.species_map if aris.model else {}
         self.shown_mode = None
 
         self.options_hbox = QHBoxLayout()
@@ -685,14 +662,24 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
         self.button_log.clicked.connect(self.logChanged)
         self.options_hbox.addWidget(self.button_log)
         self.button_species = IndicatorLedButton('Species', initial_state=True)
-        self.button_species.setToolTip('Names of the species on the peaks (species file of the config)')
+        self.button_species.setToolTip('Names of the species on the detected peaks (species list of Ion Commander, assigned by the nominal mass)')
         self.button_species.clicked.connect(self.updatePlot)
         self.options_hbox.addWidget(self.button_species)
+        leak_colors = ', '.join(f'{gas.title} {gas.color}' for gas in LeakGas)
+        self.button_leak_gases = IndicatorLedButton('Leak gases', initial_state=True)
+        self.button_leak_gases.setToolTip(f'Peaks of the leak test gases in their color ({leak_colors}) and their share of the total pressure.\nThere is always some helium and nitrogen: a leak shows up as an increase of the share.')
+        self.button_leak_gases.clicked.connect(self.updatePlot)
+        self.options_hbox.addWidget(self.button_leak_gases)
+        self.label_leak_gases = QLabel('')
+        self.label_leak_gases.setToolTip('Leak gases whose fingerprint is in the spectrum, with their share of the total pressure (sensitivity corrected)')
+        self.options_hbox.addWidget(self.label_leak_gases)
 
         # zoom like the History: a rectangle or the wheel changes only x, y follows the shown data (from 0)
         self.plot = pg.PlotWidget()
         self.plot.showGrid(x=True, y=True, alpha=0.3)
         self.plot.setMinimumHeight(350)
+        # the values are mbar/u or relative: no SI factor on the axis
+        self.plot.getAxis('left').enableAutoSIPrefix(False)
         self.plot.getViewBox().setMouseMode(pg.ViewBox.RectMode)
         self.plot.setMouseEnabled(x=True, y=False)
         self.plot.setLimits(xMin=0)
@@ -703,7 +690,9 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
         self.plotted: list[tuple[np.ndarray, np.ndarray]] = []
         # the x range is set to all data (from 0) with the next data, afterwards the zoom of the user stays
         self.reset_x_range = True
-        self.species_items: list[tuple[float, pg.TextItem]] = []
+        # labels of the peaks (reused, hidden if not needed) and the shown peaks (for the y range)
+        self.species_items: list[pg.TextItem] = []
+        self.peaks: list[Peak] = []
 
         self.partial_group_box = QGroupBox('Partial pressures')
         self.partial_group_box.setToolTip('Not in dis.exe: share of the counts within mass ± 0.5 times the total pressure')
@@ -712,7 +701,7 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
         self.partial_group_box.setLayout(self.partial_grid)
         self.partial_labels: dict[int, QLabel] = {}
         for index, mass in enumerate(DefaultParams.aris_partial_masses):
-            name = self.species_map.get(str(mass), '')
+            name = SPECIES.get(mass, ('', ''))[0]
             self.partial_grid.addWidget(QLabel(f'{mass} {name}'), index // 3, (index % 3) * 2)
             label = QLabel('-')
             self.partial_grid.addWidget(label, index // 3, (index % 3) * 2 + 1)
@@ -729,12 +718,11 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
         return (self.aris.model.state or self.aris.model.input).get('mode')
 
     def visibleCharts(self) -> list[dict]:
-        """Charts for the user level and the mode"""
+        """Charts for the mode (admin user level)"""
 
-        role = self.role_function()
         return [
             chart for chart in self.charts
-            if role.allows(chart.get('visible', 'user'))
+            if levelAllowed(chart.get('visible', 'user'))
             and (not chart.get('modes') or self.mode() in chart['modes'])
         ]
 
@@ -767,18 +755,13 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
         for curve in self.curves:
             self.plot.removeItem(curve)
         self.curves = []
-        for _, item in self.species_items:
-            self.plot.removeItem(item)
-        self.species_items = []
+        for item in self.species_items:
+            item.hide()
+        self.peaks = []
         if chart is None:
             return
         self.plot.setLabel('bottom', chart['xAxis'].get('displayName', ''))
         self.plot.setLabel('left', chart['yAxis'].get('displayName', ''))
-        if chart['xAxis'].get('name') == 'windowFn2':
-            for mass, name in self.species_map.items():
-                item = pg.TextItem(f'{mass}\n{name}', color=pg.getConfigOption('foreground'), anchor=(0.5, 1))
-                self.plot.addItem(item, ignoreBounds=True)
-                self.species_items.append((float(mass), item))
         # a new chart shows all its data again (from 0)
         self.reset_x_range = True
         self.updatePlot()
@@ -800,7 +783,7 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
         if not shown.size:
             return
         # room above the peaks for the species labels
-        top = 1.25 if self.species_items and self.button_species.value() else 1.05
+        top = 1.4 if self.peaks and self.button_species.value() else 1.05
         if self.button_log.value():
             positive = shown[shown > 0]
             if positive.size:
@@ -849,7 +832,6 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
         positive = [y[y > 0] for _, _, y in curves]
         positive = np.concatenate(positive) if positive else np.array([])
         floor = positive.min() / 2 if positive.size else 1E-6
-        top_y = np.nan
         self.plotted = []
         for curve, (series, x, y) in zip(self.curves, curves):
             y = np.where(np.isfinite(y), y, np.nan)
@@ -864,25 +846,58 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
             else:
                 curve.setData(x, y, connect='finite')
             self.plotted.append((x, y))
-            if np.any(np.isfinite(y)):
-                top_y = np.nanmax([top_y, np.nanmax(y)])
         x_max = max((np.nanmax(x) for x, _ in self.plotted if len(x)), default=0)
         if self.reset_x_range and x_max > 0:
             self.reset_x_range = False
             self.plot.setXRange(0, x_max, padding=0)
         self.updateYRange()
 
-        # species labels on the peaks of the first series
-        if self.species_items and curves:
+        self.updateSpeciesLabels(chart, curves)
+
+    def updateSpeciesLabels(self, chart: dict, curves: list[tuple[dict, np.ndarray, np.ndarray]]):
+        """
+        Species labels on the detected peaks of the first series (only for the mass axis): all assigned peaks above
+        3E-3 of the highest, peaks of the leak gases in their color, and the leak gases found in the spectrum
+
+        :param chart: shown chart
+        :param curves: (series, x, y) of the chart
+        """
+
+        self.peaks = []
+        found = {}
+        if chart['xAxis'].get('name') == 'windowFn2' and curves:
             _, x, y = curves[0]
-            for mass, item in self.species_items:
-                inside = (x > mass - 0.5) & (x < mass + 0.5) & np.isfinite(y)
-                height = np.nanmax(y[inside]) if np.any(inside) else np.nan
-                peak = np.isfinite(height) and height > 0 and (log or height >= 0.01 * top_y)
-                visible = bool(self.button_species.value() and peak)
-                item.setVisible(visible)
-                if visible:
-                    item.setPos(mass, np.log10(height) if log else height)
+            peaks = findPeaks(x, np.nan_to_num(y))
+            found = detectLeakGases(peaks, x, np.nan_to_num(y))
+            if peaks:
+                top = max(peak.height for peak in peaks)
+                self.peaks = [
+                    peak for peak in peaks
+                    if (peak.certain and (peak.height >= 3E-3 * top or peak.leak_gas is not None)) or peak.height >= 1E-2 * top
+                ]
+        leak_gases = self.button_leak_gases.value()
+        self.label_leak_gases.setText(f'Leak gases: {leakGasText(found)}' if leak_gases and chart['xAxis'].get('name') == 'windowFn2' else '')
+
+        shown = self.peaks if self.button_species.value() else []
+        log = self.button_log.value()
+        while len(self.species_items) < len(shown):
+            item = pg.TextItem('', anchor=(0, 0.5), angle=90)
+            self.plot.addItem(item, ignoreBounds=True)
+            self.species_items.append(item)
+        for item, peak in zip(self.species_items, shown):
+            if leak_gases and peak.leak_gas is not None:
+                color = peak.leak_gas.color
+            elif not peak.certain or peak.nominal not in SPECIES:
+                color = UNASSIGNED_COLOR
+            else:
+                color = pg.getConfigOption('foreground')
+            item.setText(peak.label)
+            item.setColor(color)
+            item.setToolTip(f'{peak.mass:.2f} u: {peak.candidates}')
+            item.setPos(peak.mass, np.log10(peak.height) if log else peak.height)
+            item.show()
+        for item in self.species_items[len(shown):]:
+            item.hide()
 
     def updatePartialPressures(self):
         """Partial pressures from the shown spectrum and the total pressure (not in dis.exe)"""
@@ -927,7 +942,7 @@ class MassSpecWindow(TabWidget):
         self.aris_vbox.setBodyLayout(self.aris_group_vbox)
         self.aris_vbox_parent.setLayout(self.aris_vbox)
 
-        # parameters (created before the charts, they depend on its user level)
+        # parameters
         self.parameters_vbox = VBoxTitleLayout('ARIS Parameters', parent=self, popout_enable=True)
         self.parameters_group_vbox = ARISParametersVBoxLayout(self.aris_group_vbox)
         self.parameters_group_vbox.addStretch(1)
@@ -935,12 +950,25 @@ class MassSpecWindow(TabWidget):
         self.parameters_vbox.setBodyLayout(self.parameters_group_vbox)
         self.parameters_vbox_parent.setLayout(self.parameters_vbox)
 
-        # charts
+        # charts: live spectrum and the saved spectra (analysis, leak rates)
         self.spectrum_vbox = VBoxTitleLayout('Spectrum', parent=self, popout_enable=True)
-        self.spectrum_group_vbox = ARISSpectrumVBoxLayout(self.aris_group_vbox, self.parameters_group_vbox.role)
-        self.parameters_group_vbox.combobox_role.currentIndexChanged.connect(self.spectrum_group_vbox.updateCharts)
+        self.spectrum_group_vbox = ARISSpectrumVBoxLayout(self.aris_group_vbox)
+        self.saved_spectra_vbox = SavedSpectraVBoxLayout(lambda: self.aris_group_vbox.model.save_folder if self.aris_group_vbox.model else None)
+        self.spectrum_tabs = QTabWidget()
+        live_widget = QWidget()
+        live_widget.setLayout(self.spectrum_group_vbox)
+        self.spectrum_tabs.addTab(live_widget, 'Live')
+        saved_widget = QWidget()
+        saved_widget.setLayout(self.saved_spectra_vbox)
+        self.spectrum_tabs.addTab(saved_widget, 'Saved spectra')
+        self.spectrum_tabs.setTabToolTip(1, 'Saved spectra of a folder: overlay, difference to a baseline, partial pressures and leak rates')
+        # new save files are listed when the tab is shown
+        self.spectrum_tabs.currentChanged.connect(lambda index: self.saved_spectra_vbox.loadFolder() if index == 1 else None)
+        spectrum_body = QVBoxLayout()
+        spectrum_body.setContentsMargins(0, 0, 0, 0)
+        spectrum_body.addWidget(self.spectrum_tabs)
         self.spectrum_vbox_parent = QWidget(self)
-        self.spectrum_vbox.setBodyLayout(self.spectrum_group_vbox)
+        self.spectrum_vbox.setBodyLayout(spectrum_body)
         self.spectrum_vbox_parent.setLayout(self.spectrum_vbox)
 
         self.splitter.addWidget(self.aris_vbox_parent)
