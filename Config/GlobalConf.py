@@ -136,6 +136,9 @@ class DefaultParams:
     # ARIS parameters (only the config files of the manufacturer's software are read)
     aris_folder = 'C:\\Users\\AG_WI\\Desktop\\ARIS\\DIS\\ARIS'
     aris_config_file = 'devcfg\\ARIS_3-C-01-3.json'
+    # standard address of our ARIS (as in the device config of dis.exe), can be changed in the panel
+    aris_ip = (192, 168, 15, 7)
+    aris_port = 12888
     aris_spectrum_size = 1024
     aris_reply_id = 20
     # masses of the partial pressures in the Mass Spec tab
@@ -209,6 +212,8 @@ class DefaultParams:
         'cobold_new_command': ('CoboldPC', 'CoboldPC command to prepare a measurement ({lmf}, {comment})', '', None, None),
         'cobold_save_command': ('CoboldPC', 'Optional CoboldPC command after stopping ({dcf}, {lmf}), empty: none', '', None, None),
         'aris_folder': ('ARIS', 'Folder of dis.exe (only the device config, the species and the pressure maps are read)', '', None, None),
+        'aris_ip': ('ARIS', 'Default IP address of the ARIS (standard: 192.168.15.7)', '', None, None),
+        'aris_port': ('ARIS', 'Default UDP port of the ARIS (standard: 12888)', '', 1, 65535),
         'aris_config_file': ('ARIS', 'Device config of the manufacturer, relative to the folder of dis.exe', '', None, None),
     }
 
@@ -332,7 +337,7 @@ class GlobalConf:
     title = 'Ion Commander'
 
     # version (only set here)
-    version = '0.1.183'
+    version = '0.1.184'
     # lines bottom right of the splash screen (right aligned, the first one bigger)
     splash_signature = ('Alexander Redl', 'redl@iap.tuwien.ac.at')
 
@@ -365,6 +370,8 @@ class GlobalConf:
     connection_delay_stage_name = 'connection_delay_stage'
     connection_aris_name = 'connection_aris'
     aris_save_folder_name = 'aris_save_folder'
+    # address chosen in the ARIS panel ("ip:port", empty: DefaultParams)
+    aris_address_name = 'aris_address'
     cobold_measurement_folder_name = 'cobold_measurement_folder'
 
     # beam file of the camera panel

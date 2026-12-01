@@ -14,7 +14,7 @@ from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QCloseEvent
 from PyQt6.QtWidgets import (
     QSplitter, QWidget, QBoxLayout, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox, QLabel, QPushButton, QComboBox,
-    QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit, QCheckBox, QListWidget, QMessageBox
+    QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit, QListWidget, QMessageBox
 )
 
 
@@ -22,7 +22,7 @@ from Config.GlobalConf import GlobalConf, DefaultParams
 from Config.StylesConf import Colors
 
 from Utility.Layouts import TabWidget, VBoxTitleLayout, IndicatorLedButton, FilePath, ConnectionRow
-from Utility.Dialogs import showMessageBox
+from Utility.Dialogs import showMessageBox, IPDialog
 from Utility.FileDialogs import selectFolderDialog
 
 from Connection.ARIS import ARISConfig, ARISModel, jsNumber, isDefined
@@ -95,8 +95,8 @@ class ARISVBoxLayout(QVBoxLayout):
     state_updated = pyqtSignal()
     # pressure from the count rate in mbar (nan: no measurement, None: not connected)
     pressure_changed = pyqtSignal(object)
-    # read only switched: True if commands are sent
-    control_changed = pyqtSignal(bool)
+    # connected or disconnected: True if connected (commands and parameters are sent)
+    connection_changed = pyqtSignal(bool)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -104,11 +104,14 @@ class ARISVBoxLayout(QVBoxLayout):
         self.connected = False
         self.shown_messages = 0
         self.last_error = ''
+        # returns (name, pressure in mbar) of the gauges of the pressure panel for the init dialog, set by the main window
+        self.pressures_function: Callable[[], list[tuple[str, float]]] | None = None
 
+        self.ip, self.port = self.savedAddress()
         self.model: ARISModel | None = None
         self.config_error = ''
         try:
-            self.model = ARISModel(ARISConfig(), self.savedFolder(), read_only=True)
+            self.model = ARISModel(ARISConfig(), self.savedFolder(), (self.ipText(), self.port))
         except (OSError, ValueError, KeyError) as error:
             self.config_error = f'The device config of the manufacturer could not be read: {error}'
             GlobalConf.logger.error(f'ARIS: {self.config_error}')
@@ -124,24 +127,20 @@ class ARISVBoxLayout(QVBoxLayout):
         self.connection_grid = QGridLayout()
         self.connection_group_box.setLayout(self.connection_grid)
 
-        self.connection_row = ConnectionRow('the ARIS', self.manualConnect)
+        self.connection_row = ConnectionRow('the ARIS', self.manualConnect, settings=self.connectionPreferences)
         self.connection_row.indicator.setToolTip('Green if the ARIS answers')
         self.connection_row.button.setToolTip('Connect to / disconnect from the ARIS (dis.exe must be closed, it uses the same port)')
-        address = f'{self.model.aris_config.ip}:{self.model.aris_config.port}' if self.model is not None else '-'
-        self.label_address = QLabel(address)
-        self.label_address.setToolTip('IP address and port of the ARIS (from the device config of the manufacturer)')
+        self.connection_row.button_settings.setToolTip(f'Set IP address and port of the ARIS (standard: {DefaultParams.toString(DefaultParams.aris_ip)}:{DefaultParams.aris_port})')
+        self.label_address = QLabel(f'{self.ipText()}:{self.port}')
+        self.label_address.setToolTip('IP address and port of the ARIS (change it with the settings button)')
         self.connection_grid.addWidget(self.connection_row.label, 0, 0)
         self.connection_grid.addWidget(self.connection_row.indicator, 0, 1)
         self.connection_grid.addWidget(self.label_address, 0, 2)
         self.connection_grid.addWidget(self.connection_row.button, 0, 3)
-        self.connection_grid.addWidget(self.connection_row.status, 0, 4)
-        self.connection_grid.addWidget(self.connection_row.reading_age, 0, 5)
-        self.connection_grid.setColumnStretch(4, 1)
-
-        self.button_read_only = IndicatorLedButton('Read only', initial_state=True)
-        self.button_read_only.setToolTip('Read only: only the parameters and the spectrum are read, no commands or parameters are sent to the ARIS (saving is still possible)')
-        self.button_read_only.clicked.connect(self.readOnlyClicked)
-        self.connection_grid.addWidget(self.button_read_only, 1, 0, 1, 4)
+        self.connection_grid.addWidget(self.connection_row.button_settings, 0, 4)
+        self.connection_grid.addWidget(self.connection_row.status, 0, 5)
+        self.connection_grid.addWidget(self.connection_row.reading_age, 0, 6)
+        self.connection_grid.setColumnStretch(5, 1)
 
         # Device
         self.device_group_box = QGroupBox('Device')
@@ -179,7 +178,7 @@ class ARISVBoxLayout(QVBoxLayout):
         self.button_clear.setToolTip('Clears the spectrum, the history and the messages')
         self.button_clear.clicked.connect(lambda: self.run('Clear', self.model.clear))
         self.button_save = QPushButton('Save')
-        self.button_save.setToolTip('Saves the session into the save folder (same format as dis.exe), also in read only mode')
+        self.button_save.setToolTip('Saves the session into the save folder (same format as dis.exe)')
         self.button_save.clicked.connect(self.save)
         self.button_shutdown = QPushButton('Shutdown')
         self.button_shutdown.setToolTip('Stops the measurement and switches off the high voltages and the filament')
@@ -230,10 +229,42 @@ class ARISVBoxLayout(QVBoxLayout):
         folder = GlobalConf.settings.value(GlobalConf.aris_save_folder_name, defaultValue='', type=str)
         return Path(folder) if folder else None
 
+    @staticmethod
+    def savedAddress() -> tuple[tuple[int, int, int, int], int]:
+        """Returns the address chosen in the panel (IP, port), the default address of the preferences if there is none"""
+
+        text = GlobalConf.settings.value(GlobalConf.aris_address_name, defaultValue='', type=str)
+        try:
+            ip_text, port_text = text.split(':')
+            ip = tuple(int(part) for part in ip_text.split('.'))
+            if len(ip) == 4:
+                return ip, int(port_text)
+        except ValueError:
+            pass
+        return tuple(DefaultParams.aris_ip), int(DefaultParams.aris_port)
+
+    def ipText(self) -> str:
+        """IP address as text, e.g. "192.168.15.7" """
+        return '.'.join(str(part) for part in self.ip)
+
+    def connectionPreferences(self):
+        """Dialog for the IP address and the port of the ARIS (only while not connected)"""
+
+        if self.connected:
+            return
+        ip_dialog = IPDialog(ip=self.ip, port=self.port, info=f'the ARIS (standard: {DefaultParams.toString(DefaultParams.aris_ip)}:{DefaultParams.aris_port})')
+        ip_dialog.exec()
+        self.ip = ip_dialog.getIP()
+        self.port = ip_dialog.getPort()
+        GlobalConf.settings.setValue(GlobalConf.aris_address_name, f'{self.ipText()}:{self.port}')
+        self.label_address.setText(f'{self.ipText()}:{self.port}')
+        if self.model is not None:
+            self.model.device.address = (self.ipText(), self.port)
+
     @property
     def control(self) -> bool:
-        """If commands and parameters are sent (connected and not read only)"""
-        return self.connected and not self.model.device.read_only
+        """If commands and parameters are sent (connected)"""
+        return self.connected
 
     def manualConnect(self):
         """Connect/disconnect button pressed by the user"""
@@ -270,9 +301,10 @@ class ARISVBoxLayout(QVBoxLayout):
         self.update_timer.start()
         self.refresh()
         self.state_updated.emit()
+        self.connection_changed.emit(True)
 
     def closeConnection(self):
-        """Stops a running measurement (not in read only mode) and releases the port, the ARIS stays initialized"""
+        """Stops a running measurement and releases the port, the ARIS stays initialized"""
 
         self.update_timer.stop()
         if self.model is None or not self.connected:
@@ -295,23 +327,7 @@ class ARISVBoxLayout(QVBoxLayout):
         self.pressure_changed.emit(None)
         self.refresh()
         self.state_updated.emit()
-
-    def setReadOnly(self, read_only: bool):
-        """
-        Switches the read only mode
-
-        :param read_only: only GET_PARA and GET_SPECTRUM are sent
-        """
-
-        self.button_read_only.indicator_led.setValue(read_only)
-        if self.model is not None:
-            self.model.device.read_only = read_only
-        self.refresh()
-        self.control_changed.emit(self.control)
-
-    def readOnlyClicked(self):
-        """Read only switch clicked"""
-        self.setReadOnly(self.button_read_only.value())
+        self.connection_changed.emit(False)
 
     def updateLoop(self):
         """One update of the model (non blocking UDP), errors are logged once"""
@@ -345,12 +361,12 @@ class ARISVBoxLayout(QVBoxLayout):
     def init(self):
         """Initializes the ARIS after asking (high voltages and filament)"""
 
-        state = self.model.state or {}
-        pirani = state.get('piraniPressure', float('nan'))
-        sem = jsNumber(state.get('uSemTarget'))
-        drift_tube = jsNumber(state.get('u0'))
-        emission = jsNumber(state.get('ieTarget'))
-        text = f'Init switches on the high voltages (SEM up to {sem:.0f} V, drift tube {drift_tube:.0f} V) and the filament (emission {emission:g} µA, {state.get("rangeMode")}).\n\nThe pressure must be below 1E-4 mbar (Pirani reading now: {pirani}, a raw value of the ARIS without unit, not mbar).\n\nInitialize?'
+        pressures = self.pressures_function() if self.pressures_function is not None else []
+        lines = [f'{name}: {pressure:.2E} mbar' if pressure > 0 else f'{name}: no reading' for name, pressure in pressures]
+        text = 'Check that the pressure at the ARIS is below 1E-4 mbar before the Init (high voltages and filament on).'
+        if lines:
+            text += '\n\nPressures now:\n' + '\n'.join(lines)
+        text += f'\n\nInitialize in "{(self.model.state or {}).get("rangeMode", "-")}"?'
         answer = QMessageBox.question(None, 'Initialize ARIS', text)
         if answer == QMessageBox.StandardButton.Yes:
             self.run('Init', self.model.init)
@@ -363,7 +379,7 @@ class ARISVBoxLayout(QVBoxLayout):
             self.run('Shutdown', self.model.shutdown)
 
     def save(self):
-        """Saves the session with the next update (also in read only mode, it only writes a file)"""
+        """Saves the session with the next update"""
 
         if self.connected:
             self.model.save()
@@ -437,6 +453,7 @@ class ARISVBoxLayout(QVBoxLayout):
         for button, enable in enabled.items():
             button.setEnabled(enable and self.control)
         self.button_save.setEnabled(self.connected)
+        self.connection_row.button_settings.setEnabled(not self.connected)
 
         if state is None:
             return
@@ -493,7 +510,7 @@ class ARISParametersVBoxLayout(QVBoxLayout):
         self.parameter_group_box.setLayout(self.parameter_grid)
 
         self.aris.state_updated.connect(self.updateState)
-        self.aris.control_changed.connect(self.buildParameters)
+        self.aris.connection_changed.connect(self.buildParameters)
         self.buildParameters()
 
     def role(self) -> ARISRole:
@@ -660,24 +677,32 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
         self.options_hbox.setAlignment(Qt.AlignmentFlag.AlignLeft)
         self.addLayout(self.options_hbox)
         self.combobox_chart = QComboBox()
-        self.combobox_chart.setToolTip('Chart of the device config')
+        self.combobox_chart.setToolTip('Chart of the device config (only shown if there is more than one for the mode)')
         self.combobox_chart.currentIndexChanged.connect(self.chartChanged)
         self.options_hbox.addWidget(self.combobox_chart)
-        self.checkbox_log = QCheckBox('log y')
-        self.checkbox_log.setToolTip('Logarithmic y axis')
-        self.checkbox_log.toggled.connect(self.logChanged)
-        self.options_hbox.addWidget(self.checkbox_log)
-        self.checkbox_species = QCheckBox('Species')
-        self.checkbox_species.setToolTip('Names of the species on the peaks (species file of the config)')
-        self.checkbox_species.setChecked(True)
-        self.checkbox_species.toggled.connect(self.updatePlot)
-        self.options_hbox.addWidget(self.checkbox_species)
+        self.button_log = IndicatorLedButton('log y')
+        self.button_log.setToolTip('Logarithmic y axis')
+        self.button_log.clicked.connect(self.logChanged)
+        self.options_hbox.addWidget(self.button_log)
+        self.button_species = IndicatorLedButton('Species', initial_state=True)
+        self.button_species.setToolTip('Names of the species on the peaks (species file of the config)')
+        self.button_species.clicked.connect(self.updatePlot)
+        self.options_hbox.addWidget(self.button_species)
 
+        # zoom like the History: a rectangle or the wheel changes only x, y follows the shown data (from 0)
         self.plot = pg.PlotWidget()
         self.plot.showGrid(x=True, y=True, alpha=0.3)
         self.plot.setMinimumHeight(350)
+        self.plot.getViewBox().setMouseMode(pg.ViewBox.RectMode)
+        self.plot.setMouseEnabled(x=True, y=False)
+        self.plot.setLimits(xMin=0)
+        self.plot.getViewBox().sigXRangeChanged.connect(self.updateYRange)
         self.addWidget(self.plot, stretch=1)
         self.curves: list[pg.PlotDataItem] = []
+        # (x, y) of the drawn curves for the y range
+        self.plotted: list[tuple[np.ndarray, np.ndarray]] = []
+        # the x range is set to all data (from 0) with the next data, afterwards the zoom of the user stays
+        self.reset_x_range = True
         self.species_items: list[tuple[float, pg.TextItem]] = []
 
         self.partial_group_box = QGroupBox('Partial pressures')
@@ -725,6 +750,8 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
         index = self.combobox_chart.findText(current)
         self.combobox_chart.setCurrentIndex(max(index, 0))
         self.combobox_chart.blockSignals(False)
+        # nothing to choose with one chart (the name is the label of the y axis)
+        self.combobox_chart.setVisible(self.combobox_chart.count() > 1)
         self.chartChanged()
 
     def currentChart(self) -> dict | None:
@@ -752,17 +779,35 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
                 item = pg.TextItem(f'{mass}\n{name}', color=pg.getConfigOption('foreground'), anchor=(0.5, 1))
                 self.plot.addItem(item, ignoreBounds=True)
                 self.species_items.append((float(mass), item))
+        # a new chart shows all its data again (from 0)
+        self.reset_x_range = True
         self.updatePlot()
 
-    def logChanged(self, state: bool):
-        """
-        Logarithmic y axis
+    def logChanged(self):
+        """Logarithmic y axis switched"""
 
-        :param state: log on
-        """
-
-        self.plot.setLogMode(y=state)
+        self.plot.setLogMode(y=self.button_log.value())
         self.updatePlot()
+
+    def updateYRange(self, *args: object):
+        """y range of the data in the shown x range: from 0 (linear) or the smallest shown value (log) to the maximum"""
+
+        view_box = self.plot.getViewBox()
+        view_box.disableAutoRange(axis=pg.ViewBox.YAxis)
+        x_min, x_max = view_box.viewRange()[0]
+        shown = [y[(x >= x_min) & (x <= x_max) & np.isfinite(y)] for x, y in self.plotted]
+        shown = np.concatenate(shown) if shown else np.array([])
+        if not shown.size:
+            return
+        # room above the peaks for the species labels
+        top = 1.25 if self.species_items and self.button_species.value() else 1.05
+        if self.button_log.value():
+            positive = shown[shown > 0]
+            if positive.size:
+                low, high = np.log10(positive.min()), np.log10(positive.max())
+                self.plot.setYRange(low, high + (high - low) * (top - 1) + 0.1, padding=0)
+        elif shown.max() > 0:
+            self.plot.setYRange(0, shown.max() * top, padding=0)
 
     def updateState(self):
         """New state of the model: charts (if the mode changed), plot and partial pressures"""
@@ -798,20 +843,34 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
             self.curves.append(self.plot.plot(pen=pg.mkPen(color, width=1.2)))
         while len(self.curves) > len(curves):
             self.plot.removeItem(self.curves.pop())
-        log = self.checkbox_log.isChecked()
+        log = self.button_log.value()
+        # log: points without counts (<= 0) can not be shown, lines connect the other points and bars start at half of
+        # the smallest value
+        positive = [y[y > 0] for _, _, y in curves]
+        positive = np.concatenate(positive) if positive else np.array([])
+        floor = positive.min() / 2 if positive.size else 1E-6
         top_y = np.nan
+        self.plotted = []
         for curve, (series, x, y) in zip(self.curves, curves):
-            if log:
-                y = np.where(y > 0, y, np.nan)
-            else:
-                y = np.where(np.isfinite(y), y, np.nan)
+            y = np.where(np.isfinite(y), y, np.nan)
+            if log and series.get('type') == 'bar':
+                y = np.where(y > 0, y, floor)
+            elif log:
+                x, y = x[y > 0], y[y > 0]
             if series.get('type') == 'bar':
                 edges = np.append(x - 0.5, x[-1] + 0.5) if len(x) else x
-                curve.setData(edges, np.nan_to_num(y), stepMode='center', fillLevel=0, brush=(0, 174, 255, 80))
+                fill_level = np.log10(floor) if log else 0
+                curve.setData(edges, np.nan_to_num(y), stepMode='center', fillLevel=fill_level, brush=(0, 174, 255, 80))
             else:
                 curve.setData(x, y, connect='finite')
+            self.plotted.append((x, y))
             if np.any(np.isfinite(y)):
                 top_y = np.nanmax([top_y, np.nanmax(y)])
+        x_max = max((np.nanmax(x) for x, _ in self.plotted if len(x)), default=0)
+        if self.reset_x_range and x_max > 0:
+            self.reset_x_range = False
+            self.plot.setXRange(0, x_max, padding=0)
+        self.updateYRange()
 
         # species labels on the peaks of the first series
         if self.species_items and curves:
@@ -820,7 +879,7 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
                 inside = (x > mass - 0.5) & (x < mass + 0.5) & np.isfinite(y)
                 height = np.nanmax(y[inside]) if np.any(inside) else np.nan
                 peak = np.isfinite(height) and height > 0 and (log or height >= 0.01 * top_y)
-                visible = bool(self.checkbox_species.isChecked() and peak)
+                visible = bool(self.button_species.value() and peak)
                 item.setVisible(visible)
                 if visible:
                     item.setPos(mass, np.log10(height) if log else height)

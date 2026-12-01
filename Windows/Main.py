@@ -87,6 +87,7 @@ class MainWindow(QMainWindow):
         self.addTab(self.mass_spec_window, 'Mass Spec', 'ARIS mass spectrometer: spectrum, measurement and parameters (direct connection, dis.exe must be closed)')
         pressure_vbox = self.control_window.pressure_group_vbox
         self.mass_spec_window.aris_group_vbox.pressure_changed.connect(pressure_vbox.setARISPressure)
+        self.mass_spec_window.aris_group_vbox.pressures_function = pressure_vbox.currentPressures
 
         # Add measure tab (CoboldPC), disabled for now (the COBOLD device of the CommandServer below too)
         # self.measure_window = MeasureWindow(self, metadata_function=self.deviceSettings)

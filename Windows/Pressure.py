@@ -1308,6 +1308,10 @@ class PressureVBoxLayout(QVBoxLayout):
                 self._setGaugeName(gauge, name)
                 self._gaugesChanged(old_name, name)
 
+    def currentPressures(self) -> list[tuple[str, float]]:
+        """Returns (name, pressure in mbar) of all gauges in the order of the panel, 0 if there is no reading"""
+        return [(gauge.name, gauge.pressure_widget.pressure) for gauge in self.allGauges()]
+
     def setARISPressure(self, pressure: float | None):
         """
         Shows the total pressure of the ARIS

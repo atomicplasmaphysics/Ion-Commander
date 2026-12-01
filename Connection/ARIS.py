@@ -32,11 +32,6 @@ class ARISCommand(IntEnum):
     SET_PARA = 31
     GET_PARA = 41
 
-    @property
-    def reads_only(self) -> bool:
-        """If the command only reads (allowed in read only mode)"""
-        return self in (ARISCommand.GET_PARA, ARISCommand.GET_SPECTRUM)
-
 
 class _Undefined:
     """JavaScript undefined (properties with it are left out by JSON.stringify, null is None)"""
@@ -619,12 +614,11 @@ class ARISDevice:
     replies like the message events of the client).
 
     :param config: normalized device config (ARISConfig.sessionConfig()['device'])
-    :param read_only: only GET_PARA and GET_SPECTRUM are sent, all other commands are dropped (and logged)
+    :param address: (IP, port) of the device, None: the one of the config
     """
 
-    def __init__(self, config: dict, read_only: bool = False):
+    def __init__(self, config: dict, address: tuple[str, int] | None = None):
         self.config = config
-        self.read_only = read_only
         self.firmware_version = [0, 0, 0, 0]
         self.running = False
         self.device_state = 'unknown'
@@ -635,11 +629,11 @@ class ARISDevice:
         self.error: str | None = None
         self.connection_timeout = config.get('connectionTimeout', 5000)
         self.mc_hash_number = hashToInt32(config['mcHash'])
-        self.address = (config['ip'], config['remotePort'])
+        self.address = address if address is not None else (config['ip'], config['remotePort'])
         self.socket: socket.socket | None = None
         self.temp_data: list = [UNDEFINED] * SPECTRUM_SIZE
         self.last_response_time = nowMs()
-        self.sent: list[tuple[float, str, bool]] = []
+        self.sent: list[tuple[float, str]] = []
         self.received: dict[int, int] = {}
         for parameter in config['params']:
             value = parameter.get('defaultValue', 0)
@@ -668,12 +662,10 @@ class ARISDevice:
             self.socket = None
 
     def send(self, data: bytes):
-        """Sends a packet (in read only mode only GET_PARA and GET_SPECTRUM), the last 200 are kept in sent"""
-        command = ARISCommand(data[0])
-        allowed = not self.read_only or command.reads_only
-        self.sent.append((_time(), command.name, allowed))
+        """Sends a packet, the names of the last 200 commands are kept in sent"""
+        self.sent.append((_time(), ARISCommand(data[0]).name))
         del self.sent[:-200]
-        if not allowed or self.socket is None:
+        if self.socket is None:
             return
         try:
             self.socket.sendto(data, self.address)
@@ -940,14 +932,14 @@ class ARISModel:
 
     :param config: device config of the manufacturer
     :param save_folder: folder of the save files (default: saveFileFolder of the config relative to the dis.exe folder)
-    :param read_only: the device only sends GET_PARA/GET_SPECTRUM
+    :param address: (IP, port) of the device, None: the one of the config (the config in the save files is not changed)
     """
 
-    def __init__(self, config: ARISConfig, save_folder: Path | str | None = None, read_only: bool = False):
+    def __init__(self, config: ARISConfig, save_folder: Path | str | None = None, address: tuple[str, int] | None = None):
         self.aris_config = config
         self.config = config.sessionConfig()
         self.parameters: list = self.config['parameters']
-        self.device = ARISDevice(self.config['device'], read_only)
+        self.device = ARISDevice(self.config['device'], address)
         self.local_directory = config.folder
         if save_folder is None and jsTruthy(self.config.get('saveFileFolder')):
             save_folder = config.base_folder / self.config['saveFileFolder']
@@ -1568,7 +1560,7 @@ def selfTest(original_file: Path | str | None = Path(DefaultParams.aris_folder) 
     """
 
     config = ARISConfig()
-    model = ARISModel(config, save_folder=None, read_only=True)
+    model = ARISModel(config, save_folder=None)
     model.process(0)
     hardware = model.device.hardware_values
     init = {p['name']: hardware[p['name']] for p in model.device.config['params'] if p['kind'] in ('hwInit', 'hwPid')}
@@ -1613,12 +1605,10 @@ def selfTest(original_file: Path | str | None = Path(DefaultParams.aris_folder) 
     print('ARIS self test passed')
 
 
-def main(control: bool = False) -> int:
+def main() -> int:
     """
     Self test without the device, then the Mass Spec tab in its own window connected to the ARIS (dis.exe must be
     closed, it uses the same port). Uncaught exceptions are printed instead of closing the window.
-
-    :param control: send commands and parameters (Init, Start, Stop, ...), otherwise read only
     """
 
     # imported here: the Mass Spec tab imports this module
@@ -1635,7 +1625,6 @@ def main(control: bool = False) -> int:
     window.setWindowTitle('ARIS test')
     window.resize(1600, 900)
     aris = window.aris_group_vbox
-    aris.setReadOnly(not control)
     if not aris.connected:
         aris.connect()
     window.show()
