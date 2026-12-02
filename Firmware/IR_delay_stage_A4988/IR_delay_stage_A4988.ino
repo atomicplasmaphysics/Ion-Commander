@@ -1,3 +1,4 @@
+#include <ctype.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -6,9 +7,12 @@
 
 // using the A4988 with 100R testing-resistors
 // NEMA   (Model. Nr  )  Rated   Vref
-// NEMA8  (8HS11-0204S)  0.2 A   0.16 V
+// NEMA8  (8HS11-0204S)  0.20 A  0.16 V
 // NEMA11 (11HS20-0674S) 0.67 A  0.54 V
-// NEMA14 (14HS20-1504S) 1.5 A   0.8 V (1 A); 1.2 V (1.5 A)
+// NEMA14 (14HS20-1504S) 1.50 A  0.8 V (1 A); 1.2 V (1.5 A)
+
+// ---------- Serial ----------
+const uint32_t SERIAL_BAUD = 115200;    // USB serial to the PC
 
 // ---------- Pin assignment ----------
 const uint8_t PIN_DIR    = 2;
@@ -189,6 +193,9 @@ void processCommand(char* line) {
   char original[100];
   strncpy(original, line, sizeof(original) - 1);
   original[sizeof(original) - 1] = '\0';
+
+  // Commands are case-insensitive: parse in uppercase, but echo the line as received.
+  for (char* p = line; *p; ++p) *p = toupper((unsigned char)*p);
 
   char* cmd = strtok(line, " \t");
   char* arg = strtok(NULL, " \t");
@@ -433,7 +440,7 @@ void setup() {
   digitalWrite(PIN_ENABLE, HIGH);
   setModePins();
 
-  Serial.begin(115200);
+  Serial.begin(SERIAL_BAUD);
 }
 
 void loop() {

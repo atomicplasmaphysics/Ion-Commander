@@ -1,16 +1,22 @@
+#include <ctype.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
 
+// using the TMC2209 over UART (library TMCStepper): PDN_UART to RX directly and to TX via 1k, MS1/MS2 to GND
 #include <TMCStepper.h>
 
 
-// using the TMC2209 over UART (library TMCStepper): PDN_UART to RX directly and to TX via 1k, MS1/MS2 to GND
-// NEMA   (Model. Nr  )  Rated   RUN_CURRENT_MA
-// NEMA8  (8HS11-0204S)  0.2 A   150
-// NEMA11 (11HS20-0674S) 0.67 A  500
-// NEMA14 (14HS20-1504S) 1.5 A   1000
+// using the TMC2209 with 11R testing-resistors.
+// !MAKE SURE TO SET THE "RUN_CURRENT_MA" VARIABLE MOTOR-SPECIFIC AND TO ADJUST THE POTI!
+// NEMA   (Model. Nr  )  Rated   RUN_CURRENT_MA  Pot Vref
+// NEMA8  (8HS11-0204S)  0.20 A  150             0.21 V
+// NEMA11 (11HS20-0674S) 0.67 A  500             0.71 V
+// NEMA14 (14HS20-1504S) 1.50 A  1000            1.41 V
+
+// ---------- Serial ----------
+const uint32_t SERIAL_BAUD = 115200;    // USB serial to the PC
 
 // ---------- Pin assignment ----------
 const uint8_t PIN_DIR     = 2;
@@ -239,6 +245,9 @@ void processCommand(char* line) {
   char original[100];
   strncpy(original, line, sizeof(original) - 1);
   original[sizeof(original) - 1] = '\0';
+
+  // Commands are case-insensitive: parse in uppercase, but echo the line as received.
+  for (char* p = line; *p; ++p) *p = toupper((unsigned char)*p);
 
   char* cmd = strtok(line, " \t");
   char* arg = strtok(NULL, " \t");
@@ -485,7 +494,7 @@ void setup() {
   digitalWrite(PIN_STEP,   LOW);
   digitalWrite(PIN_ENABLE, HIGH);
 
-  Serial.begin(115200);
+  Serial.begin(SERIAL_BAUD);
 
   driver.beginSerial(UART_BAUD);
   checkDriver();
