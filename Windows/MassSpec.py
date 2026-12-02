@@ -27,7 +27,7 @@ from Utility.ARISAnalysis import SPECIES, LeakGas, Peak, findPeaks, detectLeakGa
 
 from Connection.ARIS import ARISConfig, ARISModel, jsNumber, isDefined
 
-from Windows.MassSpecAnalysis import SavedSpectraVBoxLayout
+from Windows.MassSpecAnalysis import SavedSpectraVBoxLayout, arrangeLabels
 
 if TYPE_CHECKING:
     from Windows.Main import MainWindow
@@ -684,6 +684,9 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
         self.plot.setMouseEnabled(x=True, y=False)
         self.plot.setLimits(xMin=0)
         self.plot.getViewBox().sigXRangeChanged.connect(self.updateYRange)
+        # labels that would overlap are hidden (the highest peak stays), zooming shows more
+        self.plot.getViewBox().sigXRangeChanged.connect(self.arrangeSpeciesLabels)
+        self.plot.getViewBox().sigResized.connect(self.arrangeSpeciesLabels)
         self.addWidget(self.plot, stretch=1)
         self.curves: list[pg.PlotDataItem] = []
         # (x, y) of the drawn curves for the y range
@@ -692,6 +695,8 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
         self.reset_x_range = True
         # labels of the peaks (reused, hidden if not needed) and the shown peaks (for the y range)
         self.species_items: list[pg.TextItem] = []
+        # shown labels: (item, mass, height of the peak)
+        self.species_labels: list[tuple[pg.TextItem, float, float]] = []
         self.peaks: list[Peak] = []
 
         self.partial_group_box = QGroupBox('Partial pressures')
@@ -757,6 +762,7 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
         self.curves = []
         for item in self.species_items:
             item.hide()
+        self.species_labels = []
         self.peaks = []
         if chart is None:
             return
@@ -895,9 +901,15 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
             item.setColor(color)
             item.setToolTip(f'{peak.mass:.2f} u: {peak.candidates}')
             item.setPos(peak.mass, np.log10(peak.height) if log else peak.height)
-            item.show()
         for item in self.species_items[len(shown):]:
             item.hide()
+        self.species_labels = [(item, peak.mass, peak.height) for item, peak in zip(self.species_items, shown)]
+        self.arrangeSpeciesLabels()
+
+    def arrangeSpeciesLabels(self, *args: object):
+        """Shows the labels of the highest peaks, labels that would overlap them are hidden"""
+
+        arrangeLabels(self.plot, self.species_labels)
 
     def updatePartialPressures(self):
         """Partial pressures from the shown spectrum and the total pressure (not in dis.exe)"""

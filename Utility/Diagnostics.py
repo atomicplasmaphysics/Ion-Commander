@@ -9,10 +9,14 @@ USBPorts.py, Windows/Main.py), or switch it off with ENABLED = False.
   the GIL, so a late wake up means that the whole Python process was stalled (e.g. a C call that keeps the GIL). The
   stacks of all threads are logged right after a stall (the thread that caused it is usually still in the same call)
 - lags of the GUI thread: a timer of 10 ms in the GUI thread measures how late it is called
+- CPU load of the PC and of this process in the last 0.5 - 1 s at a stall (PC at 100 %: overloaded PC; process busy:
+  threads fight for the GIL; both low: blocked, e.g. in a driver or by paging)
 - garbage collections longer than GC_LIMIT (they keep the GIL and leave no stack behind), shown at a stall
 - every <summary_interval> s a summary: stalls, GUI lags and echo errors per second of the 15 s cycle (:00/:15/:30/:45
   is second 0), to see if they come at the same time
 """
+import ctypes
+import ctypes.wintypes
 import gc
 import sys
 import threading
@@ -45,6 +49,31 @@ SUMMARY_INTERVAL = 600
 CYCLE = 15
 
 
+def cpuTimes() -> tuple[float, float, float, float] | None:
+    """(time, idle time of all cores, busy time of all cores, time of this process) in s, None if not on Windows"""
+
+    if sys.platform != 'win32':
+        return None
+    idle, kernel, user = ctypes.wintypes.FILETIME(), ctypes.wintypes.FILETIME(), ctypes.wintypes.FILETIME()
+    creation, exit_time, process_kernel, process_user = (ctypes.wintypes.FILETIME() for _ in range(4))
+    kernel32 = ctypes.windll.kernel32
+    kernel32.GetCurrentProcess.restype = ctypes.wintypes.HANDLE
+    kernel32.GetProcessTimes.argtypes = [ctypes.wintypes.HANDLE] + [ctypes.POINTER(ctypes.wintypes.FILETIME)] * 4
+    try:
+        if not kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+            return None
+        if not kernel32.GetProcessTimes(kernel32.GetCurrentProcess(), ctypes.byref(creation), ctypes.byref(exit_time), ctypes.byref(process_kernel), ctypes.byref(process_user)):
+            return None
+    except (OSError, ctypes.ArgumentError):
+        return None
+
+    def seconds(filetime: ctypes.wintypes.FILETIME) -> float:
+        return (filetime.dwHighDateTime << 32 | filetime.dwLowDateTime) / 1E7
+
+    # the kernel time of the system includes its idle time
+    return monotonic(), seconds(idle), seconds(kernel) + seconds(user) - seconds(idle), seconds(process_kernel) + seconds(process_user)
+
+
 class Diagnostics:
     """Collects the stalls, GUI lags and echo errors (class attributes: one per process)"""
 
@@ -61,6 +90,8 @@ class Diagnostics:
     gui_timer = None
     gui_last = 0.
     gc_start = 0.
+    # last CPU sample of <cpuTimes>
+    cpu_sample: tuple[float, float, float, float] | None = None
     # start (monotonic) and generation of the last garbage collection (the stall can be noticed before its end)
     gc_start_monotonic = 0.
     gc_generation = -1
@@ -109,10 +140,11 @@ class Diagnostics:
 
     @classmethod
     def monitorStalls(cls):
-        """Monitor thread: measures how late it wakes up"""
+        """Monitor thread: measures how late it wakes up, takes a CPU sample every 0.5 s"""
 
         interval = 0.01
         last = monotonic()
+        cls.cpu_sample = cpuTimes()
         while cls.running:
             sleep(interval)
             now = monotonic()
@@ -120,6 +152,8 @@ class Diagnostics:
             last = now
             if stall > STALL_LIMIT:
                 cls.stall(stall)
+            if cls.cpu_sample is not None and now - cls.cpu_sample[0] > 0.5:
+                cls.cpu_sample = cpuTimes()
             if now - cls.last_summary > SUMMARY_INTERVAL:
                 cls.logSummary()
 
@@ -152,6 +186,11 @@ class Diagnostics:
             return
         cls.last_stall_log = now
         text = f'Diagnostics: the process was stalled for {stall * 1000:.0f} ms (second {second} of the {CYCLE} s cycle)'
+        current = cpuTimes()
+        if cls.cpu_sample is not None and current is not None and current[0] > cls.cpu_sample[0]:
+            idle, busy = current[1] - cls.cpu_sample[1], current[2] - cls.cpu_sample[2]
+            process = (current[3] - cls.cpu_sample[3]) / (current[0] - cls.cpu_sample[0])
+            text += f', CPU of the PC {busy / max(idle + busy, 1E-9):.0%}, of this process {process:.0%} of one core in the last {current[0] - cls.cpu_sample[0]:.1f} s'
         if cls.last_gc is not None and now - cls.last_gc[0] < stall + 0.05:
             _, generation, duration, collected = cls.last_gc
             text += f', during it a garbage collection (generation {generation}) took {duration * 1000:.0f} ms ({collected} objects freed)'

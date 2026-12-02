@@ -6,7 +6,7 @@ import numpy as np
 import pyqtgraph as pg
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QColor
+from PyQt6.QtGui import QColor, QFontMetrics
 from PyQt6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QComboBox, QPushButton, QTreeWidget, QTreeWidgetItem, QTableWidget,
     QTableWidgetItem, QDialog, QHeaderView, QSplitter, QWidget, QMessageBox
@@ -21,8 +21,30 @@ from Utility.FileDialogs import selectFolderDialog
 from Utility.Icons import getIcon
 from Utility.ARISAnalysis import (
     Gas, ARISMeasurement, Pump, PUMP_KEYS, AIR_N2, AIR_O2, PILEUP_WARNING, LEAK_GAS_PRESSURE, loadPumps, savePumps,
-    listMeasurements, leakGasText
+    listMeasurements, leakGasText, labelsWithoutOverlap
 )
+
+
+def arrangeLabels(plot: pg.PlotWidget, labels: list[tuple[pg.TextItem, float, float]]):
+    """
+    Shows the labels of the highest peaks in the plot, labels that would overlap them are hidden (zoom in for more)
+
+    :param plot: plot of the labels
+    :param labels: (item, mass, height of the peak) of the labels
+    """
+
+    if not labels:
+        return
+    view_box = plot.getViewBox()
+    x_min, x_max = view_box.viewRange()[0]
+    if view_box.width() <= 0 or x_max <= x_min:
+        return
+    # rotated labels: their width on the x axis is the height of the text (with a small gap)
+    label_pixels = QFontMetrics(labels[0][0].textItem.font()).height() + 2
+    label_width = label_pixels * (x_max - x_min) / view_box.width()
+    shown = labelsWithoutOverlap([mass for _, mass, _ in labels], [height for _, _, height in labels], label_width)
+    for (item, _, _), show in zip(labels, shown):
+        item.setVisible(show)
 
 
 class PumpsDialog(QDialog):
@@ -147,6 +169,8 @@ class SavedSpectraVBoxLayout(QVBoxLayout):
         self.chosen_baseline: Path | None = None
         self.curves: list[pg.PlotDataItem] = []
         self.label_items: list[pg.TextItem] = []
+        # shown labels: (item, mass, height of the peak)
+        self.shown_labels: list[tuple[pg.TextItem, float, float]] = []
         self.plotted: list[tuple[np.ndarray, np.ndarray]] = []
 
         # Folder
@@ -217,6 +241,9 @@ class SavedSpectraVBoxLayout(QVBoxLayout):
         self.plot.setMouseEnabled(x=True, y=False)
         self.plot.setLimits(xMin=0)
         self.plot.getViewBox().sigXRangeChanged.connect(self.updateYRange)
+        # labels that would overlap are hidden (the highest peak stays), zooming shows more
+        self.plot.getViewBox().sigXRangeChanged.connect(lambda *args: arrangeLabels(self.plot, self.shown_labels))
+        self.plot.getViewBox().sigResized.connect(lambda *args: arrangeLabels(self.plot, self.shown_labels))
         self.legend = self.plot.addLegend(offset=(-10, 10))
         plot_vbox.addWidget(self.plot, stretch=1)
 
@@ -462,9 +489,10 @@ class SavedSpectraVBoxLayout(QVBoxLayout):
             item.setToolTip(peak.candidates)
             item.setAnchor((0, 0.5) if height >= 0 else (1, 0.5))
             item.setPos(peak.mass, np.log10(height) if log else height)
-            item.show()
         for item in self.label_items[len(labels):]:
             item.hide()
+        self.shown_labels = [(item, peak.mass, height) for item, (peak, height) in zip(self.label_items, labels)]
+        arrangeLabels(self.plot, self.shown_labels)
 
     def updateYRange(self, *args: object):
         """y range of the shown x range (log: smallest to largest value, linear: from 0 or the most negative value)"""

@@ -306,6 +306,26 @@ def detectLeakGases(peaks: list[Peak], masses: np.ndarray, values: np.ndarray) -
     return {gas: gasShare(masses, values, LEAK_GAS_PRESSURE[gas]) for gas in found}
 
 
+def labelsWithoutOverlap(masses: list[float], heights: list[float], label_width: float) -> list[bool]:
+    """
+    Which labels of the peaks are shown: the highest peaks first, a label is hidden if a shown label is closer than its
+    width (zooming in shows more labels, zooming out only the highest)
+
+    :param masses: masses of the labels (x positions)
+    :param heights: heights of the peaks (absolute values are compared, e.g. differences)
+    :param label_width: width of a label in mass units (the labels are rotated: height of the text)
+    :returns: True for every shown label
+    """
+
+    shown = [False] * len(masses)
+    placed: list[float] = []
+    for index in sorted(range(len(masses)), key=lambda index: -abs(heights[index])):
+        if all(abs(masses[index] - mass) >= label_width for mass in placed):
+            shown[index] = True
+            placed.append(masses[index])
+    return shown
+
+
 def leakGasText(found: dict[LeakGas, float]) -> str:
     """Found leak gases with their share, e.g. "He 0.9 %, N₂ 23 %" ("none" if none)"""
 

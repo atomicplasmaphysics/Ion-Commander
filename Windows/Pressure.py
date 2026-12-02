@@ -26,7 +26,7 @@ from Utility.AutoReconnect import AutoReconnect, EventLog
 from Utility.Dialogs import showMessageBox
 from Utility.Icons import getIcon
 
-from Connection.USBPorts import getComports, comportSerialNumber, findComport
+from Connection.USBPorts import getComports, findComport
 from Connection.Thyracont import thyracontVoltageToPressure
 from Connection.TPG300 import tpg300VoltageToPressure, TPG300Type
 from Connection.MixedPressure import MixedPressureConnection
@@ -220,6 +220,9 @@ class PressureSource(QObject):
     :param tooltip: tooltip of the connection row
     """
 
+    # serial number of the USB serial adapter of the device: the automatic connect uses its comport (empty: the last port)
+    adapter_serial_number = ''
+
     def __init__(self, name: str, connection_type: str, auto_reconnect_name: str, tooltip: str):
         super().__init__()
 
@@ -238,8 +241,6 @@ class PressureSource(QObject):
 
         # time (monotonic) of the last successful reading, None if there was no reading since connecting
         self.last_update_time: float | None = None
-        # a gauge answered on this connection: the serial number of the USB adapter is stored (once per connection)
-        self.port_confirmed = False
 
         # gauges {key: group box}, key is the channel of the ADC or the address on the bus
         self.gauges: dict[int, PressureGaugeBox] = {}
@@ -302,10 +303,10 @@ class PressureSource(QObject):
 
         if not comport:
             comport = self.connection_row.combobox.getValue(text=True)
-        # automatic connect (start, reconnect): the adapter on which the gauges answered, Windows may have given it
+        # automatic connect (start, reconnect): the comport of the USB adapter of the gauges, Windows may have given it
         # another comport. The user can choose any port
         if not messagebox:
-            adapter_port = findComport(GlobalConf.getConnectionSerialNumber(self.connection_type))
+            adapter_port = findComport(self.adapter_serial_number)
             if adapter_port and adapter_port.lower() != comport.lower():
                 GlobalConf.logger.info(f'{self.name}: the USB adapter of the gauges is on "{adapter_port}" now (was "{comport}")')
                 comport = adapter_port
@@ -322,7 +323,6 @@ class PressureSource(QObject):
                 self.threaded_connection = self.createThreadedConnection()
                 self.connection_row.setConnected(True)
                 self.last_port = comport
-                self.port_confirmed = False
 
             except (SerialException, ConnectionError) as error:
                 try:
@@ -411,27 +411,14 @@ class PressureSource(QObject):
 
         self.setComportsComboBox()
 
-    def portConfirmed(self):
-        """A gauge answered: stores the serial number of the USB adapter (once per connection)"""
-
-        if self.port_confirmed or not self.last_port:
-            return
-        self.port_confirmed = True
-        serial_number = comportSerialNumber(self.last_port)
-        if serial_number and serial_number != GlobalConf.getConnectionSerialNumber(self.connection_type):
-            GlobalConf.updateConnectionSerialNumber(self.connection_type, serial_number)
-            GlobalConf.logger.info(f'{self.name}: gauges answer on "{self.last_port}", USB adapter {serial_number} stored')
-            self.setComportsComboBox()
-            self.setComport(self.last_port)
-
     def setComportsComboBox(self):
-        """Sets available ports in the comports combobox (the adapter on which the gauges answered is marked)"""
+        """Sets available ports in the comports combobox (the USB adapter of the gauges is marked)"""
 
         comports = getComports(not_available_entry=True)
         comport_ports = [port for port, description, hardware_id in comports]
-        adapter_port = findComport(GlobalConf.getConnectionSerialNumber(self.connection_type))
+        adapter_port = findComport(self.adapter_serial_number)
         comport_description = [
-            f'{port}: {description} [{hardware_id}]' + (f'\nThe gauges of {self.name} answered on this USB adapter' if port == adapter_port else '')
+            f'{port}: {description} [{hardware_id}]' + (f'\nUSB adapter of the {self.name} gauges (serial number {self.adapter_serial_number})' if port == adapter_port else '')
             for port, description, hardware_id in comports
         ]
 
@@ -561,7 +548,6 @@ class PressureLucidControl(PressureSource):
             for channel, gauge in self.gauges.items():
                 gauge.pressure_widget.setPressure(pressures[channel])
             self.last_update_time = monotonic()
-            self.portConfirmed()
 
         self.threaded_connection.callback(setPressures, self.threaded_connection.getPressureAll())
 
@@ -588,6 +574,7 @@ class PressureRS485(PressureSource):
 
     # addresses of the rotary switch of the gauges
     addresses = range(1, 17)
+    adapter_serial_number = ThyracontRS485Connection.adapter_serial_number
 
     def __init__(self):
         super().__init__(
@@ -647,7 +634,6 @@ class PressureRS485(PressureSource):
                 self.gauges[address].pressure_widget.setPressure(pressure if pressure is not None else 0)
             if any(pressure is not None for pressure, _ in self.readings.values()):
                 self.last_update_time = monotonic()
-                self.portConfirmed()
             self.updateDegasButtons()
 
         self.update_pending = True
@@ -875,6 +861,11 @@ class PressureVBoxLayout(QVBoxLayout):
         self.status_scan = QLabel('')
         self.status_scan.setToolTip('Result of the last scan of the RS485 bus')
         self.gauge_buttons_hbox.addWidget(self.status_scan)
+        # the result of a scan disappears after a while
+        self.timer_status_scan = QTimer()
+        self.timer_status_scan.setSingleShot(True)
+        self.timer_status_scan.setInterval(30000)
+        self.timer_status_scan.timeout.connect(lambda: self.showScanStatus(''))
 
         # Gauges
         self.gauges_widget = QWidget()
@@ -1207,7 +1198,7 @@ class PressureVBoxLayout(QVBoxLayout):
         if source is self.rs485:
             self.rs485.readings.pop(key, None)
             # the result of the last scan is not valid anymore
-            self.status_scan.setText('')
+            self.showScanStatus('')
         self.arrangeGauges()
         self._gaugesChanged()
         if self.title_layout is not None:
@@ -1247,15 +1238,30 @@ class PressureVBoxLayout(QVBoxLayout):
         EventLog.log('Pressure', 'gauge_type_changed', text)
         self._gaugesChanged()
 
+    def showScanStatus(self, text: str, tooltip: str = '', keep: bool = False):
+        """
+        Shows the status of the scan, it disappears after 30 s
+
+        :param text: status
+        :param tooltip: details (empty: the default tooltip)
+        :param keep: stays until the next status (e.g. while scanning)
+        """
+
+        self.status_scan.setText(text)
+        self.status_scan.setToolTip(tooltip or 'Result of the last scan of the RS485 bus')
+        self.timer_status_scan.stop()
+        if text and not keep:
+            self.timer_status_scan.start()
+
     def scan(self):
         """Searches for gauges on the RS485 bus"""
 
         if self.rs485.threaded_connection.isDummy():
-            self.status_scan.setText('Connect first')
+            self.showScanStatus('Connect first')
             return
 
         self.button_scan.setEnabled(False)
-        self.status_scan.setText('Scanning...')
+        self.showScanStatus('Scanning...', keep=True)
 
         comport = self.rs485.last_port
 
@@ -1264,16 +1270,12 @@ class PressureVBoxLayout(QVBoxLayout):
 
             self.button_scan.setEnabled(True)
             if not isinstance(gauges, dict):
-                self.status_scan.setText('Scan failed (wrong port?)')
-                self.status_scan.setToolTip(f'The scan on port "{comport}" failed: {gauges}')
+                self.showScanStatus('Scan failed (wrong port?)', f'The scan on port "{comport}" failed: {gauges}')
                 return
             if not gauges:
                 # every port can be opened, only an answering gauge shows that it is the RS485 bus
-                self.status_scan.setText('No gauge answered (wrong port?)')
-                self.status_scan.setToolTip(f'No gauge answered on port "{comport}" (addresses 1 - 16, 9600 Bd): wrong port, other baud rate or the gauges are off')
+                self.showScanStatus('No gauge answered (wrong port?)', f'No gauge answered on port "{comport}" (addresses 1 - 16, 9600 Bd): wrong port, other baud rate or the gauges are off')
                 return
-            self.status_scan.setToolTip('Result of the last scan of the RS485 bus')
-            self.rs485.portConfirmed()
 
             new_gauges = {address: product for address, product in gauges.items() if address not in self.rs485.gauges}
             names = [gauge.name for gauge in self.allGauges()]
@@ -1289,7 +1291,7 @@ class PressureVBoxLayout(QVBoxLayout):
                 self._gaugesChanged()
                 if self.title_layout is not None:
                     self.fitColumns()
-            self.status_scan.setText(f'{len(gauges)} found, {len(new_gauges)} new')
+            self.showScanStatus(f'{len(gauges)} found, {len(new_gauges)} new')
 
         self.rs485.threaded_connection.callback(setGauges, self.rs485.threaded_connection.scan())
 

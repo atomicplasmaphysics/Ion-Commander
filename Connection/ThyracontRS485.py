@@ -1,7 +1,7 @@
 from re import fullmatch, findall
 
 
-from Connection.USBPorts import COMConnection, printComports
+from Connection.USBPorts import COMConnection, printComports, findComport
 
 
 def thyracontChecksum(package: str) -> str:
@@ -63,6 +63,10 @@ class ThyracontRS485Connection(COMConnection):
 
     # timeout for writes and factory defaults [in s]
     write_timeout = 2
+
+    # serial number of the USB RS485 adapter of the lab (FTDI): the automatic connect uses its comport, the chip type is
+    # the same for other adapters (e.g. the ISEG cables). Change it if the adapter is replaced
+    adapter_serial_number = 'A50285BIA'
 
     baudrates = (9600, 14400, 19200, 28800, 38400, 57600, 115200)
     display_units = ('mbar', 'Torr', 'hPa')
@@ -682,14 +686,19 @@ class ThyracontRS485Connection(COMConnection):
         self.restoreDefault('OC', address)
 
 
-def main(comport: str = 'COM3'):
+def main(comport: str = ''):
     """
     Lists the comports, scans the bus and reads all gauges (only reads)
 
-    :param comport: comport of the RS485 adapter
+    :param comport: comport of the RS485 adapter (empty: the comport of the adapter with <adapter_serial_number>)
     """
 
     printComports()
+    if not comport:
+        comport = findComport(ThyracontRS485Connection.adapter_serial_number)
+        if not comport:
+            print(f'The RS485 adapter {ThyracontRS485Connection.adapter_serial_number} is not connected')
+            return
 
     with ThyracontRS485Connection(comport) as thyracont:
         print(f'Scanning all addresses on {comport} ...')

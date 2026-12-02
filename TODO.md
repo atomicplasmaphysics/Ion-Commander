@@ -145,6 +145,7 @@
 - [x] Parameters always in the admin user level (no user level selection)
 - [x] "Saved spectra" tab: spectra of a folder, difference to a baseline, partial pressures, leak rates with a pump (HiPace 300 H, own pumps)
 - [ ] Check the leak rates of the "Saved spectra" tab with a known leak (sensitivities and fractions are literature values)
+- [x] Species labels without overlap: the highest peaks first, overlapping labels hidden, zooming in shows more (live and saved spectra)
 - [x] Layout: parameters and messages below the measurement (scrollable), device collapsed, spectrum 75 % of the width, sortable file list, wide baseline list
 - [ ] Check the new layout on the lab PC (monitor size, splitter, saved spectra plot height)
 
@@ -165,11 +166,12 @@
 - [ ] Remove the temporary diagnostics when the cause is found: delete `Utility/Diagnostics.py` and the lines marked `DIAGNOSTICS (temporary)` (`Connection/USBPorts.py`, `Windows/Main.py`)
 - [x] RS485 scan on a wrong port: "Scanning..." forever (cleaning before closing raised on the broken port, the scan callback never got the error). Now the port is always closed, the caller gets the error, the scan shows "Scan failed (wrong port?)" or "No gauge answered (wrong port?)"
 - [ ] RS485: after a failed scan on a wrong port the automatic reconnect tries this port again: stop it if no gauge ever answered?
-- [x] Pressure: the serial number of the USB adapter on which gauges answered is stored, automatic connects use its current comport, the port list marks it (the chip type is the same for all FTDI cables)
+- [x] RS485: serial number of the USB adapter fixed in the code (`ThyracontRS485Connection.adapter_serial_number = 'A50285BIA'`), automatic connects use its current comport, the port list marks it (the chip type is the same for all FTDI cables); scan result disappears after 30 s
 - [ ] RS485: "lots of watchdog errors" when a gauge is unplugged (2026-12-02, not in the log file: console output?) - find out which messages
 - [ ] Process did not end after closing (2026-12-02, PID 15492): stuck in the driver of COM9 (FTDI) after a write timeout and "access denied" on the RS485 port, not even taskkill /F worked; unplugging the adapter freed it. Check if a broken port can still block the exit with the new `close()`
 - [x] ISEG echo errors: first diagnostic hit (10:29:56): read gave up after 140 ms (timeout 50 ms) with 28 of 29 characters, 16 bytes already waiting, process stalled 99 ms at the same time -> the device answers in time, the Python process stalls (no stack: probably garbage collection, now also measured)
 - [ ] ISEG echo errors: no errors from 10:21 to 10:29 after replugging the COM9 adapter (before ~8/min). Watch if they come back
+- [ ] ISEG echo errors 10:32-10:44 (~10/min, 538 stalls up to 570 ms, all seconds of the cycle, no 15 s pattern), stopped without a log entry; echo errors with 0 bytes waiting and with bytes waiting. PyCharm used ~3.4 cores at times (PC up to 70-98 %): the stall lines now show the CPU of the PC and of the process, check if the stalls come with a busy PC
 
 ## Scripts / CommandServer
 - [x] `COMMANDSERVER.md` and `Socket/CommandClient.py`
