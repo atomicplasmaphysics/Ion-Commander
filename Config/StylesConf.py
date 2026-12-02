@@ -41,74 +41,12 @@ class Styles:
     Style snippets for various PyQt objects
     """
 
-    global_style_sheet = f'''
-        QWidget {{
-            #background-color: {Colors.app_background};
-            #color: {Colors.app_text};
-        }}
-
-        QPushButton,
-        QComboBox,
-        QDoubleSpinBox,
-        QSpinBox,
-        QTabBar::tab,
-        QDial {{
-            #background-color: {Colors.app_background_event};
-            #border: 1px solid {Colors.app_background_lighter};
-            padding: 3px;
-            #color: #CCCCCC;
-        }}
-
-        QPushButton:hover,
-        QComboBox:hover,
-        QDoubleSpinBox:hover,
-        QSpinBox:hover {{
-            #background-color: #666666;
-        }}
-        
-        QMenuBar::item:selected,
-        QMenuBar::item:pressed {{
-            #color: #000000;
-        }}
-        
-        QLabel {{
-            background: None;
-        }}
-        
-        QTabWidget::pane {{
-            #border: 0px;
-            #border-top: 1px solid #CCCCCC;
-        }}
-        
-        QTabBar::tab:selected,
-        QDial {{
-            #background-color: {Colors.app_background_light};
-            #color: #000000;
-        }}
-        
-        QTableWidget {{
-            #background-color: {Colors.app_background_lighter};
-            #color: #FFFFFF;
-            border: none;
-            #gridline-color: {Colors.app_background_event};
-        }}
-        
-        QHeaderView,
-        QCalendarWidget QTableView {{   
-            #color: #000000;
-            #background-color: {Colors.app_background_light};
-        }}
-    '''
-
-    title_style_sheet = f'''
-        qproperty-alignment: AlignCenter;
-        border-top-left-radius: 10px;
-        border-top-right-radius: 10px;
-        #background-color: {Colors.app_background_light};
-        padding: 1px 5px;
-        margin: 0px;
-        #color: #000000;
-    '''
+    # Application and panel title style sheets: empty. The old ones disabled their properties with "#", which is no
+    # comment in Qt style sheets, so Qt could not parse them and ignored them completely ("Could not parse stylesheet"
+    # in the console). Their remaining rules (padding of the buttons, centered rounded titles) change the native look of
+    # the buttons and titles, which the program always had. The old rules are in the git history (before v0.1.201)
+    global_style_sheet = ''
+    title_style_sheet = ''
 
     indicator_size = QSize(20, 20)
 

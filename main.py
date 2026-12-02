@@ -35,7 +35,7 @@ def main():
 
     # set up logging level
     setupLogging(logging.DEBUG)
-    # uncaught exceptions in the log (limited), stacks of all threads in crash.log if native code crashes
+    # uncaught exceptions and Qt messages in the log (limited), stacks of all threads in crash.log if native code crashes
     setupCrashLogging()
     # packages with a wrong version or optional packages that are missing (the program starts anyway)
     for problem in PACKAGE_PROBLEMS:

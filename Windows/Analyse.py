@@ -47,7 +47,7 @@ class AnalyseWindow(TabWidget):
         # SET UP WIDGET AND LAYOUT
         #
 
-        self.main_layout = QVBoxLayout(self)
+        self.main_layout = QVBoxLayout()
         self.main_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.setLayout(self.main_layout)
 
@@ -55,11 +55,11 @@ class AnalyseWindow(TabWidget):
         # MENU ROW
         #
 
-        self.row_menu = QHBoxLayout(self)
+        self.row_menu = QHBoxLayout()
         self.row_menu.setAlignment(Qt.AlignmentFlag.AlignLeft)
         self.main_layout.addLayout(self.row_menu)
 
-        self.grid_buttons = QGridLayout(self)
+        self.grid_buttons = QGridLayout()
         self.grid_buttons.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.row_menu.addLayout(self.grid_buttons)
 

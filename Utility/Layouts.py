@@ -280,7 +280,8 @@ class VBoxTitleLayout(QVBoxLayout):
         fit_content: bool = False,
         popout_maximized: bool = False
     ):
-        super().__init__(parent)
+        # not the layout of the parent (it has its own layout): only the parent of the title and the popped out window
+        super().__init__()
         self.parent = parent
         self.scroll_horizontal = scroll_horizontal
         self.fit_content = fit_content
@@ -331,7 +332,7 @@ class VBoxTitleLayout(QVBoxLayout):
         self.addWidget(self.body_scroll)
 
         self.body_replacement_widget = QGroupBox(self.parent)
-        self.body_replacement_layout = QVBoxLayout(self.parent)
+        self.body_replacement_layout = QVBoxLayout()
         self.body_replacement_layout.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         self.label_popped_out = QLabel('Widget is popped out.', self.parent)
         self.body_replacement_layout.addWidget(self.label_popped_out)
@@ -4216,7 +4217,8 @@ class FittingWidget(QWidget):
     ):
         super().__init__(*args, **kwargs)
 
-        self.main_layout = StackedVBoxLayout(labels, *args, click_copy=click_copy, **kwargs)
+        # the arguments (parent) are for the widget only: the layout is set below
+        self.main_layout = StackedVBoxLayout(labels, click_copy=click_copy)
         self.setLayout(self.main_layout)
         self.setContentsMargins(0, 0, 0, 0)
 

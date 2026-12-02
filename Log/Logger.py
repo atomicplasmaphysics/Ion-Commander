@@ -1,5 +1,6 @@
 import faulthandler
 import logging
+import re
 import logging.config
 import logging.handlers
 import sys
@@ -94,15 +95,49 @@ def logUncaughtException(exception_type: type[BaseException], exception: BaseExc
     GlobalConf.logger.error(f'Uncaught exception{where}{repeated}: {exception_type.__name__}: {exception}', exc_info=(exception_type, exception, trace))
 
 
+# last time a Qt message was logged and how often it came since then {text: (time, count)}
+qt_message_times: dict[str, tuple[float, int]] = {}
+
+
+def logQtMessage(message_type: object, context: object, message: str):
+    """
+    Logs a message of Qt (e.g. "Could not parse stylesheet"). Without a console Qt writes them only to the debugger
+    output of Windows (not visible in PyCharm). The same message is logged at most once every EXCEPTION_LOG_INTERVAL s
+    """
+
+    from PyQt6.QtCore import QtMsgType
+
+    # the same message for other objects (only the address differs) counts as the same
+    key = re.sub(r'0x[0-9a-fA-F]+', '0x...', message)
+    now = monotonic()
+    last, count = qt_message_times.get(key, (0., 0))
+    if now - last < EXCEPTION_LOG_INTERVAL:
+        qt_message_times[key] = (last, count + 1)
+        return
+    qt_message_times[key] = (now, 0)
+    repeated = f' (came {count} more times in the last {now - last:.0f} s)' if count else ''
+    levels = {
+        QtMsgType.QtDebugMsg: logging.DEBUG,
+        QtMsgType.QtInfoMsg: logging.INFO,
+        QtMsgType.QtWarningMsg: logging.WARNING,
+        QtMsgType.QtCriticalMsg: logging.ERROR,
+        QtMsgType.QtFatalMsg: logging.CRITICAL
+    }
+    GlobalConf.logger.log(levels.get(message_type, logging.WARNING), f'Qt: {message}{repeated}')
+
+
 def setupCrashLogging():
     """
-    Uncaught exceptions are logged (limited), a crash of native code (e.g. access violation 0xC0000005) writes the stacks
-    of all threads into crash.log of the log folder (faulthandler)
+    Uncaught exceptions and the messages of Qt are logged (limited), a crash of native code (e.g. access violation
+    0xC0000005) writes the stacks of all threads into crash.log of the log folder (faulthandler)
     """
 
     global crash_file
 
     sys.excepthook = logUncaughtException
+    # messages of Qt (warnings of style sheets, layouts, ...) in the log
+    from PyQt6.QtCore import qInstallMessageHandler
+    qInstallMessageHandler(logQtMessage)
     threading.excepthook = lambda hook: logUncaughtException(hook.exc_type, hook.exc_value, hook.exc_traceback, hook.thread.name if hook.thread else '')
 
     path = Path(__file__).parents[1] / DefaultParams.logging_folder / DefaultParams.logging_log_folder / 'crash.log'
