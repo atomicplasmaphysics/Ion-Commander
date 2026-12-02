@@ -7,9 +7,7 @@ from time import time
 from datetime import datetime
 from os import path, listdir, rename as os_rename, remove as os_remove
 from shutil import copy
-from io import BytesIO
 from enum import Enum, auto
-import logging
 
 
 import numpy as np
@@ -26,18 +24,13 @@ from PyQt6.QtWidgets import (
     QGroupBox, QDateTimeEdit, QCalendarWidget, QDial, QHeaderView, QPlainTextEdit, QScrollArea, QSizePolicy, QStyle,
     QStyleOptionButton, QStylePainter, QToolButton, QLayout, QSplashScreen
 )
-from PyQt6.QtSvgWidgets import QSvgWidget
 from PyQt6.QtSvg import QSvgRenderer
 
 import pyqtgraph as pg
 
-from matplotlib.figure import Figure
-
 
 from Config.GlobalConf import GlobalConf, DefaultParams
 from Config.StylesConf import Colors, Styles, Forms
-
-from Log.Logger import matplotlibLogLevel
 
 from DB.db import DB
 
@@ -2929,74 +2922,58 @@ class DisplayLabel(QLabel):
         super().paintEvent(event)
 
 
-class LatexLabel(QSvgWidget):
+class FitTextLabel(QLabel):
     """
-    Class for displaying latex inside Label widget
+    Label whose font size fills the width of the label. The size is chosen for a reference text (the widest expected
+    text), so it does not jump with every new value.
 
-    :param text: text to display
-    :param font_size: font size to display
-    :param font_color: font color
+    :param reference_text: widest expected text
+    :param maximum_point_size: largest font size in pt
+    :param minimum_point_size: smallest font size in pt
     """
 
     def __init__(
         self,
-        text: str = '',
-        font_size: float | None = None,
-        font_color: str = 'black'
+        reference_text: str,
+        maximum_point_size: float = 200,
+        minimum_point_size: float = 8,
+        *args,
+        **kwargs
     ):
-        super().__init__()
+        super().__init__(*args, **kwargs)
+        self.reference_text = reference_text
+        self.maximum_point_size = maximum_point_size
+        self.minimum_point_size = minimum_point_size
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setMinimumWidth(50)
+        self.fitFont()
 
-        self.text = text
-        if font_size is None:
-            font_size = QFont().pointSizeF()
-        self.font_size = font_size
-        self.font_color = font_color
+    def setReferenceText(self, reference_text: str):
+        """Sets the widest expected text and fits the font"""
+        self.reference_text = reference_text
+        self.fitFont()
 
-        self._writeText()
+    def fitFont(self):
+        """Font size so that the reference text fills the width of the label"""
 
-    def setText(self, text: str):
-        """Sets text (nothing if it did not change, rendering takes some ms)"""
-        if text == self.text:
+        font = self.font()
+        font.setPointSizeF(100)
+        width = QFontMetrics(font).horizontalAdvance(self.reference_text)
+        margins = self.contentsMargins()
+        available = self.width() - margins.left() - margins.right() - 4
+        if width <= 0 or available <= 0:
             return
-        self.text = text
-        self._writeText()
-
-    def setFontSize(self, font_size: float):
-        """Sets font size"""
-        self.font_size = font_size
-        self._writeText()
-
-    def setFontColor(self, font_color: str):
-        """Sets font color"""
-        self.font_color = font_color
-        self._writeText()
-
-    def _writeText(self):
-        """Writes text as latex"""
-
-        # Get height of widget
-        font = QFont()
-        font.setPointSizeF(self.font_size)
+        point_size = min(max(100 * available / width, self.minimum_point_size), self.maximum_point_size)
+        if abs(font.pointSizeF() - point_size) < 0.1 and abs(self.font().pointSizeF() - point_size) < 0.1:
+            return
+        font.setPointSizeF(point_size)
+        self.setFont(font)
         self.setMinimumHeight(QFontMetrics(font).height())
 
-        # Save the figure to a BytesIO object in SVG format
-        buf = BytesIO()
-
-        # Create matplotlib text with given text and fontsize (Figure without pyplot: pyplot keeps every figure in the
-        # running Qt application, which leaked one figure per power meter reading)
-        with matplotlibLogLevel(logging.WARNING):
-            fig = Figure(figsize=(4, 1))
-            ax = fig.subplots()
-            ax.text(0.5, 0.5, self.text, fontsize=self.font_size, color=self.font_color, ha='center', va='center')
-            ax.axis('off')
-
-            fig.tight_layout()
-            fig.savefig(buf, format='svg', bbox_inches='tight', transparent=True)
-        buf.seek(0)
-
-        # Read the SVG data from the buffer into the widget
-        self.load(buf.read())
-        buf.close()
+    def resizeEvent(self, event: QResizeEvent):
+        """Fits the font to the new width"""
+        super().resizeEvent(event)
+        self.fitFont()
 
 
 class CollapsibleGroupBox(QGroupBox):

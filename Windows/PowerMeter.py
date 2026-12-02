@@ -1,9 +1,8 @@
-from math import log10, sqrt, pi, nan
+from math import log10, sqrt, pi, nan, isnan
 import sys
 
 
 from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QGroupBox, QMessageBox, QApplication, QWidget
 
 
@@ -13,7 +12,7 @@ from DB.db import DB
 
 from Socket.CommandServer import DeviceTLPMxWrapper
 
-from Utility.Layouts import InsertingGridLayout, DoubleSpinBox, DisplayLabel, SpinBox, ComboBox, LatexLabel, ConnectionRow
+from Utility.Layouts import InsertingGridLayout, DoubleSpinBox, DisplayLabel, SpinBox, ComboBox, FitTextLabel, ConnectionRow
 from Utility.Functions import getPrefix, isSaneNumber
 from Utility.AutoReconnect import AutoReconnect
 from Utility.Dialogs import showMessageBox
@@ -174,10 +173,7 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         self.display_vbox.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.display_group_box.setLayout(self.display_vbox)
 
-        # power / power_dbm / irradiance / current
-        self.display_hbox = QHBoxLayout()
-        self.display_hbox.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        self.display_vbox.addLayout(self.display_hbox)
+        # power / power_dbm / irradiance / current: plain text that fills the width of the panel
 
         self.display_power = 0
         self.state_display_parameters = [0, 0, 0, 0]
@@ -185,38 +181,29 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         # larger values are treated as out of range (e.g. 9.9E37 is returned for overrange)
         self.power_maximum = 100
         self.current_maximum = 0.1
-        self.display_power_label = LatexLabel(
-            font_size=QFont().pointSizeF() * 4.5,
-            font_color='white'
-        )
-        self.display_power_label.setFixedWidth(300)
-        self.display_hbox.addWidget(self.display_power_label)
+        self.display_power_label = FitTextLabel(self.referenceText(), maximum_point_size=120)
+        self.display_power_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.display_vbox.addWidget(self.display_power_label)
         self.updateDisplayPowerLabel()
 
-        # min/max
+        # min/max: half as large, each half of the width
         self.display_hbox_min_max = QHBoxLayout()
-        self.display_hbox_min_max.setAlignment(Qt.AlignmentFlag.AlignLeft)
         self.display_vbox.addLayout(self.display_hbox_min_max)
 
-        self.display_grid_min_max = InsertingGridLayout()
-        self.display_hbox_min_max.addLayout(self.display_grid_min_max)
-
-        self.label_display_power_min = QLabel('min')
-        self.label_display_power_max = QLabel('max')
-        self.display_grid_min_max.addWidgets(
-            self.label_display_power_min,
-            self.label_display_power_max
-        )
-
-        self.reset_min_max_next_update = False
-        self.status_display_power_min = DisplayLabel(value=0, unit='W', enable_prefix=True, deviation=0, decimals=2)
-        self.status_display_power_min.setToolTip('Minimum since the last reset')
-        self.status_display_power_max = DisplayLabel(value=0, unit='W', enable_prefix=True, deviation=0, decimals=2)
-        self.status_display_power_max.setToolTip('Maximum since the last reset')
-        self.display_grid_min_max.addWidgets(
-            self.status_display_power_min,
-            self.status_display_power_max
-        )
+        # minimum and maximum since the last reset (nan: no valid value yet), the next <reset_min_max_updates> readings
+        # reset them (a changed setting is applied by the device after a reading that may still be in the queue)
+        self.display_minimum = nan
+        self.display_maximum = nan
+        self.reset_min_max_updates = 0
+        self.label_display_power_min = FitTextLabel(f'min {self.referenceText()}', maximum_point_size=60)
+        self.label_display_power_min.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.label_display_power_min.setToolTip('Minimum since the last reset (reset by changing the wavelength, the attenuation, the beam diameter or the display parameter)')
+        self.label_display_power_max = FitTextLabel(f'max {self.referenceText()}', maximum_point_size=60)
+        self.label_display_power_max.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.label_display_power_max.setToolTip('Maximum since the last reset (reset by changing the wavelength, the attenuation, the beam diameter or the display parameter)')
+        self.display_hbox_min_max.addWidget(self.label_display_power_min, stretch=1)
+        self.display_hbox_min_max.addWidget(self.label_display_power_max, stretch=1)
+        self.updateMinMaxLabels()
 
         # reset min/max
         self.display_hbox_reset = QHBoxLayout()
@@ -356,11 +343,13 @@ class PowerMeterVBoxLayout(QVBoxLayout):
             # invalid/out of range values are not used for min/max
             if not isSaneNumber(value):
                 return
-            self.status_display_power_min.setValue(min(self.status_display_power_min.value, value))
-            self.status_display_power_max.setValue(max(self.status_display_power_max.value, value))
-            if self.reset_min_max_next_update:
-                self.reset_min_max_next_update = False
+            if self.reset_min_max_updates > 0:
+                self.reset_min_max_updates -= 1
                 self.resetMinMax()
+                return
+            self.display_minimum = value if isnan(self.display_minimum) else min(self.display_minimum, value)
+            self.display_maximum = value if isnan(self.display_maximum) else max(self.display_maximum, value)
+            self.updateMinMaxLabels()
 
         self.device_wrapper.threaded_connection.callback(
             setDisplayValue,
@@ -369,8 +358,7 @@ class PowerMeterVBoxLayout(QVBoxLayout):
 
     def updateAllValues(self):
         """Updates all values"""
-        self.status_display_power_min.setValue(0)
-        self.status_display_power_max.setValue(0)
+        self.resetMinMaxSoon()
         self.updateLoop(set_startup=True)
 
     def updateDisplayParameterUnit(self):
@@ -378,8 +366,29 @@ class PowerMeterVBoxLayout(QVBoxLayout):
 
         selected = self.combobox_display_parameter.currentIndex()
         self.display_parameter_unit = self.combobox_display_parameter_table[selected][1]
-        self.status_display_power_min.setUnit(self.display_parameter_unit)
-        self.status_display_power_max.setUnit(self.display_parameter_unit)
+        self.display_power_label.setReferenceText(self.referenceText())
+        self.label_display_power_min.setReferenceText(f'min {self.referenceText()}')
+        self.label_display_power_max.setReferenceText(f'max {self.referenceText()}')
+
+    def referenceText(self) -> str:
+        """Widest expected text of the display (the font size is chosen for it)"""
+        return f'-888.88 m{self.display_parameter_unit}'
+
+    def displayText(self, value: float) -> str:
+        """Value with SI prefix and the unit of the display parameter (dBm without prefix)"""
+
+        if not isSaneNumber(value):
+            return '-'
+        if self.display_parameter_unit == 'dBm':
+            return f'{value:.2f} dBm'
+        number, prefix = getPrefix(value)
+        return f'{number:.2f} {prefix}{self.display_parameter_unit}'
+
+    def updateMinMaxLabels(self):
+        """Shows the minimum and maximum"""
+
+        self.label_display_power_min.setText(f'min {self.displayText(self.display_minimum)}')
+        self.label_display_power_max.setText(f'max {self.displayText(self.display_maximum)}')
 
     def updateDisplayPowerLabel(self):
         """Updates the display power label based on the display power"""
@@ -387,20 +396,11 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         if self.display_power is None:
             return
         if not isSaneNumber(self.display_power):
-            self.display_power_label.setText(r'$\mathrm{Out\ of\ range}$')
+            self.display_power_label.setText('Out of range')
             self.display_power_label.setToolTip('The power meter returned an invalid or out of range value (e.g. sensor saturated, negative power for dBm)')
             return
         self.display_power_label.setToolTip('')
-        display_power, prefix = getPrefix(self.display_power, use_latex=True)
-        display_parameter_unit = f'{prefix} {self.display_parameter_unit}'
-        if '/' in display_parameter_unit:
-            display_parameter_unit_split = display_parameter_unit.split('/')
-            if len(display_parameter_unit_split) != 2:
-                # we should not be here
-                return
-            display_parameter_unit = fr'\frac{{ {display_parameter_unit_split[0]} }}{{ {display_parameter_unit_split[1]} }}'
-
-        self.display_power_label.setText(f'${display_power:.2f} {display_parameter_unit}$')
+        self.display_power_label.setText(self.displayText(self.display_power))
 
     def updateDisplayParameter(self):
         """Updates display parameters"""
@@ -409,7 +409,7 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         self.display_power = 0
         self.updateDisplayPowerLabel()
         self.display_power = None
-        self.reset_min_max_next_update = True
+        self.resetMinMaxSoon()
 
     def setWavelength(self, wavelength: int, update_spinbox: bool = False):
         """
@@ -424,6 +424,7 @@ class PowerMeterVBoxLayout(QVBoxLayout):
 
         self.status_wavelength.setTargetValue(wavelength)
         self.device_wrapper.threaded_connection.setWavelength(wavelength)
+        self.resetMinMaxSoon()
 
         if update_spinbox:
             self.spinbox_wavelength.setValue(wavelength)
@@ -440,6 +441,7 @@ class PowerMeterVBoxLayout(QVBoxLayout):
 
         self.status_attenuation.setTargetValue(attenuation)
         self.device_wrapper.threaded_connection.setAttenuation(attenuation)
+        self.resetMinMaxSoon()
 
     def setAveraging(self, average_count: int):
         """
@@ -467,16 +469,22 @@ class PowerMeterVBoxLayout(QVBoxLayout):
         diameter_set = diameter / sqrt(2)  # conversion from gauss circular beam
         self.status_beam_diameter.setTargetValue(diameter)
         self.device_wrapper.threaded_connection.setBeamDiameter(diameter_set)
+        self.resetMinMaxSoon()
 
     def resetMinMax(self):
-        """Resets the min and max values"""
+        """Resets the min and max values to the current value"""
 
-        value = self.display_power
-        if value is None:
-            value = 0
+        value = self.display_power if self.display_power is not None and isSaneNumber(self.display_power) else nan
+        self.display_minimum = value
+        self.display_maximum = value
+        self.updateMinMaxLabels()
 
-        self.status_display_power_min.setValue(value)
-        self.status_display_power_max.setValue(value)
+    def resetMinMaxSoon(self):
+        """Resets the min and max values now and with the next two readings (a changed setting is applied by the device
+        after a reading that may still be in the queue)"""
+
+        self.reset_min_max_updates = 2
+        self.resetMinMax()
 
     def checkConnection(self, messagebox: bool = True) -> bool:
         """
