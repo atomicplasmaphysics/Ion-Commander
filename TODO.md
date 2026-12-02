@@ -160,6 +160,7 @@
 - [ ] Database commit in the GUI thread (blocked it for ~1 s twice on 2026-11-28); 2026-12-02 also single inserts blocked it (0.6-1.2 s): inserts and commits in a thread
 - [x] ISEG echo errors in a row: `clean()` read only until the first empty line, the rest of a late answer stayed in the input (new: waits until the device is quiet, drops the input; test with cut off reads: 0/200 instead of 2/200 not recovered)
 - [ ] ISEG echo errors: check the log after the restart (2026-12-02: ~8/min in the GUI, 0 in a test with the same queries, also under CPU load and GIL blocks). Why does the device answer later than the 50 ms timeout in the GUI? Longer timeout?
+- [ ] ISEG echo errors come every 15 s at the same phase (seconds :05, :20, :35, :50), a quarter of them on COM4 and COM5 at the same time: something in the GUI process or on the PC stalls the reads every 15 s (not the laser reconnect, it was connected). Find it (stack of all threads at these times, USB hub/driver, other program)
 
 ## Scripts / CommandServer
 - [x] `COMMANDSERVER.md` and `Socket/CommandClient.py`
