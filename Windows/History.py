@@ -96,6 +96,14 @@ class HistoryWindow(TabWidget):
         self.refine_timer.setInterval(300)
         self.refine_timer.timeout.connect(self.refinePreview)
 
+        # checking/unchecking curves shows them in the visible time range (debounced: several items change at once)
+        self.selection_timer = QTimer()
+        self.selection_timer.setSingleShot(True)
+        self.selection_timer.setInterval(200)
+        self.selection_timer.timeout.connect(self.showSelectionChange)
+        # checked curves of the last plot (to plot again only if the selection really changed)
+        self.shown_selection: list[tuple[int, str]] | None = None
+
         self.selection_listwidgets: list[QListWidget] = []
 
         for i, table in enumerate(self.database.tables):
@@ -117,6 +125,7 @@ class HistoryWindow(TabWidget):
             # selection_button_widget_hbox.addWidget(button_deselect_all)
 
             selection_listwidget = QListWidget()
+            selection_listwidget.itemChanged.connect(self.selectionChanged)
             self.selection_listwidgets.append(selection_listwidget)
             selection_groupbox_vbox.addWidget(selection_listwidget)
 
@@ -155,9 +164,10 @@ class HistoryWindow(TabWidget):
         self.button_selection.toggled.connect(self.showSelection)
         self.export_title_hbox.addWidget(self.button_selection, alignment=Qt.AlignmentFlag.AlignLeft)
 
-        # Update preview button
-        self.button_update_preview = QPushButton('Update Preview')
-        self.button_update_preview.setToolTip('Loads the selected data. Long time ranges are averaged (downsampled) - zoom in to see all data points')
+        # shows the time range of the start and end time (checked curves are shown at once in the visible range, zooming
+        # and panning load the data of the new range)
+        self.button_update_preview = QPushButton('Show range')
+        self.button_update_preview.setToolTip('Shows the time range from the start to the end time. Checked curves are shown at once and zooming/panning loads the data of the visible range, the start and end time follow it.\nLong time ranges are averaged (downsampled) - zoom in to see all data points')
         self.button_update_preview.clicked.connect(self.updatePreview)
         self.export_title_hbox.addWidget(self.button_update_preview, alignment=Qt.AlignmentFlag.AlignLeft)
 
@@ -696,6 +706,7 @@ class HistoryWindow(TabWidget):
 
             self.loaded_range = (start_time, end_time)
             self.loaded_bucket = bucket_seconds
+            self.shown_selection = self.checkedCurves()
             resolution = f'{bucket_seconds} s' if bucket_seconds > 1 else 'all data'
             self.label_resolution.setText(f'Resolution: {resolution}')
             self.updateValueLabels()
@@ -1013,6 +1024,30 @@ class HistoryWindow(TabWidget):
         # the fit stays on: fitted again with the new data
         self.updateFit()
 
+    def checkedCurves(self) -> list[tuple[int, str]]:
+        """Checked curves as (table index, text of the entry)"""
+
+        return [
+            (index, item.text())
+            for index, listwidget in enumerate(self.selection_listwidgets)
+            for item in self.listItems(listwidget)
+            if item.checkState() == Qt.CheckState.Checked
+        ]
+
+    def selectionChanged(self, *args):
+        """A curve was checked or unchecked: shown after a short delay (several entries may change)"""
+        self.selection_timer.start()
+
+    def showSelectionChange(self):
+        """Shows the checked curves in the visible time range (the first time: the range of the start and end time)"""
+
+        if self.checkedCurves() == self.shown_selection:
+            return
+        if self.selected_range is None or self.auto_update_button.value():
+            self.updatePreview()
+            return
+        self.refinePreview(force=True)
+
     def viewRangeChanged(self, *args):
         """Called when the visible x-range changes (zoom/pan)"""
 
@@ -1020,28 +1055,33 @@ class HistoryWindow(TabWidget):
             return
         self.refine_timer.start()
 
-    def refinePreview(self):
-        """Loads the visible range again if a finer (zoomed in) or coarser (zoomed out) resolution is needed"""
+    def refinePreview(self, force: bool = False):
+        """
+        Loads the visible range if it is not loaded (zoomed out or panned beyond the loaded data) or a finer (zoomed in)
+        or coarser (zoomed out) resolution is needed. The start and end time follow the visible range.
+
+        :param force: loads the visible range in any case (e.g. other curves checked)
+        """
 
         if self.selected_range is None or self.loaded_range is None:
             return
 
         view_start, view_end = self.time_canvas.getViewBox().viewRange()[0]
-        view_start = max(view_start, self.selected_range[0])
-        view_end = min(view_end, self.selected_range[1])
+        view_start = max(view_start, 0)
         if view_end <= view_start:
             return
+        self.start_datetime_widget.setTime(datetime.fromtimestamp(view_start))
+        self.end_datetime_widget.setTime(datetime.fromtimestamp(view_end))
 
         wanted_bucket = self.bucketFor(view_end - view_start)
         covered = self.loaded_range[0] <= view_start and view_end <= self.loaded_range[1]
         finer_needed = wanted_bucket * 2 <= self.loaded_bucket
         coarser_needed = wanted_bucket >= self.loaded_bucket * 4
-        if not covered or finer_needed or coarser_needed:
+        if force or not covered or finer_needed or coarser_needed:
             # load a bit more than visible, so small pans do not need to load again
             margin = (view_end - view_start) * 0.5
-            load_start = int(max(self.selected_range[0], view_start - margin))
-            load_end = int(min(self.selected_range[1], view_end + margin))
-            self.plotSeries(load_start, load_end, wanted_bucket)
+            self.plotSeries(int(max(0, view_start - margin)), int(ceil(view_end + margin)), wanted_bucket)
+            self.updateEvents()
 
         # the fit uses the visible range
         self.updateFit()
@@ -1054,10 +1094,10 @@ class HistoryWindow(TabWidget):
         self.event_lines = []
         self.event_texts = []
 
-        if not self.button_events_preview.value() or self.selected_range is None:
+        if not self.button_events_preview.value() or self.loaded_range is None:
             return
 
-        for timestamp, source, event_type, message, value in self.database.getEvents(*self.selected_range):
+        for timestamp, source, event_type, message, value in self.database.getEvents(*self.loaded_range):
             color = Colors.color_red if 'interlock' in event_type or event_type == 'fault' else Colors.color_orange
             line = pg.InfiniteLine(
                 pos=timestamp,
