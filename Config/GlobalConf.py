@@ -340,7 +340,7 @@ class GlobalConf:
     title = 'Ion Commander'
 
     # version (only set here)
-    version = '0.1.193'
+    version = '0.1.194'
     # lines bottom right of the splash screen (right aligned, the first one bigger)
     splash_signature = ('Alexander Redl', 'redl@iap.tuwien.ac.at')
 
@@ -530,6 +530,27 @@ class GlobalConf:
         if aris is not None:
             GlobalConf.settings.setValue(GlobalConf.connection_aris_name, aris)
 
+        GlobalConf.settings.sync()
+
+    @staticmethod
+    def getConnectionSerialNumber(connection_type: str) -> str:
+        """
+        Serial number of the USB serial adapter on which the device answered last ('' if unknown)
+
+        :param connection_type: type of the connection (e.g. "pressure_rs485")
+        """
+        return GlobalConf.settings.value(f'connection_{connection_type.lower()}_serial_number', defaultValue='', type=str)
+
+    @staticmethod
+    def updateConnectionSerialNumber(connection_type: str, serial_number: str):
+        """
+        Stores the serial number of the USB serial adapter on which the device answered
+
+        :param connection_type: type of the connection (e.g. "pressure_rs485")
+        :param serial_number: serial number of the adapter
+        """
+
+        GlobalConf.settings.setValue(f'connection_{connection_type.lower()}_serial_number', serial_number)
         GlobalConf.settings.sync()
 
     @staticmethod

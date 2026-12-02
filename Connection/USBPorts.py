@@ -25,6 +25,36 @@ def getComports(not_available_entry: bool = False) -> list[tuple[str, str, str]]
     return comports
 
 
+def comportSerialNumber(comport: str) -> str:
+    """
+    Serial number of the USB serial adapter of a comport ('' if it has none, e.g. a port of the mainboard). The type of
+    the chip (e.g. FTDI 0403:6001) is the same for different devices, the serial number is unique for every adapter
+
+    :param comport: comport (e.g. "COM9")
+    """
+
+    for port in list_ports.comports():
+        if port.device.lower() == comport.lower():
+            return port.serial_number or ''
+    return ''
+
+
+def findComport(serial_number: str) -> str:
+    """
+    Comport of the USB serial adapter with this serial number ('' if it is not connected), Windows may give an adapter
+    another comport (e.g. in another USB socket)
+
+    :param serial_number: serial number of the adapter
+    """
+
+    if not serial_number:
+        return ''
+    for port in list_ports.comports():
+        if port.serial_number == serial_number:
+            return port.device
+    return ''
+
+
 def printComports():
     """Prints all available com ports"""
 

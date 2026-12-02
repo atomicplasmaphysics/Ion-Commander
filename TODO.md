@@ -165,6 +165,11 @@
 - [ ] Remove the temporary diagnostics when the cause is found: delete `Utility/Diagnostics.py` and the lines marked `DIAGNOSTICS (temporary)` (`Connection/USBPorts.py`, `Windows/Main.py`)
 - [x] RS485 scan on a wrong port: "Scanning..." forever (cleaning before closing raised on the broken port, the scan callback never got the error). Now the port is always closed, the caller gets the error, the scan shows "Scan failed (wrong port?)" or "No gauge answered (wrong port?)"
 - [ ] RS485: after a failed scan on a wrong port the automatic reconnect tries this port again: stop it if no gauge ever answered?
+- [x] Pressure: the serial number of the USB adapter on which gauges answered is stored, automatic connects use its current comport, the port list marks it (the chip type is the same for all FTDI cables)
+- [ ] RS485: "lots of watchdog errors" when a gauge is unplugged (2026-12-02, not in the log file: console output?) - find out which messages
+- [ ] Process did not end after closing (2026-12-02, PID 15492): stuck in the driver of COM9 (FTDI) after a write timeout and "access denied" on the RS485 port, not even taskkill /F worked; unplugging the adapter freed it. Check if a broken port can still block the exit with the new `close()`
+- [x] ISEG echo errors: first diagnostic hit (10:29:56): read gave up after 140 ms (timeout 50 ms) with 28 of 29 characters, 16 bytes already waiting, process stalled 99 ms at the same time -> the device answers in time, the Python process stalls (no stack: probably garbage collection, now also measured)
+- [ ] ISEG echo errors: no errors from 10:21 to 10:29 after replugging the COM9 adapter (before ~8/min). Watch if they come back
 
 ## Scripts / CommandServer
 - [x] `COMMANDSERVER.md` and `Socket/CommandClient.py`
@@ -219,6 +224,7 @@
 - [ ] "Compact" button for the database
 - [ ] Automatic backups, delete old ones, other disk
 - [x] No line between points more than 10 s apart (`history_gap`, Preferences > History)
+- [x] Events unchecked at the start
 - [x] Checked curves shown at once in the visible range, data loaded while zooming out/panning, start/end time follow the view, "Show range" button
 - [ ] Check the dynamic loading with the live database (speed when zooming out to months)
 
@@ -240,6 +246,7 @@
 - [x] DuckDB 2.0: nanobind leak warnings on exit (duckdb 2.0.1, pin removed)
 
 ## Bugs
+- [x] Deleting a pressure gauge: "wrapped C/C++ object of type PressureSparkline has been deleted" in the repaint timer
 - [x] Memory leak: the GUI grew ~45 MB/min (52 GB private and minutes long GUI blocks after 20 h, 2026-12-02): every power meter reading created a pyplot figure in LatexLabel that was never freed -> plain matplotlib Figure without pyplot, then plain text (LatexLabel removed)
 - [ ] Memory after the fix: stable at 1365 MB over 40 min (2026-12-02). Check the "Memory:" lines after a day, then set `memory_log_interval` to 60 min or leave it
 - [x] GUI did not close: freeing the 52 GB of the leak took minutes (closes in ~5 s now)

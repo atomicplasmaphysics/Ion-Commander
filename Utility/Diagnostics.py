@@ -9,15 +9,17 @@ USBPorts.py, Windows/Main.py), or switch it off with ENABLED = False.
   the GIL, so a late wake up means that the whole Python process was stalled (e.g. a C call that keeps the GIL). The
   stacks of all threads are logged right after a stall (the thread that caused it is usually still in the same call)
 - lags of the GUI thread: a timer of 10 ms in the GUI thread measures how late it is called
+- garbage collections longer than GC_LIMIT (they keep the GIL and leave no stack behind), shown at a stall
 - every <summary_interval> s a summary: stalls, GUI lags and echo errors per second of the 15 s cycle (:00/:15/:30/:45
   is second 0), to see if they come at the same time
 """
+import gc
 import sys
 import threading
 import traceback
 from collections import Counter
 from datetime import datetime
-from time import monotonic, sleep, time
+from time import monotonic, perf_counter, sleep, time
 
 
 from Config.GlobalConf import GlobalConf
@@ -30,6 +32,8 @@ ENABLED = True
 STALL_LIMIT = 0.04
 # a call of the GUI timer later than this is a lag of the GUI thread [in s]
 GUI_LAG_LIMIT = 0.1
+# garbage collections longer than this are counted [in s]
+GC_LIMIT = 0.02
 # stacks of all threads at most every this many seconds (and for every stall longer than STACK_STALL)
 STACK_INTERVAL = 30
 STACK_STALL = 0.3
@@ -56,6 +60,14 @@ class Diagnostics:
     thread: threading.Thread | None = None
     gui_timer = None
     gui_last = 0.
+    gc_start = 0.
+    # start (monotonic) and generation of the last garbage collection (the stall can be noticed before its end)
+    gc_start_monotonic = 0.
+    gc_generation = -1
+    gc_pauses: Counter = Counter()
+    longest_gc = 0.
+    # last long garbage collection: (end (monotonic), generation, duration [in s], collected objects)
+    last_gc: tuple[float, int, float, int] | None = None
 
     @staticmethod
     def cycleSecond() -> int:
@@ -79,6 +91,7 @@ class Diagnostics:
         cls.gui_timer.timeout.connect(cls.checkGuiLag)
         cls.gui_last = monotonic()
         cls.gui_timer.start()
+        gc.callbacks.append(cls.gcCallback)
         GlobalConf.logger.info(f'Diagnostics (temporary): stalls > {STALL_LIMIT * 1000:.0f} ms, GUI lags > {GUI_LAG_LIMIT * 1000:.0f} ms and echo errors are logged, summary every {SUMMARY_INTERVAL / 60:g} min')
 
     @classmethod
@@ -90,6 +103,8 @@ class Diagnostics:
         cls.running = False
         if cls.gui_timer is not None:
             cls.gui_timer.stop()
+        if cls.gcCallback in gc.callbacks:
+            gc.callbacks.remove(cls.gcCallback)
         cls.logSummary()
 
     @classmethod
@@ -109,6 +124,21 @@ class Diagnostics:
                 cls.logSummary()
 
     @classmethod
+    def gcCallback(cls, phase: str, info: dict):
+        """Called by the garbage collector at the start and the end of a collection: long ones are counted"""
+
+        if phase == 'start':
+            cls.gc_start = perf_counter()
+            cls.gc_start_monotonic = monotonic()
+            cls.gc_generation = info.get('generation', -1)
+            return
+        duration = perf_counter() - cls.gc_start
+        if duration > GC_LIMIT:
+            cls.gc_pauses[cls.cycleSecond()] += 1
+            cls.longest_gc = max(cls.longest_gc, duration)
+            cls.last_gc = (monotonic(), info.get('generation', -1), duration, info.get('collected', 0))
+
+    @classmethod
     def stall(cls, stall: float):
         """A stall of the process: counted, logged (limited) with the stacks of all threads (limited)"""
 
@@ -122,6 +152,11 @@ class Diagnostics:
             return
         cls.last_stall_log = now
         text = f'Diagnostics: the process was stalled for {stall * 1000:.0f} ms (second {second} of the {CYCLE} s cycle)'
+        if cls.last_gc is not None and now - cls.last_gc[0] < stall + 0.05:
+            _, generation, duration, collected = cls.last_gc
+            text += f', during it a garbage collection (generation {generation}) took {duration * 1000:.0f} ms ({collected} objects freed)'
+        elif now - cls.gc_start_monotonic < stall + 0.05:
+            text += f', a garbage collection (generation {cls.gc_generation}) ran during it'
         if stacks:
             cls.last_stack_log = now
             text += '\n' + cls.threadStacks()
@@ -181,13 +216,13 @@ class Diagnostics:
 
     @classmethod
     def logSummary(cls):
-        """Stalls, GUI lags and echo errors per second of the 15 s cycle since the last summary"""
+        """Stalls, GUI lags, long garbage collections and echo errors per second of the 15 s cycle since the last summary"""
 
         with cls.lock:
-            stalls, gui_lags, echo_errors = cls.stalls, cls.gui_lags, cls.echo_errors
-            longest = cls.longest_stall
-            cls.stalls, cls.gui_lags, cls.echo_errors = Counter(), Counter(), Counter()
-            cls.longest_stall = 0.
+            stalls, gui_lags, echo_errors, gc_pauses = cls.stalls, cls.gui_lags, cls.echo_errors, cls.gc_pauses
+            longest, longest_gc = cls.longest_stall, cls.longest_gc
+            cls.stalls, cls.gui_lags, cls.echo_errors, cls.gc_pauses = Counter(), Counter(), Counter(), Counter()
+            cls.longest_stall = cls.longest_gc = 0.
             minutes = (monotonic() - cls.last_summary) / 60
             cls.last_summary = monotonic()
 
@@ -198,6 +233,7 @@ class Diagnostics:
             f'Diagnostics summary of {minutes:.0f} min (counts per second of the {CYCLE} s cycle 0 ... {CYCLE - 1}):\n'
             f'  stalls > {STALL_LIMIT * 1000:.0f} ms:  {row(stalls)}  (total {sum(stalls.values())}, longest {longest * 1000:.0f} ms)\n'
             f'  GUI lags > {GUI_LAG_LIMIT * 1000:.0f} ms: {row(gui_lags)}  (total {sum(gui_lags.values())})\n'
+            f'  gc > {GC_LIMIT * 1000:.0f} ms:        {row(gc_pauses)}  (total {sum(gc_pauses.values())}, longest {longest_gc * 1000:.0f} ms)\n'
             f'  echo errors:      {row(echo_errors)}  (total {sum(echo_errors.values())})'
         )
 
@@ -213,6 +249,8 @@ def main():
     app = QCoreApplication(sys.argv)
     Diagnostics.start()
     QTimer.singleShot(500, lambda: sum(range(20_000_000)))
+    # a long garbage collection: many objects that refer to themselves
+    QTimer.singleShot(1200, lambda: (setattr(Diagnostics, 'garbage', [[] for _ in range(2_000_000)]), [item.append(item) for item in Diagnostics.garbage], delattr(Diagnostics, 'garbage'), gc.collect()))
     QTimer.singleShot(2000, lambda: (Diagnostics.echoError(None, 'COM0', ':MEAS:VOLT? (@0)\r\n', ':MEAS:V', 0.05), Diagnostics.stop(), app.quit()))
     app.exec()
 

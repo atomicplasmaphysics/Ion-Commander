@@ -212,7 +212,7 @@ class HistoryWindow(TabWidget):
         self.export_title_hbox.addStretch()
 
         # Events button
-        self.button_events_preview = IndicatorLedButton('Events', initial_state=True)
+        self.button_events_preview = IndicatorLedButton('Events')
         self.button_events_preview.setToolTip('Mark events (interlock trips, lost connections, ...) as vertical lines')
         self.button_events_preview.clicked.connect(self.updateEvents)
         self.export_title_hbox.addWidget(self.button_events_preview, alignment=Qt.AlignmentFlag.AlignRight)

@@ -2212,11 +2212,15 @@ class PressureSparkline(QWidget):
 
     @staticmethod
     def repaintAll():
-        """Repaints all visible graphs"""
+        """Repaints all visible graphs (graphs of deleted gauges are removed)"""
 
         for sparkline in list(PressureSparkline._instances):
-            if sparkline.isVisible():
-                sparkline.update()
+            try:
+                if sparkline.isVisible():
+                    sparkline.update()
+            except RuntimeError:
+                # the widget was deleted (deleteLater), but Python still has a reference to it
+                PressureSparkline._instances.discard(sparkline)
 
     def sizeHint(self) -> QSize:
         """Small size hint, so the graph does not make its layout wider"""
