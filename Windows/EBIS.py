@@ -213,9 +213,9 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         # TODO: enable button here, but it will be stuck on the editingFinished if the warning label overtakes!
         self.spinbox_current_6 = DoubleSpinBox(
             default=0,
-            step_size=0.01,
+            step_size=0.001,
             input_range=(0, DefaultParams.ebis_heating_current_maximum),
-            decimals=2,
+            decimals=3,
             buttons=False
         )
         self.spinbox_current_6.setToolTip('Set current of the cathode heating in A (press enter to apply). Limited while the pressure interlock is tripped.')

@@ -31,7 +31,7 @@ from PyQt6.QtSvg import QSvgRenderer
 
 import pyqtgraph as pg
 
-import matplotlib.pyplot as plt
+from matplotlib.figure import Figure
 
 
 from Config.GlobalConf import GlobalConf, DefaultParams
@@ -2955,7 +2955,9 @@ class LatexLabel(QSvgWidget):
         self._writeText()
 
     def setText(self, text: str):
-        """Sets text"""
+        """Sets text (nothing if it did not change, rendering takes some ms)"""
+        if text == self.text:
+            return
         self.text = text
         self._writeText()
 
@@ -2980,15 +2982,16 @@ class LatexLabel(QSvgWidget):
         # Save the figure to a BytesIO object in SVG format
         buf = BytesIO()
 
-        # Create matplotlib text with given text and fontsize
+        # Create matplotlib text with given text and fontsize (Figure without pyplot: pyplot keeps every figure in the
+        # running Qt application, which leaked one figure per power meter reading)
         with matplotlibLogLevel(logging.WARNING):
-            fig, ax = plt.subplots(figsize=(4, 1))
+            fig = Figure(figsize=(4, 1))
+            ax = fig.subplots()
             ax.text(0.5, 0.5, self.text, fontsize=self.font_size, color=self.font_color, ha='center', va='center')
             ax.axis('off')
 
-            plt.tight_layout()
-            plt.savefig(buf, format='svg', bbox_inches='tight', transparent=True)
-            plt.close(fig)
+            fig.tight_layout()
+            fig.savefig(buf, format='svg', bbox_inches='tight', transparent=True)
         buf.seek(0)
 
         # Read the SVG data from the buffer into the widget
