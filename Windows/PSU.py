@@ -17,17 +17,13 @@ from Utility.BackgroundConnect import BackgroundConnect
 from Utility.Dialogs import showMessageBox
 from Utility.ChannelRows import askChannelName, nominalMaxima, VoltageChannelRow, CurrentLimitRow
 
-from Connection.USBPorts import USBAdapter
+from Connection.USBPorts import getComports
 from Connection.ISEG import ISEGConnection
 from Connection.Threaded import ThreadedISEGConnection, ThreadedDummyConnection
 
 
 class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
     """Panel of the ISEG crate power supply: potentials, current limits and a slow software voltage ramp"""
-
-    # USB serial adapter of the device (ISEG crate (FTDI cable)): automatic connects use its comport, other ports are refused.
-    # Change it here if the adapter is replaced
-    usb_adapter: USBAdapter | None = USBAdapter('AH03OQMAA')
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -73,7 +69,7 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.connection_hbox.addLayout(self.connection_grid)
 
         # Connection
-        self.connection_row = ConnectionRow('the PSU', self.manualConnect, self.setComportsComboBox)
+        self.connection_row = ConnectionRow('the device', self.manualConnect, self.setComportsComboBox)
         self.connection_grid.addWidgets(*self.connection_row.widgets())
 
         # Control Group Box
@@ -506,18 +502,11 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
             return
         if not comport:
             comport = self.connection_row.combobox.getValue(text=True)
-        # automatic connect (start, reconnect): the comport of the USB adapter (Windows may have given it another one)
-        if not messagebox and self.usb_adapter is not None:
-            comport = self.usb_adapter.automaticComport(comport, self.connection_row.device)
         self.setComport(comport)
 
         connect = self.device_wrapper.threaded_connection.isDummy()
 
         self.unconnect()
-
-        # only the USB adapter of the device is opened (no commands to another device)
-        if connect and not self.connection_row.checkPort(self.usb_adapter, comport, messagebox):
-            return
 
         if connect:
             # opening (serial port, echo detection, identification) runs in the background, the GUI does not hang
@@ -719,7 +708,14 @@ class PSUVBoxLayout(QVBoxLayout, BackgroundConnect):
     def setComportsComboBox(self):
         """Sets available ports in the comports combobox"""
 
-        self.connection_row.fillComports(self.usb_adapter)
+        comports = getComports(not_available_entry=True)
+        comport_ports = [port for port, description, hardware_id in comports]
+        comport_description = [f'{port}: {description} [{hardware_id}]' for port, description, hardware_id in comports]
+
+        self.connection_row.combobox.reinitialize(
+            entries=comport_ports,
+            tooltips=comport_description
+        )
 
     def closeEvent(self):
         """Must be called when application is closed"""

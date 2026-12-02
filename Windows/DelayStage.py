@@ -17,7 +17,7 @@ from Utility.Layouts import InsertingGridLayout, IndicatorLed, LedButton, Double
 from Utility.AutoReconnect import AutoReconnect
 from Utility.Dialogs import showMessageBox
 
-from Connection.USBPorts import USBAdapter
+from Connection.USBPorts import getComports
 from Connection.AdjustableDelayStage import AdjustableDelayStage, DelayStageStatus, MicrostepMode, TMC2209, IDENTIFICATION, SPEED_OF_LIGHT
 from Connection.Threaded import ThreadedAdjustableDelayStage, ThreadedDummyConnection
 
@@ -27,10 +27,6 @@ class DelayStageVBoxLayout(QVBoxLayout):
     Panel for the adjustable delay stage (stepper motor with a lead screw): delay, limit switches, moves and settings.
     Positions are shown as delay relative to the zero time.
     """
-
-    # USB serial adapter of the device (not known yet: any port, the identification of the stage is checked): automatic connects use its comport, other ports are refused.
-    # Change it here if the adapter is replaced
-    usb_adapter: USBAdapter | None = None
 
     # delays of the buttons [in ps]
     preset_times = (0.01, 0.1, 1, 10, 100, 1000)
@@ -326,9 +322,6 @@ class DelayStageVBoxLayout(QVBoxLayout):
 
         if not comport:
             comport = self.connection_row.combobox.getValue(text=True)
-        # automatic connect (start, reconnect): the comport of the USB adapter (Windows may have given it another one)
-        if not messagebox and self.usb_adapter is not None:
-            comport = self.usb_adapter.automaticComport(comport, self.connection_row.device)
         self.setComport(comport)
 
         connect = self.device_wrapper.threaded_connection.isDummy()
@@ -336,9 +329,6 @@ class DelayStageVBoxLayout(QVBoxLayout):
         self.unconnect()
 
         if not connect:
-            return
-        # only the USB adapter of the device is opened (no commands to another device)
-        if not self.connection_row.checkPort(self.usb_adapter, comport, messagebox):
             return
 
         self.connection = AdjustableDelayStage(comport, strict=IDENTIFICATION, driver=self.driver)
@@ -399,7 +389,11 @@ class DelayStageVBoxLayout(QVBoxLayout):
     def setComportsComboBox(self):
         """Sets available ports in the comports combobox"""
 
-        self.connection_row.fillComports(self.usb_adapter)
+        comports = getComports(not_available_entry=True)
+        self.connection_row.combobox.reinitialize(
+            entries=[port for port, _, _ in comports],
+            tooltips=[f'{port}: {description} [{hardware_id}]' for port, description, hardware_id in comports]
+        )
 
     def reset(self):
         """Resets everything to default"""

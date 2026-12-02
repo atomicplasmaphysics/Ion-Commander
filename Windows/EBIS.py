@@ -23,7 +23,7 @@ from Utility.ChannelRows import askChannelName, nominalMaxima, VoltageChannelRow
 from Utility.Interlock import PressureInterlock, InterlockLimits, InterlockResult
 from Utility.PotentialDifferences import checkDifferences, askDifferenceViolation, DifferenceAnswer, PotentialDifferenceTable, PotentialDifferenceDialog
 
-from Connection.USBPorts import USBAdapter
+from Connection.USBPorts import getComports
 from Connection.ISEG import ISEGConnection
 from Connection.Threaded import ThreadedISEGConnection, ThreadedDummyConnection
 
@@ -32,10 +32,6 @@ from Windows.Pressure import PressureVBoxLayout
 
 class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
     """Panel of the EBIS power supply (ISEG MICC): potentials, cathode heating, pressure interlock and potential differences"""
-
-    # USB serial adapter of the device (ISEG MICC (FTDI cable)): automatic connects use its comport, other ports are refused.
-    # Change it here if the adapter is replaced
-    usb_adapter: USBAdapter | None = USBAdapter('AU019QCFA')
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -92,7 +88,7 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.connection_hbox.addLayout(self.connection_grid)
 
         # Connection
-        self.connection_row = ConnectionRow('the EBIS', self.manualConnect, self.setComportsComboBox)
+        self.connection_row = ConnectionRow('the device', self.manualConnect, self.setComportsComboBox)
         self.connection_grid.addWidgets(*self.connection_row.widgets())
 
         # Potentials Group Box
@@ -1070,18 +1066,11 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
             return
         if not comport:
             comport = self.connection_row.combobox.getValue(text=True)
-        # automatic connect (start, reconnect): the comport of the USB adapter (Windows may have given it another one)
-        if not messagebox and self.usb_adapter is not None:
-            comport = self.usb_adapter.automaticComport(comport, self.connection_row.device)
         self.setComport(comport)
 
         connect = self.threaded_connection.isDummy()
 
         self.unconnect()
-
-        # only the USB adapter of the device is opened (no commands to another device)
-        if connect and not self.connection_row.checkPort(self.usb_adapter, comport, messagebox):
-            return
 
         if connect:
             # opening (serial port, echo detection, identification) runs in the background, the GUI does not hang
@@ -1216,7 +1205,14 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
     def setComportsComboBox(self):
         """Sets available ports in the comports combobox"""
 
-        self.connection_row.fillComports(self.usb_adapter)
+        comports = getComports(not_available_entry=True)
+        comport_ports = [port for port, description, hardware_id in comports]
+        comport_description = [f'{port}: {description} [{hardware_id}]' for port, description, hardware_id in comports]
+
+        self.connection_row.combobox.reinitialize(
+            entries=comport_ports,
+            tooltips=comport_description
+        )
 
     def closeEvent(self):
         """Must be called when application is closed"""
