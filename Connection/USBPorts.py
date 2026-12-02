@@ -9,7 +9,7 @@ from Config.GlobalConf import GlobalConf
 
 from Connection.VirtualDevice import VirtualSerial
 
-# DIAGNOSTICS (temporary): echo errors, see Utility/Diagnostics.py
+# DIAGNOSTICS (Preferences > diagnostics): echo errors, see Utility/Diagnostics.py
 from Utility.Diagnostics import Diagnostics
 
 
@@ -241,7 +241,7 @@ class COMConnection:
             cmd += self.tx_term
 
         cmd_encode = cmd.encode(self.encoding)
-        # DIAGNOSTICS (temporary): start of the command
+        # DIAGNOSTICS (Preferences > diagnostics): start of the command
         write_time = monotonic()
         self.writeBytes(cmd_encode)
 
@@ -252,7 +252,7 @@ class COMConnection:
         # if echo is on
         echo_cmd = self.readline()
         if echo_cmd != cmd:
-            # DIAGNOSTICS (temporary): timing of the echo error and the bytes that were already waiting
+            # DIAGNOSTICS (Preferences > diagnostics): timing of the echo error and the bytes that were already waiting
             Diagnostics.echoError(self.serial, self.comport, cmd, echo_cmd, monotonic() - write_time)
             self.clean()
             raise ConnectionError(f'Sent command does not match echo command: {cmd!r} was sent and {echo_cmd!r} was received on port "{self.comport}"')

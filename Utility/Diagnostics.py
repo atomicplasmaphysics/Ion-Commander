@@ -1,7 +1,7 @@
 """
-TEMPORARY diagnostics to find the cause of the ISEG echo errors (every 15 s, on COM4 and COM5 at the same time). Not
-needed in the finished program: delete this file and the lines marked with "DIAGNOSTICS (temporary)" (Connection/
-USBPorts.py, Windows/Main.py), or switch it off with ENABLED = False.
+Diagnostics of stalls and serial echo errors (written to find the cause of the ISEG echo errors in 2026-12: the PC was
+busy, mostly by PyCharm running the GUI). Off by default, switched on with DefaultParams.diagnostics (Preferences >
+General, after a restart). The hooks are marked with "DIAGNOSTICS" (Connection/USBPorts.py, Windows/Main.py).
 
 - echo errors: time since the command was written and the number of bytes that were already waiting when the read gave
   up (bytes waiting: the device answered in time and this process was too slow; none: the device answered late)
@@ -26,11 +26,8 @@ from datetime import datetime
 from time import monotonic, perf_counter, sleep, time
 
 
-from Config.GlobalConf import GlobalConf
+from Config.GlobalConf import GlobalConf, DefaultParams
 
-
-# switch the diagnostics on/off
-ENABLED = True
 
 # a wake up of the monitor thread later than this is a stall of the process [in s]
 STALL_LIMIT = 0.04
@@ -109,7 +106,7 @@ class Diagnostics:
     def start(cls):
         """Starts the monitor thread and the GUI timer (call in the GUI thread)"""
 
-        if not ENABLED or cls.running:
+        if not DefaultParams.diagnostics or cls.running:
             return
         cls.running = True
         cls.last_summary = monotonic()
@@ -123,7 +120,7 @@ class Diagnostics:
         cls.gui_last = monotonic()
         cls.gui_timer.start()
         gc.callbacks.append(cls.gcCallback)
-        GlobalConf.logger.info(f'Diagnostics (temporary): stalls > {STALL_LIMIT * 1000:.0f} ms, GUI lags > {GUI_LAG_LIMIT * 1000:.0f} ms and echo errors are logged, summary every {SUMMARY_INTERVAL / 60:g} min')
+        GlobalConf.logger.info(f'Diagnostics: stalls > {STALL_LIMIT * 1000:.0f} ms, GUI lags > {GUI_LAG_LIMIT * 1000:.0f} ms and echo errors are logged, summary every {SUMMARY_INTERVAL / 60:g} min')
 
     @classmethod
     def stop(cls):
@@ -239,7 +236,7 @@ class Diagnostics:
         :param read_time: time from writing the command until the read gave up [in s]
         """
 
-        if not ENABLED:
+        if not DefaultParams.diagnostics or not cls.running:
             return
         try:
             waiting = serial.in_waiting
@@ -283,6 +280,8 @@ def main():
     import logging
     logging.basicConfig(level=logging.INFO)
     GlobalConf.logger = logging.getLogger('diagnostics')
+    # switched on for the test (off by default)
+    DefaultParams.diagnostics = True
 
     from PyQt6.QtCore import QCoreApplication, QTimer
     app = QCoreApplication(sys.argv)
