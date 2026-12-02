@@ -117,4 +117,4 @@ if __name__ == '__main__':
 ## Commits
 - Every commit increases the version by one (`GlobalConf.version`): `v0.1.151 Short title`
 - A few short bullet lines below the title
-- Open items go to [TODO.md](TODO.md) as short lines, grouped by topic
+- Open items go to [TODO.md](TODO.md) as short lines, grouped by topic; done items move to [TODONE.md](TODONE.md) under the same topic
