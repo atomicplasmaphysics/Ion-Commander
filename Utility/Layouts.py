@@ -2999,6 +2999,54 @@ class LatexLabel(QSvgWidget):
         buf.close()
 
 
+class CollapsibleGroupBox(QGroupBox):
+    """
+    Group box whose content can be collapsed and expanded with the arrow button of its title
+
+    :param title: title of the group box
+    :param expanded: True if the content is shown at the start
+    """
+
+    def __init__(self, title: str, expanded: bool = True, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        self.vbox = QVBoxLayout()
+        self.vbox.setContentsMargins(4, 2, 4, 4)
+        self.setLayout(self.vbox)
+
+        self.button_toggle = QToolButton()
+        self.button_toggle.setText(title)
+        self.button_toggle.setCheckable(True)
+        self.button_toggle.setAutoRaise(True)
+        self.button_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.button_toggle.setToolTip(f'Show / hide {title}')
+        self.button_toggle.toggled.connect(self.setExpanded)
+        self.vbox.addWidget(self.button_toggle)
+
+        self.content = QWidget()
+        self.vbox.addWidget(self.content)
+
+        self.button_toggle.setChecked(expanded)
+        self.setExpanded(expanded)
+
+    def setContentLayout(self, layout: QLayout):
+        """Sets the layout of the collapsible content"""
+        self.content.setLayout(layout)
+
+    def isExpanded(self) -> bool:
+        """True if the content is shown"""
+        return self.button_toggle.isChecked()
+
+    def setExpanded(self, expanded: bool):
+        """Shows (True) or hides (False) the content"""
+
+        self.button_toggle.blockSignals(True)
+        self.button_toggle.setChecked(expanded)
+        self.button_toggle.blockSignals(False)
+        self.button_toggle.setArrowType(Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow)
+        self.content.setVisible(expanded)
+
+
 class PolarityButton(QWidget):
     """
     Combination of two Buttons for controlling positive and negative polarity

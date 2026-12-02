@@ -110,6 +110,19 @@ class PumpsDialog(QDialog):
         self.accept()
 
 
+class SortTreeWidgetItem(QTreeWidgetItem):
+    """Item of a tree widget that sorts by the value in SORT_ROLE of a column (e.g. numbers), else by the text"""
+
+    SORT_ROLE = Qt.ItemDataRole.UserRole + 1
+
+    def __lt__(self, other: QTreeWidgetItem) -> bool:
+        column = self.treeWidget().sortColumn() if self.treeWidget() is not None else 0
+        value, other_value = self.data(column, self.SORT_ROLE), other.data(column, self.SORT_ROLE)
+        if value is not None and other_value is not None:
+            return value < other_value
+        return self.text(column).lower() < other.text(column).lower()
+
+
 class SavedSpectraVBoxLayout(QVBoxLayout):
     """
     Saved ARIS spectra of a folder (save files of dis.exe or Ion Commander): overlay or difference to a baseline,
@@ -120,6 +133,8 @@ class SavedSpectraVBoxLayout(QVBoxLayout):
 
     # columns of the file list
     COLUMNS = ['File', 'Time', 'Pressure [mbar]', 'Range', 'Leak gases (share)']
+    COLUMN_TIME = 1
+    COLUMN_PRESSURE = 2
 
     def __init__(self, save_folder_function: Callable[[], Path | None], *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -156,8 +171,11 @@ class SavedSpectraVBoxLayout(QVBoxLayout):
         self.tree_files.setColumnCount(len(self.COLUMNS))
         self.tree_files.setHeaderLabels(self.COLUMNS)
         self.tree_files.setRootIsDecorated(False)
-        self.tree_files.setToolTip('Check the spectra to show (newest first). Leak gases: fingerprint found, with the share of the total pressure')
+        self.tree_files.setToolTip('Check the spectra to show (click a column header to sort). Leak gases: fingerprint found, with the share of the total pressure')
         self.tree_files.itemChanged.connect(self.selectionChanged)
+        # sorted by clicking the column header (again: other direction), newest first at the start
+        self.tree_files.setSortingEnabled(True)
+        self.tree_files.sortByColumn(self.COLUMN_TIME, Qt.SortOrder.DescendingOrder)
         self.splitter.addWidget(self.tree_files)
 
         # Plot with its options
@@ -171,6 +189,8 @@ class SavedSpectraVBoxLayout(QVBoxLayout):
         plot_vbox.addLayout(options_hbox)
         options_hbox.addWidget(QLabel('Baseline'))
         self.combobox_baseline = QComboBox()
+        self.combobox_baseline.setMinimumContentsLength(20)
+        self.combobox_baseline.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.combobox_baseline.setToolTip('Measurement before the test (spray He/N₂/IPA): differences and leak rates are relative to it')
         self.combobox_baseline.currentIndexChanged.connect(self.update)
         self.combobox_baseline.activated.connect(self.baselineChosen)
@@ -246,7 +266,8 @@ class SavedSpectraVBoxLayout(QVBoxLayout):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setToolTip('Partial pressures (N₂ equivalent, sensitivity corrected), Δp to the baseline and the leak rate Q = Δp · S_eff')
         table_vbox.addWidget(self.table, stretch=1)
-        self.splitter.setSizes([180, 450, 220])
+        # mostly the plot: it is hard to read if it is small
+        self.splitter.setSizes([110, 600, 200])
 
         self.setFolder(str(self.save_folder_function() or ''))
 
@@ -285,6 +306,8 @@ class SavedSpectraVBoxLayout(QVBoxLayout):
 
         checked = {measurement.path for measurement in self.checkedMeasurements()}
         self.tree_files.blockSignals(True)
+        # sorted once at the end (not after every added item)
+        self.tree_files.setSortingEnabled(False)
         self.tree_files.clear()
         self.measurements = []
         for path in listMeasurements(self.file_path_folder.path) if self.file_path_folder.path else []:
@@ -293,7 +316,7 @@ class SavedSpectraVBoxLayout(QVBoxLayout):
                 continue
             self.measurements.append(measurement)
             pileup = ' ⚠ pile-up' if measurement.pileup > PILEUP_WARNING else ''
-            item = QTreeWidgetItem([
+            item = SortTreeWidgetItem([
                 path.stem,
                 f'{measurement.time:%Y-%m-%d %H:%M:%S}',
                 f'{measurement.pressure:.2E}{pileup}',
@@ -303,11 +326,14 @@ class SavedSpectraVBoxLayout(QVBoxLayout):
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(0, Qt.CheckState.Checked if path in checked else Qt.CheckState.Unchecked)
             item.setData(0, Qt.ItemDataRole.UserRole, len(self.measurements) - 1)
+            item.setData(self.COLUMN_TIME, SortTreeWidgetItem.SORT_ROLE, measurement.time.timestamp())
+            item.setData(self.COLUMN_PRESSURE, SortTreeWidgetItem.SORT_ROLE, float(measurement.pressure))
             if measurement.pileup > PILEUP_WARNING:
                 item.setToolTip(2, f'{measurement.pileup:.1f} counts per valid event: spectrum and pressure are distorted (detector pile-up)')
             self.tree_files.addTopLevelItem(item)
         for column in range(len(self.COLUMNS)):
             self.tree_files.resizeColumnToContents(column)
+        self.tree_files.setSortingEnabled(True)
         self.tree_files.blockSignals(False)
         self.selectionChanged()
 
@@ -342,6 +368,10 @@ class SavedSpectraVBoxLayout(QVBoxLayout):
         self.combobox_baseline.addItem('None', None)
         for measurement in checked:
             self.combobox_baseline.addItem(measurement.path.stem, measurement.path)
+        # the opened list shows the whole file names, the closed combobox may cut them off
+        metrics = self.combobox_baseline.fontMetrics()
+        names = [self.combobox_baseline.itemText(index) for index in range(self.combobox_baseline.count())]
+        self.combobox_baseline.view().setMinimumWidth(max(metrics.horizontalAdvance(name) for name in names) + 40)
         index = self.combobox_baseline.findData(self.chosen_baseline) if self.chosen_baseline is not None else -1
         if self.chosen_baseline == Path():
             index = 0
@@ -391,7 +421,8 @@ class SavedSpectraVBoxLayout(QVBoxLayout):
 
     def updateLabels(self, checked: list[ARISMeasurement], baseline: ARISMeasurement | None, log: bool):
         """
-        Species on the peaks of all checked spectra (one label per nominal mass at the highest curve)
+        Species on the peaks of all checked spectra (one label per nominal mass at the highest curve), peaks of a leak
+        gas in its color if its fingerprint is found in one of the spectra
 
         :param checked: checked measurements
         :param baseline: baseline for the difference (None: spectra)
@@ -399,6 +430,7 @@ class SavedSpectraVBoxLayout(QVBoxLayout):
         """
 
         masses = {}
+        found = {leak_gas for measurement in checked for leak_gas in measurement.leak_gases}
         for measurement in checked:
             if not measurement.peaks:
                 continue
@@ -426,7 +458,7 @@ class SavedSpectraVBoxLayout(QVBoxLayout):
             self.label_items.append(item)
         for item, (peak, height) in zip(self.label_items, labels):
             item.setText(peak.label)
-            item.setColor(peak.leak_gas.color if peak.leak_gas is not None else pg.getConfigOption('foreground'))
+            item.setColor(peak.leak_gas.color if peak.leak_gas in found else pg.getConfigOption('foreground'))
             item.setToolTip(peak.candidates)
             item.setAnchor((0, 0.5) if height >= 0 else (1, 0.5))
             item.setPos(peak.mass, np.log10(height) if log else height)

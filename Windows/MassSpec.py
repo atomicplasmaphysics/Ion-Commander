@@ -20,7 +20,7 @@ from PyQt6.QtWidgets import (
 from Config.GlobalConf import GlobalConf, DefaultParams
 from Config.StylesConf import Colors
 
-from Utility.Layouts import TabWidget, VBoxTitleLayout, IndicatorLedButton, FilePath, ConnectionRow
+from Utility.Layouts import TabWidget, VBoxTitleLayout, IndicatorLedButton, FilePath, ConnectionRow, CollapsibleGroupBox
 from Utility.Dialogs import showMessageBox, IPDialog
 from Utility.FileDialogs import selectFolderDialog
 from Utility.ARISAnalysis import SPECIES, LeakGas, Peak, findPeaks, detectLeakGases, leakGasText
@@ -137,11 +137,11 @@ class ARISVBoxLayout(QVBoxLayout):
         self.connection_grid.addWidget(self.connection_row.reading_age, 0, 6)
         self.connection_grid.setColumnStretch(5, 1)
 
-        # Device
-        self.device_group_box = QGroupBox('Device')
+        # Device (collapsed by default, the connection status shows errors)
+        self.device_group_box = CollapsibleGroupBox('Device', expanded=False)
         self.addWidget(self.device_group_box)
         self.device_grid = QGridLayout()
-        self.device_group_box.setLayout(self.device_grid)
+        self.device_group_box.setContentLayout(self.device_grid)
         self.state_labels: dict[str, QLabel] = {}
         names = ['Device status', 'Ready', 'Status', 'Error', 'Limit message', 'Firmware', 'Device error']
         for row, name in enumerate(names):
@@ -857,7 +857,7 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
     def updateSpeciesLabels(self, chart: dict, curves: list[tuple[dict, np.ndarray, np.ndarray]]):
         """
         Species labels on the detected peaks of the first series (only for the mass axis): all assigned peaks above
-        3E-3 of the highest, peaks of the leak gases in their color, and the leak gases found in the spectrum
+        3E-3 of the highest, peaks of the leak gases found in the spectrum in their color, and the found leak gases
 
         :param chart: shown chart
         :param curves: (series, x, y) of the chart
@@ -885,7 +885,7 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
             self.plot.addItem(item, ignoreBounds=True)
             self.species_items.append(item)
         for item, peak in zip(self.species_items, shown):
-            if leak_gases and peak.leak_gas is not None:
+            if leak_gases and peak.leak_gas in found:
                 color = peak.leak_gas.color
             elif not peak.certain or peak.nominal not in SPECIES:
                 color = UNASSIGNED_COLOR
@@ -920,7 +920,8 @@ class ARISSpectrumVBoxLayout(QVBoxLayout):
 
 class MassSpecWindow(TabWidget):
     """
-    Widget of the ARIS mass spectrometer: device panel, charts and parameters
+    Widget of the ARIS mass spectrometer: device panel with the parameters and the messages (scrollable) on the left,
+    charts on the right
 
     :param parent: parent widget (None: own window, e.g. in main() of Connection/ARIS.py)
     """
@@ -935,20 +936,15 @@ class MassSpecWindow(TabWidget):
         self.splitter.setChildrenCollapsible(False)
         self.main_layout.addWidget(self.splitter)
 
-        # ARIS (connection, state, measurement)
-        self.aris_vbox = VBoxTitleLayout('ARIS', parent=self, popout_enable=True)
+        # ARIS (connection, state, measurement, parameters, messages)
+        self.aris_vbox = VBoxTitleLayout('ARIS', parent=self, popout_enable=True, scroll_horizontal=False)
         self.aris_group_vbox = ARISVBoxLayout()
+        # parameters between the measurement and the messages
+        self.parameters_group_vbox = ARISParametersVBoxLayout(self.aris_group_vbox)
+        self.aris_group_vbox.insertLayout(self.aris_group_vbox.indexOf(self.aris_group_vbox.messages_group_box), self.parameters_group_vbox)
         self.aris_vbox_parent = QWidget(self)
         self.aris_vbox.setBodyLayout(self.aris_group_vbox)
         self.aris_vbox_parent.setLayout(self.aris_vbox)
-
-        # parameters
-        self.parameters_vbox = VBoxTitleLayout('ARIS Parameters', parent=self, popout_enable=True)
-        self.parameters_group_vbox = ARISParametersVBoxLayout(self.aris_group_vbox)
-        self.parameters_group_vbox.addStretch(1)
-        self.parameters_vbox_parent = QWidget(self)
-        self.parameters_vbox.setBodyLayout(self.parameters_group_vbox)
-        self.parameters_vbox_parent.setLayout(self.parameters_vbox)
 
         # charts: live spectrum and the saved spectra (analysis, leak rates)
         self.spectrum_vbox = VBoxTitleLayout('Spectrum', parent=self, popout_enable=True)
@@ -973,10 +969,8 @@ class MassSpecWindow(TabWidget):
 
         self.splitter.addWidget(self.aris_vbox_parent)
         self.splitter.addWidget(self.spectrum_vbox_parent)
-        self.splitter.addWidget(self.parameters_vbox_parent)
-        self.splitter.setStretchFactor(0, 30)
-        self.splitter.setStretchFactor(1, 40)
-        self.splitter.setStretchFactor(2, 30)
+        self.splitter.setStretchFactor(0, 25)
+        self.splitter.setStretchFactor(1, 75)
 
     def closeEvent(self, event: QCloseEvent):
         """Releases the port of the ARIS"""
