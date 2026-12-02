@@ -97,6 +97,8 @@
 ## Power meter
 - [x] Search, connect and disconnect in the background
 - [x] Presets IR, Green, UV; out of range values; missing driver explained once
+- [x] Display as plain text that fills the width (no matplotlib), min/max half as large without boxes, reset by wavelength/attenuation/beam diameter/display parameter
+- [ ] Check the new display and the min/max reset with the real power meter (IR/Green/UV, attenuation)
 
 ## Camera
 - [x] Panel in the Monitor tab, tested with the Blackfly S
@@ -143,6 +145,8 @@
 - [x] Parameters always in the admin user level (no user level selection)
 - [x] "Saved spectra" tab: spectra of a folder, difference to a baseline, partial pressures, leak rates with a pump (HiPace 300 H, own pumps)
 - [ ] Check the leak rates of the "Saved spectra" tab with a known leak (sensitivities and fractions are literature values)
+- [x] Layout: parameters and messages below the measurement (scrollable), device collapsed, spectrum 75 % of the width, sortable file list, wide baseline list
+- [ ] Check the new layout on the lab PC (monitor size, splitter, saved spectra plot height)
 
 ## Connections
 - [x] Automatic reconnect, last ports remembered
@@ -153,7 +157,9 @@
 - [x] Shared widget for the connection rows (`ConnectionRow`)
 - [ ] Hanging device events with the panel name
 - [x] GUI watchdog log on the lab PC: since 2026-11-28 only short blocks (< 2 s) when connecting/closing
-- [ ] Database commit in the GUI thread (blocked it for ~1 s twice on 2026-11-28)
+- [ ] Database commit in the GUI thread (blocked it for ~1 s twice on 2026-11-28); 2026-12-02 also single inserts blocked it (0.6-1.2 s): inserts and commits in a thread
+- [x] ISEG echo errors in a row: `clean()` read only until the first empty line, the rest of a late answer stayed in the input (new: waits until the device is quiet, drops the input; test with cut off reads: 0/200 instead of 2/200 not recovered)
+- [ ] ISEG echo errors: check the log after the restart (2026-12-02: ~8/min in the GUI, 0 in a test with the same queries, also under CPU load and GIL blocks). Why does the device answer later than the 50 ms timeout in the GUI? Longer timeout?
 
 ## Scripts / CommandServer
 - [x] `COMMANDSERVER.md` and `Socket/CommandClient.py`
@@ -208,6 +214,8 @@
 - [ ] "Compact" button for the database
 - [ ] Automatic backups, delete old ones, other disk
 - [x] No line between points more than 10 s apart (`history_gap`, Preferences > History)
+- [x] Checked curves shown at once in the visible range, data loaded while zooming out/panning, start/end time follow the view, "Show range" button
+- [ ] Check the dynamic loading with the live database (speed when zooming out to months)
 
 ## GUI
 - [x] Tooltips everywhere
@@ -227,7 +235,9 @@
 - [x] DuckDB 2.0: nanobind leak warnings on exit (duckdb 2.0.1, pin removed)
 
 ## Bugs
-- [x] Memory leak: the GUI grew ~45 MB/min (52 GB private and minutes long GUI blocks after 20 h, 2026-12-02): every power meter reading created a pyplot figure in LatexLabel that was never freed -> plain matplotlib Figure without pyplot
+- [x] Memory leak: the GUI grew ~45 MB/min (52 GB private and minutes long GUI blocks after 20 h, 2026-12-02): every power meter reading created a pyplot figure in LatexLabel that was never freed -> plain matplotlib Figure without pyplot, then plain text (LatexLabel removed)
+- [ ] Memory after the fix: stable at 1365 MB over 40 min (2026-12-02). Check the "Memory:" lines after a day, then set `memory_log_interval` to 60 min or leave it
+- [x] GUI did not close: freeing the 52 GB of the leak took minutes (closes in ~5 s now)
 - [x] Laser: `readline()` looped forever when the laser closed the connection
 - [x] `nan`/`inf` broke the SQL insert (now `NULL`)
 - [ ] Pack images in executable (splash screens and `Tips` use paths relative to the working directory)

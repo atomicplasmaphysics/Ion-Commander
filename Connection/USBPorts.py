@@ -1,6 +1,6 @@
 import serial.tools.list_ports as list_ports
 from serial import Serial
-from time import sleep
+from time import sleep, monotonic
 
 
 from Config.GlobalConf import GlobalConf
@@ -108,17 +108,36 @@ class COMConnection:
         self.serial.close()
         self.serial = None
 
+    # clean: the input is dropped until the device was quiet for <clean_quiet_time> s (at most <clean_maximum_time> s)
+    clean_quiet_time = 0.15
+    clean_maximum_time = 1.
+
     def clean(self):
-        """Clean connection"""
+        """
+        Clean connection: waits until the device stopped sending and drops the input. A device that answers later than
+        the timeout sends the rest of its answer after a pause, reading only until the first empty line (one timeout)
+        left it in the input: every following command got the answer of the previous one (echo errors in a row).
+        """
+
         if not self.cleaning:
             return
 
         if self.serial is None:
             raise ConnectionError('Connection has not been established')
 
+        if not hasattr(self.serial, 'reset_input_buffer'):
+            # virtual serial
+            while self.serial.readline():
+                pass
+            return
+
+        end = monotonic() + self.clean_maximum_time
         while True:
-            if not self.serial.readline():
+            self.serial.reset_input_buffer()
+            sleep(self.clean_quiet_time)
+            if not self.serial.in_waiting or monotonic() > end:
                 break
+        self.serial.reset_input_buffer()
 
     def write(self, cmd: str):
         """

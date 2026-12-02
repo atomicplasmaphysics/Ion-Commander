@@ -15,8 +15,6 @@ import logging
 
 import numpy as np
 
-import matplotlib.pyplot as plt
-
 
 from Config.GlobalConf import GlobalConf, DefaultParams
 
@@ -1658,6 +1656,9 @@ class DB:
 
 def main():
     """Reads and plots the pressures of some gauges (only reads, the GUI must be closed)"""
+
+    # only for this test (the GUI does not need matplotlib)
+    import matplotlib.pyplot as plt
 
     logging.basicConfig(level=logging.DEBUG)
 
