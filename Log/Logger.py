@@ -1,8 +1,14 @@
+import faulthandler
 import logging
 import logging.config
 import logging.handlers
+import sys
+import threading
 from contextlib import contextmanager
-from typing import Iterator
+from datetime import datetime
+from time import monotonic
+from types import TracebackType
+from typing import Iterator, TextIO
 import json
 from pathlib import Path
 from os import makedirs
@@ -56,6 +62,54 @@ def setupLogging(level: int = logging.WARNING):
     config['handlers']['console']['level'] = logging.getLevelName(level)
     config['handlers']['file']['filename'] = str(root_path / DefaultParams.logging_folder / DefaultParams.logging_log_folder / f'{GlobalConf.title.replace(" ", "_")}.log')
     logging.config.dictConfig(config)
+
+
+# file of faulthandler (must stay open while the program runs)
+crash_file: TextIO | None = None
+# last time an uncaught exception was logged and how often it came since then {(type, file, line): (time, count)}
+exception_times: dict[tuple[str, str, int], tuple[float, int]] = {}
+# the same uncaught exception is logged at most once in this time [in s]
+EXCEPTION_LOG_INTERVAL = 10
+
+
+def logUncaughtException(exception_type: type[BaseException], exception: BaseException, trace: TracebackType | None, thread: str = ''):
+    """
+    Logs an uncaught exception (e.g. in a Qt slot, they are only printed otherwise). The same exception (type and place)
+    is logged at most once every EXCEPTION_LOG_INTERVAL seconds with the number of repetitions, so it cannot flood the
+    console and the log
+    """
+
+    frame = trace
+    while frame is not None and frame.tb_next is not None:
+        frame = frame.tb_next
+    key = (exception_type.__name__, frame.tb_frame.f_code.co_filename if frame else '', frame.tb_lineno if frame else 0)
+    now = monotonic()
+    last, count = exception_times.get(key, (0., 0))
+    if now - last < EXCEPTION_LOG_INTERVAL:
+        exception_times[key] = (last, count + 1)
+        return
+    exception_times[key] = (now, 0)
+    repeated = f' (came {count} more times in the last {now - last:.0f} s)' if count else ''
+    where = f' in thread {thread}' if thread else ''
+    GlobalConf.logger.error(f'Uncaught exception{where}{repeated}: {exception_type.__name__}: {exception}', exc_info=(exception_type, exception, trace))
+
+
+def setupCrashLogging():
+    """
+    Uncaught exceptions are logged (limited), a crash of native code (e.g. access violation 0xC0000005) writes the stacks
+    of all threads into crash.log of the log folder (faulthandler)
+    """
+
+    global crash_file
+
+    sys.excepthook = logUncaughtException
+    threading.excepthook = lambda hook: logUncaughtException(hook.exc_type, hook.exc_value, hook.exc_traceback, hook.thread.name if hook.thread else '')
+
+    path = Path(__file__).parents[1] / DefaultParams.logging_folder / DefaultParams.logging_log_folder / 'crash.log'
+    crash_file = open(path, 'a', encoding='utf-8')
+    crash_file.write(f'\n===== {datetime.now():%Y-%m-%d %H:%M:%S} start of {GlobalConf.title} {GlobalConf.version} =====\n')
+    crash_file.flush()
+    faulthandler.enable(file=crash_file, all_threads=True)
 
 
 @contextmanager

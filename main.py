@@ -25,7 +25,7 @@ from Windows.Main import MainWindow
 from Utility.Layouts import createSplashScreen, NoButtonFocusFilter, applyPlotTheme
 from Utility.Icons import getIcon
 
-from Log.Logger import setupLogging
+from Log.Logger import setupLogging, setupCrashLogging
 
 
 def main():
@@ -35,6 +35,8 @@ def main():
 
     # set up logging level
     setupLogging(logging.DEBUG)
+    # uncaught exceptions in the log (limited), stacks of all threads in crash.log if native code crashes
+    setupCrashLogging()
     # packages with a wrong version or optional packages that are missing (the program starts anyway)
     for problem in PACKAGE_PROBLEMS:
         GlobalConf.logger.warning(f'Package check: {problem.text}')
