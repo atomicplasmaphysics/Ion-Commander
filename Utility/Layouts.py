@@ -34,6 +34,8 @@ from Config.StylesConf import Colors, Styles, Forms
 
 from DB.db import DB
 
+from Connection.USBPorts import getComports, USBAdapter
+
 from Utility.ModifyWidget import setWidgetBackground
 from Utility.Functions import CyclicList, getPrefix
 from Utility.Color import hexToRgb, linearInterpolateColor, qColorToHex
@@ -2503,6 +2505,9 @@ class ConnectionRow:
     ):
         self.has_ports = refresh is not None
         self.has_settings = settings is not None
+        self.device = device
+        # a port chosen by the user stays selected when the list is filled again (otherwise the USB adapter is selected)
+        self.port_chosen = False
 
         self.label = QLabel(label)
         self.indicator = IndicatorLed(off_color=Colors.color_red)
@@ -2511,6 +2516,7 @@ class ConnectionRow:
         # always created (no None checks in the panels), only added to the grid with <refresh>
         self.combobox = ComboBox()
         self.combobox.setToolTip('Port of the device (refresh the list with the button on the right)')
+        self.combobox.activated.connect(self.portChosen)
         self.button_refresh = IconButton()
         self.button_refresh.setToolTip('Refresh connections list')
         self.button_refresh.setIcon(getIcon('refresh.svg'))
@@ -2529,6 +2535,58 @@ class ConnectionRow:
 
         self.status = ConnectionStatusLabel('Not connected')
         self.reading_age = ReadingAgeLabel()
+
+    def portChosen(self, *args: object):
+        """The user chose a port in the list"""
+        self.port_chosen = True
+
+    def fillComports(self, adapter: USBAdapter | None = None):
+        """
+        Fills the port list with the comports. The USB adapter of the device is marked in the tooltip and selected,
+        unless the user chose another port
+
+        :param adapter: USB adapter of the device (None: unknown)
+        """
+
+        current = self.combobox.getValue(text=True) if self.combobox.count() else ''
+        comports = getComports(not_available_entry=True)
+        adapter_port = adapter.comport() if adapter is not None else ''
+        entries = [port for port, _, _ in comports]
+        tooltips = [
+            f'{port}: {description} [{hardware_id}]' + (f'\nUSB adapter of {self.device} ({adapter.text()})' if adapter_port and port == adapter_port else '')
+            for port, description, hardware_id in comports
+        ]
+        self.combobox.reinitialize(entries=entries, tooltips=tooltips)
+        selected = current if self.port_chosen and current in entries else adapter_port or current
+        if selected in entries:
+            self.combobox.setCurrentIndex(entries.index(selected))
+
+    def checkPort(self, adapter: USBAdapter | None, comport: str, messagebox: bool) -> bool:
+        """
+        Checks that the comport is the USB adapter of the device before it is opened (no commands to another device),
+        shows why not in the status (and a message box)
+
+        :param adapter: USB adapter of the device (None: not checked)
+        :param comport: comport to connect to
+        :param messagebox: show a message box if it is the wrong port
+        :returns: True if the port may be opened
+        """
+
+        if adapter is None:
+            return True
+        reason = adapter.wrongPort(comport)
+        if not reason:
+            return True
+        # an automatic reconnect tries it every few seconds: only logged once as a warning
+        if messagebox or self.status.text() != 'Wrong port':
+            GlobalConf.logger.warning(f'Not connected to {self.device}: {reason}')
+        self.status.setText('Wrong port')
+        self.status.setToolTip(reason)
+        if messagebox:
+            # Utility.Dialogs imports this module
+            from Utility.Dialogs import showMessageBox
+            showMessageBox(None, QMessageBox.Icon.Critical, 'Wrong port!', f'Not connected to {self.device}: {reason}')
+        return False
 
     def widgets(self) -> list[QWidget]:
         """Returns the widgets of the row in their order"""
@@ -2562,6 +2620,7 @@ class ConnectionRow:
         if status is None:
             status = 'Connected' if connected else 'Not connected'
         self.status.setText(status)
+        self.status.setToolTip('')
         self.combobox.setEnabled(not connected)
         self.button_refresh.setEnabled(not connected)
         self.button_settings.setEnabled(not connected)

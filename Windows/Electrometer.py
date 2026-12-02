@@ -23,7 +23,7 @@ from Utility.AutoReconnect import AutoReconnect
 from Utility.BackgroundConnect import BackgroundConnect
 from Utility.Dialogs import showMessageBox
 
-from Connection.USBPorts import getComports
+from Connection.USBPorts import USBAdapter
 from Connection.KeithleyPAmeter import KeithleyPAmeterConnection, KeithleyReading
 from Connection.Threaded import ThreadedKeithleyConnection, ThreadedDummyConnection
 
@@ -32,6 +32,10 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
     """
     Panel for the Keithley 6514 electrometer (current measurement): live reading, range, NPLC, zero check/correct
     """
+
+    # USB serial adapter of the device (Prolific adapter without serial number: the only one of this type): automatic connects use its comport, other ports are refused.
+    # Change it here if the adapter is replaced
+    usb_adapter: USBAdapter | None = USBAdapter(vid=0x067B, pid=0x2303)
 
     current_ranges = ['AUTO']
     for range_name, range_member in KeithleyPAmeterConnection.CurrentRange.__members__.items():
@@ -190,6 +194,9 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
             return
         if not comport:
             comport = self.connection_row.combobox.getValue(text=True)
+        # automatic connect (start, reconnect): the comport of the USB adapter (Windows may have given it another one)
+        if not messagebox and self.usb_adapter is not None:
+            comport = self.usb_adapter.automaticComport(comport, self.connection_row.device)
         self.setComport(comport)
 
         connect = self.device_wrapper.threaded_connection.isDummy()
@@ -197,6 +204,9 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
         self.unconnect()
 
         if not connect:
+            return
+        # only the USB adapter of the device is opened (no commands to another device)
+        if not self.connection_row.checkPort(self.usb_adapter, comport, messagebox):
             return
 
         # opening (serial port, identification) runs in the background, the GUI does not hang
@@ -272,11 +282,7 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
     def setComportsComboBox(self):
         """Sets available ports in the comports combobox"""
 
-        comports = getComports(not_available_entry=True)
-        self.connection_row.combobox.reinitialize(
-            entries=[port for port, _, _ in comports],
-            tooltips=[f'{port}: {description} [{hardware_id}]' for port, description, hardware_id in comports]
-        )
+        self.connection_row.fillComports(self.usb_adapter)
 
     def reset(self):
         """Resets everything to default"""

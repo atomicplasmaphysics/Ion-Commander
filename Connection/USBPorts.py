@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+
 import serial.tools.list_ports as list_ports
 from serial import Serial, SerialException
 from time import sleep, monotonic
@@ -25,34 +27,84 @@ def getComports(not_available_entry: bool = False) -> list[tuple[str, str, str]]
     return comports
 
 
-def comportSerialNumber(comport: str) -> str:
+@dataclass(frozen=True)
+class USBAdapter:
     """
-    Serial number of the USB serial adapter of a comport ('' if it has none, e.g. a port of the mainboard). The type of
-    the chip (e.g. FTDI 0403:6001) is the same for different devices, the serial number is unique for every adapter
+    USB serial adapter of a device. The chip type (USB id, e.g. FTDI 0403:6001) is the same for different devices, the
+    serial number is unique for every adapter. An adapter without serial number (e.g. Prolific) is found by its USB id if
+    it is the only adapter of this type. Windows may give an adapter another comport (e.g. in another USB socket)
 
-    :param comport: comport (e.g. "COM9")
+    :param serial_number: serial number of the adapter ('': none)
+    :param vid: USB vendor id (only used without serial number)
+    :param pid: USB product id (only used without serial number)
     """
 
-    for port in list_ports.comports():
-        if port.device.lower() == comport.lower():
-            return port.serial_number or ''
-    return ''
+    serial_number: str = ''
+    vid: int = 0
+    pid: int = 0
+
+    def comport(self) -> str:
+        """Comport of the adapter ('' if it is not connected or not unique)"""
+
+        ports = list_ports.comports()
+        if self.serial_number:
+            return next((port.device for port in ports if port.serial_number == self.serial_number), '')
+        if self.vid:
+            matches = [port.device for port in ports if port.vid == self.vid and port.pid == self.pid]
+            return matches[0] if len(matches) == 1 else ''
+        return ''
+
+    def matches(self, comport: str) -> bool:
+        """True if the comport is this adapter (checked without opening the port)"""
+
+        port = next((port for port in list_ports.comports() if port.device.lower() == comport.lower()), None)
+        if port is None:
+            return False
+        if self.serial_number:
+            return port.serial_number == self.serial_number
+        return bool(self.vid) and port.vid == self.vid and port.pid == self.pid
+
+    def wrongPort(self, comport: str) -> str:
+        """
+        Reason why the comport is not the port of this adapter ('' if it is)
+
+        :param comport: comport to check
+        """
+
+        if self.matches(comport):
+            return ''
+        adapter_port = self.comport()
+        where = f'it is on "{adapter_port}"' if adapter_port else 'it is not connected (or another adapter is used: change it in the code)'
+        return f'"{comport}" is not the USB adapter of the device ({self.text()}), {where}'
+
+    def text(self) -> str:
+        """Serial number or USB id of the adapter for tooltips"""
+        return f'serial number {self.serial_number}' if self.serial_number else f'USB id {self.vid:04X}:{self.pid:04X}'
+
+    def automaticComport(self, comport: str, device: str) -> str:
+        """
+        Comport for an automatic connect (start, reconnect): the comport of the adapter, the given one if the adapter is
+        not found. The serial number is checked without opening a port (no commands to a wrong device)
+
+        :param comport: last comport of the device
+        :param device: name of the device for the log
+        """
+
+        adapter_port = self.comport()
+        if not adapter_port:
+            return comport
+        if adapter_port.lower() != comport.lower():
+            GlobalConf.logger.info(f'{device}: the USB adapter ({self.text()}) is on "{adapter_port}" now (was "{comport}")')
+        return adapter_port
 
 
 def findComport(serial_number: str) -> str:
     """
-    Comport of the USB serial adapter with this serial number ('' if it is not connected), Windows may give an adapter
-    another comport (e.g. in another USB socket)
+    Comport of the USB serial adapter with this serial number ('' if it is not connected)
 
     :param serial_number: serial number of the adapter
     """
-
-    if not serial_number:
-        return ''
-    for port in list_ports.comports():
-        if port.serial_number == serial_number:
-            return port.device
-    return ''
+    return USBAdapter(serial_number).comport()
 
 
 def printComports():

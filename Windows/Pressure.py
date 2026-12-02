@@ -26,7 +26,7 @@ from Utility.AutoReconnect import AutoReconnect, EventLog
 from Utility.Dialogs import showMessageBox
 from Utility.Icons import getIcon
 
-from Connection.USBPorts import getComports, findComport
+from Connection.USBPorts import USBAdapter
 from Connection.Thyracont import thyracontVoltageToPressure
 from Connection.TPG300 import tpg300VoltageToPressure, TPG300Type
 from Connection.MixedPressure import MixedPressureConnection
@@ -220,8 +220,8 @@ class PressureSource(QObject):
     :param tooltip: tooltip of the connection row
     """
 
-    # serial number of the USB serial adapter of the device: the automatic connect uses its comport (empty: the last port)
-    adapter_serial_number = ''
+    # USB serial adapter of the device: automatic connects use its comport, other ports are refused (None: any port)
+    usb_adapter: USBAdapter | None = None
 
     def __init__(self, name: str, connection_type: str, auto_reconnect_name: str, tooltip: str):
         super().__init__()
@@ -245,7 +245,7 @@ class PressureSource(QObject):
         # gauges {key: group box}, key is the channel of the ADC or the address on the bus
         self.gauges: dict[int, PressureGaugeBox] = {}
 
-        self.connection_row = ConnectionRow('the device', self.manualConnect, self.setComportsComboBox, label=name)
+        self.connection_row = ConnectionRow(f'the {name}', self.manualConnect, self.setComportsComboBox, label=name)
         self.connection_row.label.setToolTip(tooltip)
 
     @property
@@ -303,18 +303,18 @@ class PressureSource(QObject):
 
         if not comport:
             comport = self.connection_row.combobox.getValue(text=True)
-        # automatic connect (start, reconnect): the comport of the USB adapter of the gauges, Windows may have given it
-        # another comport. The user can choose any port
-        if not messagebox:
-            adapter_port = findComport(self.adapter_serial_number)
-            if adapter_port and adapter_port.lower() != comport.lower():
-                GlobalConf.logger.info(f'{self.name}: the USB adapter of the gauges is on "{adapter_port}" now (was "{comport}")')
-                comport = adapter_port
+        # automatic connect (start, reconnect): the comport of the USB adapter (Windows may have given it another one)
+        if not messagebox and self.usb_adapter is not None:
+            comport = self.usb_adapter.automaticComport(comport, self.name)
         self.setComport(comport)
 
         connect = self.threaded_connection.isDummy()
 
         self.unconnect()
+
+        # only the USB adapter of the device is opened (no commands to another device)
+        if connect and not self.connection_row.checkPort(self.usb_adapter, comport, messagebox):
+            return
 
         if connect:
             self.connection = self.createConnection(comport)
@@ -412,20 +412,8 @@ class PressureSource(QObject):
         self.setComportsComboBox()
 
     def setComportsComboBox(self):
-        """Sets available ports in the comports combobox (the USB adapter of the gauges is marked)"""
-
-        comports = getComports(not_available_entry=True)
-        comport_ports = [port for port, description, hardware_id in comports]
-        adapter_port = findComport(self.adapter_serial_number)
-        comport_description = [
-            f'{port}: {description} [{hardware_id}]' + (f'\nUSB adapter of the {self.name} gauges (serial number {self.adapter_serial_number})' if port == adapter_port else '')
-            for port, description, hardware_id in comports
-        ]
-
-        self.connection_row.combobox.reinitialize(
-            entries=comport_ports,
-            tooltips=comport_description
-        )
+        """Sets available ports in the comports combobox (the USB adapter of the device is marked and selected)"""
+        self.connection_row.fillComports(self.usb_adapter)
 
     def secondsSinceLastUpdate(self) -> float | None:
         """Returns the seconds since the last successful reading, None if there was no reading since connecting"""
@@ -454,6 +442,9 @@ class PressureLucidControl(PressureSource):
     Gauges with an analog output on the channels of the LucidControl ADC. The name and the type of a gauge can be changed
     and a channel can be unused.
     """
+
+    # USB adapter of the LucidControl ADC (its own serial number)
+    usb_adapter = USBAdapter('0100100123480000')
 
     # channel: (name, type of gauge), used until the gauges are changed in the GUI
     default_gauges = {
@@ -574,7 +565,7 @@ class PressureRS485(PressureSource):
 
     # addresses of the rotary switch of the gauges
     addresses = range(1, 17)
-    adapter_serial_number = ThyracontRS485Connection.adapter_serial_number
+    usb_adapter = USBAdapter(ThyracontRS485Connection.adapter_serial_number)
 
     def __init__(self):
         super().__init__(
