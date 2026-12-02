@@ -1,0 +1,221 @@
+"""
+TEMPORARY diagnostics to find the cause of the ISEG echo errors (every 15 s, on COM4 and COM5 at the same time). Not
+needed in the finished program: delete this file and the lines marked with "DIAGNOSTICS (temporary)" (Connection/
+USBPorts.py, Windows/Main.py), or switch it off with ENABLED = False.
+
+- echo errors: time since the command was written and the number of bytes that were already waiting when the read gave
+  up (bytes waiting: the device answered in time and this process was too slow; none: the device answered late)
+- stalls of the process: a thread sleeps 10 ms in a loop and measures how late it wakes up. A thread can only run with
+  the GIL, so a late wake up means that the whole Python process was stalled (e.g. a C call that keeps the GIL). The
+  stacks of all threads are logged right after a stall (the thread that caused it is usually still in the same call)
+- lags of the GUI thread: a timer of 10 ms in the GUI thread measures how late it is called
+- every <summary_interval> s a summary: stalls, GUI lags and echo errors per second of the 15 s cycle (:00/:15/:30/:45
+  is second 0), to see if they come at the same time
+"""
+import sys
+import threading
+import traceback
+from collections import Counter
+from datetime import datetime
+from time import monotonic, sleep, time
+
+
+from Config.GlobalConf import GlobalConf
+
+
+# switch the diagnostics on/off
+ENABLED = True
+
+# a wake up of the monitor thread later than this is a stall of the process [in s]
+STALL_LIMIT = 0.04
+# a call of the GUI timer later than this is a lag of the GUI thread [in s]
+GUI_LAG_LIMIT = 0.1
+# stacks of all threads at most every this many seconds (and for every stall longer than STACK_STALL)
+STACK_INTERVAL = 30
+STACK_STALL = 0.3
+# at most one log line for stalls per this many seconds (the others are only counted)
+STALL_LOG_INTERVAL = 1
+# summary every this many seconds
+SUMMARY_INTERVAL = 600
+# period that is looked for [in s]
+CYCLE = 15
+
+
+class Diagnostics:
+    """Collects the stalls, GUI lags and echo errors (class attributes: one per process)"""
+
+    lock = threading.Lock()
+    stalls: Counter = Counter()
+    gui_lags: Counter = Counter()
+    echo_errors: Counter = Counter()
+    longest_stall = 0.
+    last_stall_log = 0.
+    last_stack_log = 0.
+    last_summary = monotonic()
+    running = False
+    thread: threading.Thread | None = None
+    gui_timer = None
+    gui_last = 0.
+
+    @staticmethod
+    def cycleSecond() -> int:
+        """Second of the current 15 s cycle (0 at :00, :15, :30, :45)"""
+        return int(time()) % CYCLE
+
+    @classmethod
+    def start(cls):
+        """Starts the monitor thread and the GUI timer (call in the GUI thread)"""
+
+        if not ENABLED or cls.running:
+            return
+        cls.running = True
+        cls.last_summary = monotonic()
+        cls.thread = threading.Thread(target=cls.monitorStalls, name='DiagnosticsStallMonitor', daemon=True)
+        cls.thread.start()
+
+        from PyQt6.QtCore import QTimer
+        cls.gui_timer = QTimer()
+        cls.gui_timer.setInterval(10)
+        cls.gui_timer.timeout.connect(cls.checkGuiLag)
+        cls.gui_last = monotonic()
+        cls.gui_timer.start()
+        GlobalConf.logger.info(f'Diagnostics (temporary): stalls > {STALL_LIMIT * 1000:.0f} ms, GUI lags > {GUI_LAG_LIMIT * 1000:.0f} ms and echo errors are logged, summary every {SUMMARY_INTERVAL / 60:g} min')
+
+    @classmethod
+    def stop(cls):
+        """Stops the monitor thread and the GUI timer, logs the last summary"""
+
+        if not cls.running:
+            return
+        cls.running = False
+        if cls.gui_timer is not None:
+            cls.gui_timer.stop()
+        cls.logSummary()
+
+    @classmethod
+    def monitorStalls(cls):
+        """Monitor thread: measures how late it wakes up"""
+
+        interval = 0.01
+        last = monotonic()
+        while cls.running:
+            sleep(interval)
+            now = monotonic()
+            stall = now - last - interval
+            last = now
+            if stall > STALL_LIMIT:
+                cls.stall(stall)
+            if now - cls.last_summary > SUMMARY_INTERVAL:
+                cls.logSummary()
+
+    @classmethod
+    def stall(cls, stall: float):
+        """A stall of the process: counted, logged (limited) with the stacks of all threads (limited)"""
+
+        second = cls.cycleSecond()
+        with cls.lock:
+            cls.stalls[second] += 1
+            cls.longest_stall = max(cls.longest_stall, stall)
+        now = monotonic()
+        stacks = now - cls.last_stack_log > STACK_INTERVAL or stall > STACK_STALL
+        if now - cls.last_stall_log < STALL_LOG_INTERVAL and not stacks:
+            return
+        cls.last_stall_log = now
+        text = f'Diagnostics: the process was stalled for {stall * 1000:.0f} ms (second {second} of the {CYCLE} s cycle)'
+        if stacks:
+            cls.last_stack_log = now
+            text += '\n' + cls.threadStacks()
+        GlobalConf.logger.warning(text)
+
+    @staticmethod
+    def threadStacks() -> str:
+        """Stacks of all threads except the monitor thread"""
+
+        names = {thread.ident: thread.name for thread in threading.enumerate()}
+        own = threading.get_ident()
+        texts = []
+        for ident, frame in sys._current_frames().items():
+            if ident == own:
+                continue
+            stack = ''.join(traceback.format_stack(frame, limit=8))
+            texts.append(f'Thread {names.get(ident, ident)}:\n{stack}')
+        return '\n'.join(texts)
+
+    @classmethod
+    def checkGuiLag(cls):
+        """GUI timer: measures how late it is called"""
+
+        now = monotonic()
+        lag = now - cls.gui_last - 0.01
+        cls.gui_last = now
+        if lag > GUI_LAG_LIMIT:
+            with cls.lock:
+                cls.gui_lags[cls.cycleSecond()] += 1
+
+    @classmethod
+    def echoError(cls, serial: object, comport: str, command: str, answer: str, read_time: float):
+        """
+        Called at an echo error before the input is cleaned: logs how long the read waited and how many bytes were
+        already waiting (were they there: this process was too slow, none: the device answered late)
+
+        :param serial: serial port
+        :param comport: name of the port
+        :param command: sent command
+        :param answer: received (wrong) echo
+        :param read_time: time from writing the command until the read gave up [in s]
+        """
+
+        if not ENABLED:
+            return
+        try:
+            waiting = serial.in_waiting
+        except Exception:
+            waiting = -1
+        second = cls.cycleSecond()
+        with cls.lock:
+            cls.echo_errors[second] += 1
+        GlobalConf.logger.warning(
+            f'Diagnostics: echo error on "{comport}" at {datetime.now():%H:%M:%S.%f} (second {second} of the {CYCLE} s cycle): '
+            f'read gave up {read_time * 1000:.0f} ms after the command was written, with {len(answer)} of {len(command)} characters, {waiting} bytes were already waiting'
+        )
+
+    @classmethod
+    def logSummary(cls):
+        """Stalls, GUI lags and echo errors per second of the 15 s cycle since the last summary"""
+
+        with cls.lock:
+            stalls, gui_lags, echo_errors = cls.stalls, cls.gui_lags, cls.echo_errors
+            longest = cls.longest_stall
+            cls.stalls, cls.gui_lags, cls.echo_errors = Counter(), Counter(), Counter()
+            cls.longest_stall = 0.
+            minutes = (monotonic() - cls.last_summary) / 60
+            cls.last_summary = monotonic()
+
+        def row(counter: Counter) -> str:
+            return ' '.join(f'{counter[second]:3d}' for second in range(CYCLE))
+
+        GlobalConf.logger.info(
+            f'Diagnostics summary of {minutes:.0f} min (counts per second of the {CYCLE} s cycle 0 ... {CYCLE - 1}):\n'
+            f'  stalls > {STALL_LIMIT * 1000:.0f} ms:  {row(stalls)}  (total {sum(stalls.values())}, longest {longest * 1000:.0f} ms)\n'
+            f'  GUI lags > {GUI_LAG_LIMIT * 1000:.0f} ms: {row(gui_lags)}  (total {sum(gui_lags.values())})\n'
+            f'  echo errors:      {row(echo_errors)}  (total {sum(echo_errors.values())})'
+        )
+
+
+def main():
+    """Test: a C call that keeps the GIL (sum over a range) must be logged as a stall with the stacks"""
+
+    import logging
+    logging.basicConfig(level=logging.INFO)
+    GlobalConf.logger = logging.getLogger('diagnostics')
+
+    from PyQt6.QtCore import QCoreApplication, QTimer
+    app = QCoreApplication(sys.argv)
+    Diagnostics.start()
+    QTimer.singleShot(500, lambda: sum(range(20_000_000)))
+    QTimer.singleShot(2000, lambda: (Diagnostics.echoError(None, 'COM0', ':MEAS:VOLT? (@0)\r\n', ':MEAS:V', 0.05), Diagnostics.stop(), app.quit()))
+    app.exec()
+
+
+if __name__ == '__main__':
+    main()

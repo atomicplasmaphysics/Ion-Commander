@@ -1,11 +1,14 @@
 import serial.tools.list_ports as list_ports
-from serial import Serial
+from serial import Serial, SerialException
 from time import sleep, monotonic
 
 
 from Config.GlobalConf import GlobalConf
 
 from Connection.VirtualDevice import VirtualSerial
+
+# DIAGNOSTICS (temporary): echo errors, see Utility/Diagnostics.py
+from Utility.Diagnostics import Diagnostics
 
 
 def getComports(not_available_entry: bool = False) -> list[tuple[str, str, str]]:
@@ -101,10 +104,13 @@ class COMConnection:
         self.close()
 
     def close(self):
-        """Closes the connection"""
+        """Closes the connection (also if cleaning fails, e.g. a lost or wrong port)"""
         if self.serial is None:
             return
-        self.clean()
+        try:
+            self.clean()
+        except (SerialException, OSError) as error:
+            GlobalConf.logger.debug(f'Cleaning port "{self.comport}" before closing failed: {error}')
         self.serial.close()
         self.serial = None
 
@@ -153,6 +159,8 @@ class COMConnection:
             cmd += self.tx_term
 
         cmd_encode = cmd.encode(self.encoding)
+        # DIAGNOSTICS (temporary): start of the command
+        write_time = monotonic()
         self.writeBytes(cmd_encode)
 
         # if echo is not on
@@ -162,6 +170,8 @@ class COMConnection:
         # if echo is on
         echo_cmd = self.readline()
         if echo_cmd != cmd:
+            # DIAGNOSTICS (temporary): timing of the echo error and the bytes that were already waiting
+            Diagnostics.echoError(self.serial, self.comport, cmd, echo_cmd, monotonic() - write_time)
             self.clean()
             raise ConnectionError(f'Sent command does not match echo command: {cmd!r} was sent and {echo_cmd!r} was received on port "{self.comport}"')
 

@@ -376,6 +376,13 @@ class ThreadedConnection(QObject):
 
         # lost connection (e.g. unplugged USB device raises SerialException, closed socket raises ConnectionResetError)
         if isinstance(error, (ConnectionAbortedError, ConnectionResetError, BrokenPipeError, SerialException)):
+            # the caller still gets the error (e.g. a scan shows that it failed instead of waiting forever)
+            function = self.callbacks.pop(callback_id, None)
+            if function is not None:
+                try:
+                    function(error)
+                except (ValueError, AttributeError, TypeError):
+                    pass
             if self.connection_aborted_function is not None and not self.closed and not self.connection_aborted:
                 self.connection_aborted = True
                 self.connection_aborted_function()

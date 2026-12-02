@@ -161,6 +161,10 @@
 - [x] ISEG echo errors in a row: `clean()` read only until the first empty line, the rest of a late answer stayed in the input (new: waits until the device is quiet, drops the input; test with cut off reads: 0/200 instead of 2/200 not recovered)
 - [ ] ISEG echo errors: check the log after the restart (2026-12-02: ~8/min in the GUI, 0 in a test with the same queries, also under CPU load and GIL blocks). Why does the device answer later than the 50 ms timeout in the GUI? Longer timeout?
 - [ ] ISEG echo errors come every 15 s at the same phase (seconds :05, :20, :35, :50), a quarter of them on COM4 and COM5 at the same time: something in the GUI process or on the PC stalls the reads every 15 s (not the laser reconnect, it was connected). Find it (stack of all threads at these times, USB hub/driver, other program)
+- [ ] ISEG echo errors: read the "Diagnostics" lines after the restart (`Utility/Diagnostics.py`: stalls of the process with the stacks, GUI lags, bytes waiting at an echo error, summary per second of the 15 s cycle every 10 min)
+- [ ] Remove the temporary diagnostics when the cause is found: delete `Utility/Diagnostics.py` and the lines marked `DIAGNOSTICS (temporary)` (`Connection/USBPorts.py`, `Windows/Main.py`)
+- [x] RS485 scan on a wrong port: "Scanning..." forever (cleaning before closing raised on the broken port, the scan callback never got the error). Now the port is always closed, the caller gets the error, the scan shows "Scan failed (wrong port?)" or "No gauge answered (wrong port?)"
+- [ ] RS485: after a failed scan on a wrong port the automatic reconnect tries this port again: stop it if no gauge ever answered?
 
 ## Scripts / CommandServer
 - [x] `COMMANDSERVER.md` and `Socket/CommandClient.py`

@@ -1226,13 +1226,22 @@ class PressureVBoxLayout(QVBoxLayout):
         self.button_scan.setEnabled(False)
         self.status_scan.setText('Scanning...')
 
+        comport = self.rs485.last_port
+
         def setGauges(gauges: dict[int, str] | Exception):
             """Adds the gauges that are not in the list yet"""
 
             self.button_scan.setEnabled(True)
             if not isinstance(gauges, dict):
-                self.status_scan.setText('Scan failed')
+                self.status_scan.setText('Scan failed (wrong port?)')
+                self.status_scan.setToolTip(f'The scan on port "{comport}" failed: {gauges}')
                 return
+            if not gauges:
+                # every port can be opened, only an answering gauge shows that it is the RS485 bus
+                self.status_scan.setText('No gauge answered (wrong port?)')
+                self.status_scan.setToolTip(f'No gauge answered on port "{comport}" (addresses 1 - 16, 9600 Bd): wrong port, other baud rate or the gauges are off')
+                return
+            self.status_scan.setToolTip('Result of the last scan of the RS485 bus')
 
             new_gauges = {address: product for address, product in gauges.items() if address not in self.rs485.gauges}
             names = [gauge.name for gauge in self.allGauges()]
