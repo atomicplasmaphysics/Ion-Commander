@@ -61,6 +61,7 @@ bool moving = false;
 int8_t motionDirection = 0;
 bool zeroSet = false;          // ZERO was called since the start of the Arduino (position is lost on a restart)
 bool driverOk = false;         // driver answers and has the settings of configureDriver()
+int8_t tempInternal = 0;       // last temperature flags of the driver (see reportTempInternal())
 
 // Speed and acceleration are in 1/16 steps in every mode, so changing the mode does not change the speed.
 uint32_t maxSpeed = 10000;     // 1/16 steps/s
@@ -141,6 +142,20 @@ bool checkDriver() {
   return driverOk;
 }
 
+// Temperature flags of the driver chip: 0 = OK, 1 = above 120 °C (pre-warning), 2 = overtemperature shutdown (the
+// driver switches the motor off until it cooled down). Read over UART (a few ms), so while moving the last value.
+void reportTempInternal() {
+  if (!moving) {
+    if (!checkDriver()) {
+      Serial.println("ERR driver_not_responding");
+      return;
+    }
+    const uint32_t status = driver.DRV_STATUS();   // bit 0 = otpw, bit 1 = ot
+    tempInternal = (status & 0x02) ? 2 : (status & 0x01) ? 1 : 0;
+  }
+  Serial.println(tempInternal);
+}
+
 void reportStatus(const char* arg) {
   if (!strcmp(arg, "MODE"))        Serial.println(modeName());
   else if (!strcmp(arg, "ENABLE")) Serial.println(enabled ? 1 : 0);
@@ -152,6 +167,7 @@ void reportStatus(const char* arg) {
   else if (!strcmp(arg, "LIMIT"))  Serial.println((limit1Hit() ? 1 : 0) | (limit2Hit() ? 2 : 0)); // Bit 0 = LIMIT1; bit 1 = LIMIT2
   else if (!strcmp(arg, "ZEROED")) Serial.println(zeroSet ? 1 : 0);
   else if (!strcmp(arg, "DRIVER")) Serial.println((moving ? driverOk : checkDriver()) ? 1 : 0);
+  else if (!strcmp(arg, "TEMPI"))  reportTempInternal();
   else                             Serial.println("ERR unknown_argument");
 }
 
@@ -230,7 +246,7 @@ void startMove(long steps) {
 void printHelp() {
   Serial.println("Commands:");
   Serial.println("IDN?");
-  Serial.println("STATUS MODE|ENABLE|SPEED|ACCEL|POS|TARGET|MOVING|LIMIT|ZEROED|DRIVER");
+  Serial.println("STATUS MODE|ENABLE|SPEED|ACCEL|POS|TARGET|MOVING|LIMIT|ZEROED|DRIVER|TEMPI");
   Serial.println("MODE FULL|HALF|QUARTER|EIGHTH|SIXTEENTH");
   Serial.println("ENABLE 0|1");
   Serial.println("MOVE <signed_steps (in_current_mode)>|ZERO");

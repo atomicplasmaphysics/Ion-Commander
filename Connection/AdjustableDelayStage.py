@@ -290,6 +290,13 @@ class AdjustableDelayStage(COMConnection):
         """Return if the zero-position was set since the start of the Arduino (the position is lost on a restart)"""
         return self._queryAndReturnInt('STATUS ZEROED') == 1
 
+    def getTempInternal(self) -> int:
+        """
+        Return the temperature flags of the driver chip (TMC2209 only, the last value while moving): 0 = OK,
+        1 = above 120 °C (pre-warning), 2 = overtemperature shutdown, -1 = no valid answer (e.g. A4988 or no 12 V)
+        """
+        return self._queryAndReturnInt('STATUS TEMPI')
+
     def getTime(self) -> float:
         """Return the current delay relative to the zero-position [in ps]"""
         return self.driver.positionToTime(self.getPos())
@@ -375,6 +382,7 @@ def main():
         print(f'{ads.getMoving() = }')
         print(f'{ads.getLimit() = }')
         print(f'{ads.getZeroed() = }')
+        print(f'{ads.getTempInternal() = }')
 
         print('***** CHANGING MODE *****')
         print(f'{ads.setMode(MicrostepMode.FULL) = }')

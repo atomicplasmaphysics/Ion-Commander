@@ -38,6 +38,8 @@ ELECTROMETER:getLastData()
 ELECTROMETER:readAverage(5)
 POWER:measurePower()
 DELAY:getTime()
+# temperature flags of the TMC2209 chip: 0 = OK, 1 = above 120 °C, 2 = overtemperature shutdown (-1 on the A4988)
+DELAY:getTempInternal()
 CAMERA:getExposure()
 # one camera image, saved as Images/example_<date>_<time>.png/.npy (raw values). The answer has the centroid x/y and the
 # FWHM in pixels, the maximum, the saturated pixels in % and the file, the value in the results is the centroid x.
