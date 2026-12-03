@@ -31,6 +31,7 @@ Done items are in [TODONE.md](TODONE.md).
 - [ ] Second driver board
 - [ ] Reference run to a limit switch
 - [ ] Scripts wait until a move is finished, delay scans
+- [ ] Optional: TMC2209 stall detection (StallGuard4, only while moving in StealthChop) by reading `SG_RESULT` over the existing UART - each read blocks the step generation for a few ms, so only at a low rate or with a timer-driven STEP; a wire from DIAG to a free pin would avoid that
 
 ## Electrometer (Keithley 6514)
 - [ ] Measure with a real current source, check zero correct
