@@ -66,6 +66,7 @@ Done items from [TODO.md](TODO.md), grouped by the same topics.
 - [x] MICC user calibration commands (scripts only)
 
 ## Delay stage
+- [x] TMC2209: `ENABLE 1` freezes the USB serial on the lab PC (worked on the laptop) - check echo/OK, VM off, common GND, ground loop - resolved by itself
 - [x] Panel, firmware in `Firmware/`, CommandServer, DB logging, delay in ps
 - [x] Driver board in the code (`TMC2209` by default, `A4988` for the old board)
 - [x] Firmware for the TMC2209 (same commands, configured over UART, `ERR driver_not_responding`)
