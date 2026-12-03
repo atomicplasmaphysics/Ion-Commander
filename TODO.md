@@ -32,6 +32,7 @@ Done items are in [TODONE.md](TODONE.md).
 - [ ] Reference run to a limit switch
 - [ ] Scripts wait until a move is finished, delay scans
 - [ ] Optional: TMC2209 stall detection (StallGuard4, only while moving in StealthChop) by reading `SG_RESULT` over the existing UART - each read blocks the step generation for a few ms, so only at a low rate or with a timer-driven STEP; a wire from DIAG to a free pin would avoid that
+- [ ] TMC2209 temperature: sensor (DS18B20 or NTC) on the heatsink, `STATUS TEMP` answers °C; also report the chip flags (`otpw` 120 °C, `ot` shutdown) from `DRV_STATUS`, because the heatsink reads lower than the chip
 
 ## Electrometer (Keithley 6514)
 - [ ] Measure with a real current source, check zero correct
