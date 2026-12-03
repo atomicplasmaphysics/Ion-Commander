@@ -31,6 +31,7 @@ Done items are in [TODONE.md](TODONE.md).
 - [ ] Second driver board
 - [ ] Reference run to a limit switch
 - [ ] Scripts wait until a move is finished, delay scans
+- [ ] TMC2209: `ENABLE 1` freezes the USB serial on the lab PC (worked on the laptop) - check echo/OK, VM off, common GND, ground loop
 
 ## Electrometer (Keithley 6514)
 - [ ] Measure with a real current source, check zero correct
