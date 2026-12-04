@@ -46,10 +46,8 @@ SCRIPT_KEYWORDS = {
     'WAIT': 'WAIT: does nothing for one interval\nWAIT <seconds>: this step takes the given time\nWAIT % <values>: wait times as loop values',
     'VAR': 'VAR <name> <values>: loop of the indented block over the values ($name)\nVAR <name> <value>: variable for the following lines\n'
            'VAR <name> = DEVICE:function(...): variable from the answer of a device (first number), read when the script runs,\n'
-           '    usable in commands, PRINT and WAIT_UNTIL (e.g. VAR i = ELECTROMETER:readAverage(10), then PSU:voltageSet(0,$i*1E12))
-'
-           'VAR <name> = DEVICE:function(...) FALLBACK <value>: the value if the device answers with an error (instead of
-'
+           '    usable in commands, PRINT and WAIT_UNTIL (e.g. VAR i = ELECTROMETER:readAverage(10), then PSU:voltageSet(0,$i*1E12))\n'
+           'VAR <name> = DEVICE:function(...) FALLBACK <value>: the value if the device answers with an error (instead of\n'
            '    stopping the script), e.g. VAR p = PRESSURE:getPressure(0) FALLBACK 1000',
     'WAIT_UNTIL': 'WAIT_UNTIL DEVICE:function(...) <comparison> <value> [TIMEOUT <seconds>] [EVERY <seconds>] [CONTINUE]\n'
                   'Reads the device again and again (every EVERY seconds, default: TIME) until the condition is true, e.g.\n'
