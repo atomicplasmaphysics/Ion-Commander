@@ -20,7 +20,9 @@ from PyQt6.QtWidgets import (
 from Config.GlobalConf import GlobalConf, DefaultParams
 from Config.StylesConf import Colors
 
-from Utility.Layouts import TabWidget, VBoxTitleLayout, IndicatorLedButton, FilePath, ConnectionRow, CollapsibleGroupBox
+from Utility.Layouts import (
+    TabWidget, VBoxTitleLayout, IndicatorLedButton, FilePath, ConnectionRow, CollapsibleGroupBox, DecimalDoubleSpinBox
+)
 from Utility.Dialogs import showMessageBox, IPDialog
 from Utility.FileDialogs import selectFolderDialog
 from Utility.ARISAnalysis import SPECIES, LeakGas, Peak, findPeaks, detectLeakGases, leakGasText
@@ -567,7 +569,7 @@ class ARISParametersVBoxLayout(QVBoxLayout):
             widget.currentTextChanged.connect(lambda text, n=name: self.setParameter(n, text))
         elif parameter['type'] == 'number':
             integer = parameter.get('format', {}).get('style') == 'int'
-            widget = QSpinBox() if integer else QDoubleSpinBox()
+            widget = QSpinBox() if integer else DecimalDoubleSpinBox()
             if not integer:
                 widget.setDecimals(int(parameter.get('format', {}).get('decimals', 2)))
             low = jsNumber(parameter.get('min', 0))

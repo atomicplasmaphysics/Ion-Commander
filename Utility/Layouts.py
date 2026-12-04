@@ -743,9 +743,36 @@ class SpinBox(QSpinBox):
         self.setValue(self.default)
 
 
-class DoubleSpinBox(QDoubleSpinBox):
+class DecimalDoubleSpinBox(QDoubleSpinBox):
     """
-    Extension of QDoubleSpinBox.
+    QDoubleSpinBox that takes "." and "," as decimal separator (the numpad key gives "," on a German keyboard): the
+    other one is replaced by the decimal separator of the locale while typing or pasting
+    """
+
+    def toLocaleDecimal(self, text: str) -> str:
+        """Replaces the other decimal separator in the number part of the text (not in the prefix or suffix)"""
+
+        decimal = self.locale().decimalPoint()
+        other = ',' if decimal == '.' else '.'
+        prefix, suffix = self.prefix(), self.suffix()
+        start = len(prefix) if prefix and text.startswith(prefix) else 0
+        end = len(text)
+        if suffix and text.endswith(suffix) and end - len(suffix) >= start:
+            end -= len(suffix)
+        return text[:start] + text[start:end].replace(other, decimal) + text[end:]
+
+    def validate(self, text: str, position: int) -> tuple[QValidator.State, str, int]:
+        """Validates the input after replacing the other decimal separator"""
+        return super().validate(self.toLocaleDecimal(text), position)
+
+    def valueFromText(self, text: str) -> float:
+        """Converts the text into the value after replacing the other decimal separator"""
+        return super().valueFromText(self.toLocaleDecimal(text))
+
+
+class DoubleSpinBox(DecimalDoubleSpinBox):
+    """
+    Extension of QDoubleSpinBox (takes "." and "," as decimal separator, see <DecimalDoubleSpinBox>).
 
     :param default: default value to start with and reset
     :param step_size: (optional) step size for increasing/decreasing
