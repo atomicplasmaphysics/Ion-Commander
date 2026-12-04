@@ -9,7 +9,9 @@ import pyqtgraph as pg
 
 
 from PyQt6.QtCore import Qt, QTimer, QRectF
-from PyQt6.QtWidgets import QVBoxLayout, QHBoxLayout, QBoxLayout, QLabel, QPushButton, QGroupBox, QMessageBox, QWidget
+from PyQt6.QtWidgets import (
+    QVBoxLayout, QHBoxLayout, QBoxLayout, QLabel, QPushButton, QGroupBox, QMessageBox, QWidget, QComboBox, QListView
+)
 
 
 from Config.GlobalConf import GlobalConf, DefaultParams
@@ -102,6 +104,14 @@ class CameraVBoxLayout(QVBoxLayout):
         self.connection_row.combobox.setToolTip('Camera')
         self.connection_row.button.setToolTip('Connect to / disconnect from the selected camera')
         self.connection_row.button_refresh.setToolTip('Refresh camera list')
+        # the long camera names would make the controls (popped out next to the image) wide: the box is cut, the
+        # list shows the whole names
+        combobox = self.connection_row.combobox
+        combobox.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        combobox.setMinimumContentsLength(24)
+        combobox.setView(QListView())
+        combobox.view().setTextElideMode(Qt.TextElideMode.ElideNone)
+        combobox.view().setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.connection_grid.addWidgets(*self.connection_row.widgets())
 
         # the backend is only shown as line if none is installed (with the installation hint), else as tooltip
@@ -171,13 +181,8 @@ class CameraVBoxLayout(QVBoxLayout):
         self.button_beam_file = IndicatorLedButton('Beam file', initial_state=False)
         self.button_beam_file.setToolTip(self.beamFileToolTip())
         self.button_beam_file.clicked.connect(self.beamFileToggled)
-        self.settings_grid.addWidgets(
-            self.button_auto_levels,
-            self.button_crosshair,
-            self.button_roi,
-            self.button_log,
-            self.button_beam_file
-        )
+        # at most 3 widgets per row: narrow, so the image gets the space when the panel is popped out
+        self.settings_grid.addWidgets(self.button_auto_levels, self.button_crosshair, self.button_roi)
 
         # options of the beam file (used when it is started in the panel, scripts pass their own)
         self.label_beam_every = QLabel('Beam file: every')
@@ -202,12 +207,8 @@ class CameraVBoxLayout(QVBoxLayout):
             'Scripts: CAMERA:startBeamLog(name, every=10, save_images=True)'
         )
         self.button_beam_images.clicked.connect(self.saveBeamFileOptions)
-        self.settings_grid.addWidgets(
-            self.label_beam_every,
-            self.spinbox_beam_every,
-            self.label_beam_every_unit,
-            self.button_beam_images
-        )
+        self.settings_grid.addWidgets(self.button_log, self.button_beam_file, self.button_beam_images)
+        self.settings_grid.addWidgets(self.label_beam_every, self.spinbox_beam_every, self.label_beam_every_unit)
 
         # scale line: a line of known length in the image gives the beam in µm as well
         self.button_scale = IndicatorLedButton(
@@ -220,7 +221,6 @@ class CameraVBoxLayout(QVBoxLayout):
             'and enter that length. The scale is the same in x and y (square pixels, target facing the camera).'
         )
         self.button_scale.clicked.connect(self.scaleToggled)
-        self.label_scale_length = QLabel('Length [mm]')
         self.spinbox_scale_length = DoubleSpinBox(
             default=GlobalConf.settings.value(GlobalConf.camera_scale_length_name, defaultValue=1., type=float),
             step_size=0.1,
@@ -228,16 +228,12 @@ class CameraVBoxLayout(QVBoxLayout):
             decimals=3,
             buttons=False
         )
+        self.spinbox_scale_length.setSuffix(' mm')
         self.spinbox_scale_length.setToolTip('Real length of the yellow scale line in mm (press enter to apply)')
         self.spinbox_scale_length.editingFinished.connect(self.scaleChanged)
         self.status_scale = QLabel('')
-        self.status_scale.setToolTip('Length of the scale line in pixels and the resulting scale')
-        self.settings_grid.addWidgets(
-            self.button_scale,
-            self.label_scale_length,
-            self.spinbox_scale_length,
-            self.status_scale
-        )
+        self.status_scale.setToolTip('Scale from the length of the scale line')
+        self.settings_grid.addWidgets(self.button_scale, self.spinbox_scale_length, self.status_scale)
 
         # Beam statistics
         self.statistics_group_box = QGroupBox('Beam')
@@ -251,13 +247,16 @@ class CameraVBoxLayout(QVBoxLayout):
         self.status_maximum = QLabel('-')
         self.status_maximum.setToolTip('Maximum pixel value and fraction of saturated pixels (red if saturated: reduce exposure/gain)')
         self.status_centroid = QLabel('-')
-        self.status_centroid.setToolTip('Centroid of the beam (background subtracted) in pixels (and µm with "Scale")')
+        self.status_centroid.setToolTip('Centroid of the beam (x, y) in pixels (and µm with "Scale")')
         self.status_width = QLabel('-')
-        self.status_width.setToolTip('FWHM of the beam (area above half the maximum) in pixels (and µm with "Scale")')
+        self.status_width.setToolTip('FWHM of the beam (x, y; area above half the maximum) in pixels (and µm with "Scale")')
         self.status_fps = QLabel('-')
         self.status_fps.setToolTip('Displayed images per second')
-        self.statistics_grid.addWidgets(QLabel('Maximum'), self.status_maximum, QLabel('Centroid'), self.status_centroid)
-        self.statistics_grid.addWidgets(QLabel('FWHM'), self.status_width, QLabel('Frame rate'), self.status_fps)
+        # one value per row: narrow, so the image gets the space when the panel is popped out
+        self.statistics_grid.addWidgets(QLabel('Maximum'), self.status_maximum)
+        self.statistics_grid.addWidgets(QLabel('Centroid'), self.status_centroid)
+        self.statistics_grid.addWidgets(QLabel('FWHM'), self.status_width)
+        self.statistics_grid.addWidgets(QLabel('Frame rate'), self.status_fps)
 
         # Image
         self.image_view = pg.ImageView()
@@ -298,6 +297,9 @@ class CameraVBoxLayout(QVBoxLayout):
         self.scale_line.setVisible(self.button_scale.value())
         self.showScale()
 
+        # the labels with changing text get a fixed width (after the style sheet is applied)
+        QTimer.singleShot(0, self.fixLabelWidths)
+
         self.reset()
 
         last_connection = GlobalConf.getConnection('camera')
@@ -315,9 +317,32 @@ class CameraVBoxLayout(QVBoxLayout):
         self.setDirection(QBoxLayout.Direction.RightToLeft if popped_out else QBoxLayout.Direction.TopToBottom)
         # popped out the image takes the whole height of the window, in the tab the panel is aligned at the top
         self.setAlignment(Qt.AlignmentFlag(0) if popped_out else Qt.AlignmentFlag.AlignTop)
+        self.fixLabelWidths()
         # the image fills the new space (after the new layout is applied)
         if self.image is not None:
             QTimer.singleShot(0, lambda: self.image_view.getView().autoRange())
+
+    def fixLabelWidths(self):
+        """
+        Gives the labels with changing values the width of their longest text (and the beam labels two lines with the
+        scale), so the controls (popped out next to the image) and thereby the image do not change their size with
+        every new image
+        """
+
+        longest_texts = {
+            self.status_exposure: '30000000 µs',
+            self.status_gain: '48.0 dB',
+            self.status_scale: '00000.000 µm/px',
+            self.status_maximum: '65535 / 65535 (100.00 % sat.)',
+            self.status_centroid: '000000.0, 000000.0 µm',
+            self.status_width: '000000.0, 000000.0 µm',
+            self.status_fps: '000.0 fps',
+        }
+        for label, text in longest_texts.items():
+            label.setMinimumWidth(label.fontMetrics().horizontalAdvance(text) + 4)
+        lines = 2 if self.button_scale.value() else 1
+        for label in [self.status_centroid, self.status_width]:
+            label.setMinimumHeight(label.fontMetrics().lineSpacing() * lines)
 
     def manualConnect(self):
         """Connect/disconnect button pressed by the user (stops automatic reconnecting, logged as event)"""
@@ -463,6 +488,9 @@ class CameraVBoxLayout(QVBoxLayout):
             entries_save=[camera_id for camera_id, _ in cameras],
             tooltips=[f'Camera id: {camera_id}' if camera_id else 'There is no camera available' for camera_id, _ in cameras]
         )
+        # the box is narrower than the names (see __init__): the list is as wide as the longest name
+        view = self.connection_row.combobox.view()
+        view.setMinimumWidth(view.sizeHintForColumn(0) + 2 * view.frameWidth() + 4)
 
     def reset(self):
         """Resets everything to default"""
@@ -594,7 +622,8 @@ class CameraVBoxLayout(QVBoxLayout):
 
         now = monotonic()
         self.frame_times = [t for t in self.frame_times if now - t < 2] + [now]
-        if len(self.frame_times) > 1:
+        # the clock of Windows ticks every ~15 ms: two images can have the same time
+        if len(self.frame_times) > 1 and self.frame_times[-1] > self.frame_times[0]:
             fps = (len(self.frame_times) - 1) / (self.frame_times[-1] - self.frame_times[0])
             self.status_fps.setText(f'{fps:.1f} fps')
 
@@ -606,17 +635,17 @@ class CameraVBoxLayout(QVBoxLayout):
         statistics = beamStatistics(self.image, self.maximum_value, self.roiValue())
         self.beam_statistics = statistics
         saturated = statistics['saturation'] > 0
-        self.status_maximum.setText(f'{statistics["maximum"]:.0f} / {self.maximum_value} ({statistics["saturation"] * 100:.2f} % saturated)')
+        self.status_maximum.setText(f'{statistics["maximum"]:.0f} / {self.maximum_value} ({statistics["saturation"] * 100:.2f} % sat.)')
         self.status_maximum.setStyleSheet(f'color: {Colors.color_red};' if saturated else '')
         if np.isfinite(statistics['x']):
             x, y = statistics['x'], statistics['y']
             fwhm_x, fwhm_y = 2.355 * statistics['sigma_x'], 2.355 * statistics['sigma_y']
-            centroid = f'x = {x:.1f}, y = {y:.1f} px'
-            width = f'x = {fwhm_x:.1f}, y = {fwhm_y:.1f} px'
+            centroid = f'{x:.1f}, {y:.1f} px'
+            width = f'{fwhm_x:.1f}, {fwhm_y:.1f} px'
             scale = self.scaleValue()
             if scale:
-                centroid += f'  |  x = {x * scale:.1f}, y = {y * scale:.1f} µm'
-                width += f'  |  x = {fwhm_x * scale:.1f}, y = {fwhm_y * scale:.1f} µm'
+                centroid += f'\n{x * scale:.1f}, {y * scale:.1f} µm'
+                width += f'\n{fwhm_x * scale:.1f}, {fwhm_y * scale:.1f} µm'
             self.status_centroid.setText(centroid)
             self.status_width.setText(width)
             self.crosshair_x.setValue(statistics['x'])
@@ -747,7 +776,8 @@ class CameraVBoxLayout(QVBoxLayout):
             self.status_scale.setText('line too short')
             return
         scale = self.spinbox_scale_length.value() * 1000 / pixels
-        self.status_scale.setText(f'{pixels:.1f} px, {scale:.3f} µm/px')
+        self.status_scale.setText(f'{scale:.3f} µm/px')
+        self.status_scale.setToolTip(f'Scale from the length of the scale line ({pixels:.1f} px)')
 
     def scaleToggled(self):
         """Scale switched on/off: shows/hides the line (moved into the image if it lies outside)"""
@@ -763,6 +793,7 @@ class CameraVBoxLayout(QVBoxLayout):
                 self.scale_line.movePoint(handles[0], (width / 4, height / 2), finish=False)
                 self.scale_line.movePoint(handles[1], (3 * width / 4, height / 2), finish=False)
         self.scale_line.setVisible(active)
+        self.fixLabelWidths()
         self.scaleChanged()
 
     def scaleChanged(self):
