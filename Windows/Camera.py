@@ -249,7 +249,7 @@ class CameraVBoxLayout(QVBoxLayout):
         self.status_centroid = QLabel('-')
         self.status_centroid.setToolTip('Centroid of the beam (x, y) in pixels (and µm with "Scale")')
         self.status_width = QLabel('-')
-        self.status_width.setToolTip('FWHM of the beam (x, y; area above half the maximum) in pixels (and µm with "Scale")')
+        self.status_width.setToolTip('FWHM of the beam (x, y; area above half the maximum) in px (and µm with "Scale")')
         self.status_fps = QLabel('-')
         self.status_fps.setToolTip('Displayed images per second')
         # one value per row: narrow, so the image gets the space when the panel is popped out
@@ -635,7 +635,8 @@ class CameraVBoxLayout(QVBoxLayout):
         statistics = beamStatistics(self.image, self.maximum_value, self.roiValue())
         self.beam_statistics = statistics
         saturated = statistics['saturation'] > 0
-        self.status_maximum.setText(f'{statistics["maximum"]:.0f} / {self.maximum_value} ({statistics["saturation"] * 100:.2f} % sat.)')
+        saturation = statistics['saturation'] * 100
+        self.status_maximum.setText(f'{statistics["maximum"]:.0f} / {self.maximum_value} ({saturation:.2f} % sat.)')
         self.status_maximum.setStyleSheet(f'color: {Colors.color_red};' if saturated else '')
         if np.isfinite(statistics['x']):
             x, y = statistics['x'], statistics['y']
