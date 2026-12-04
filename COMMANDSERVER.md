@@ -317,7 +317,8 @@ with CommandClient() as client:
 The Scripts tab (`Scripts/*.lsd`, documented in the README and in `Scripts/example.lsd`) sends exactly these commands
 with a fixed time per step, loops, ranges, math and a results CSV, and it checks the functions and their arguments
 while editing. Scripts can also wait for a condition (`WAIT_UNTIL PRESSURE:getPressure(0) < 1E-8 TIMEOUT 3600`), use
-values read from a device (`VAR i = ELECTROMETER:readAverage(10)`, then `$i` in the following commands) and branch
+values read from a device (`VAR i = ELECTROMETER:readAverage(10)`, then `$i` in the following commands; with
+`FALLBACK <value>` the script goes on with that value if the device answers with an error) and branch
 (`IF $i > 1E-9` with an indented block, `ELSE`, `BREAK` to leave a loop). Use a script for scans that are written by hand;
 use the CommandServer directly from your own program when you need more logic (fits, combining with other instruments).
 

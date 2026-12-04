@@ -101,14 +101,16 @@ TIME 1
 WAIT_UNTIL PRESSURE:getPressure(0) < 1E-8 TIMEOUT 3600 EVERY 10   # reads every 10 s until true, stops the script after 1 h
 WAIT_UNTIL PRESSURE:getPressure(1) < 1E-7 TIMEOUT 600 CONTINUE    # CONTINUE: goes on after the timeout instead of stopping
 VAR i = ELECTROMETER:readAverage(10)          # variable from a device answer (first number), read when the line is reached
+VAR p = PRESSURE:getPressure(0) FALLBACK 1000  # FALLBACK: this value if the device answers with an error (no stop)
 PRINT current $i A
 PSU:voltageSet(1,$i*1E12)                      # usable in commands (with math), PRINT and WAIT_UNTIL (e.g. "< $i*2")
 ```
 `WAIT_UNTIL` compares the first number of the answer (`<`, `<=`, `>`, `>=`, `==`, `!=`, True/False = 1/0) every `EVERY`
 seconds (default: `TIME`); every reading is a row in the results. An error answer (device not connected) counts as "not yet".
 Without `TIMEOUT` it waits until Stop. The steps after it are planned from the end of the wait (no burst of steps).
-A `VAR <name> = <call>` whose device answers with an error stops the script; such variables cannot be loop values, ranges or
-`WAIT` times (those are needed before the script starts). A stopped script has a row `STOPPED` with the reason in the results.
+A `VAR <name> = <call>` whose device answers with an error stops the script, unless it has `FALLBACK <value>` (a number or
+text, also with `%`, variables and math): then the variable gets that value and the script goes on (logged). Such variables
+cannot be loop values, ranges or `WAIT` times (those are needed before the script starts). A stopped script has a row `STOPPED` with the reason in the results.
 
 Branches and leaving a loop, decided while the script runs:
 ```

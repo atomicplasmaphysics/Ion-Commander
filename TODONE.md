@@ -31,6 +31,7 @@ Done items from [TODO.md](TODO.md), grouped by the same topics.
 - [x] Test tools (`ARISTest`, `CameraSoak`, `Interlock`, `Requirements`, `Changelog`) as `main()` blocks, no `python -m`
 - [x] Review every file together in PyCharm
 - [x] Merged into `main` (fast-forward, v0.1.175)
+- [x] Lab test of the cleaned-up code
 
 ## Safety (EBIS interlock)
 - [x] Fail-safe pressure interlock (no or stale reading lowers the heating current)
@@ -71,11 +72,13 @@ Done items from [TODO.md](TODO.md), grouped by the same topics.
 - [x] Driver board in the code (`TMC2209` by default, `A4988` for the old board)
 - [x] Firmware for the TMC2209 (same commands, configured over UART, `ERR driver_not_responding`)
 - [x] Test the TMC2209 firmware with the real board (wiring, `RUN_CURRENT_MA`, StealthChop, `STATUS DRIVER`)
+- [x] Second driver board
 
 ## Electrometer (Keithley 6514)
 - [x] Panel in the Monitor tab, DB logging, CommandServer
 - [x] Driver rewritten after the manual, tested with the real instrument
 - [x] Data elements and units in the results CSV
+- [x] Zero check flag: readings with zero check on are logged as well (`Zero_Check` = 1, value in `Zero_Check_Current`, `Current` stays empty)
 
 ## Power meter
 - [x] Search, connect and disconnect in the background
@@ -92,6 +95,7 @@ Done items from [TODO.md](TODO.md), grouped by the same topics.
 - [x] Popped out: image next to the settings (almost the whole window for the image)
 - [x] Popped out: whole monitor by default (another one than the main window if there is one)
 - [x] Popped out on the lab PC: maximized on the other monitor, restored maximized after a restart
+- [x] ROI with a laser spot on the camera, moving the rectangle in the GUI
 
 ## ARIS (mass spectrometer)
 - [x] Direct UDP connection without dis.exe, tested with the real device
@@ -145,6 +149,7 @@ Done items from [TODO.md](TODO.md), grouped by the same topics.
 - [x] Access control: full, read only, password (`LOGIN`), functions of the connection itself never allowed
 - [x] Message framing (newline terminated, old clients without newline still work)
 - [x] Restart button for the CommandServer (applies host/port of the preferences)
+- [x] `VAR` with a fallback value (`VAR p = PRESSURE:getPressure(0) FALLBACK 1000`)
 
 ## Measurement / Analysis
 - [x] Metadata JSON next to measured files
@@ -191,3 +196,4 @@ Done items from [TODO.md](TODO.md), grouped by the same topics.
 - [x] EBIS current limits sent to the wrong MICC channel
 - [x] Devices forgot their last port after a lost connection
 - [x] Unplugged USB devices not detected as lost connection
+- [x] Memory after the fix: stable at 1365 MB over 40 min (2026-12-02); checked over two days (2026-12-04): flat overnight (1277 -> 1366 MB in 22 h; one step of +240 MB from History plots, then flat)

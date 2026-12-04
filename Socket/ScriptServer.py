@@ -52,8 +52,9 @@ CALL_PATTERN = re.compile(r'^[A-Za-z_]\w*:[A-Za-z_]\w*\(.*\)$')
 # WAIT_UNTIL <call> <comparison> <value> [TIMEOUT <seconds>] [EVERY <seconds>]
 # WAIT_UNTIL <call> <comparison> <value> [TIMEOUT <seconds>] [EVERY <seconds>] [CONTINUE] (options in any order)
 CONDITION_PATTERN = re.compile(r'^(?P<call>[^<>=!\s]+?)\s*(?P<op><=|>=|==|!=|<|>)\s*(?P<value>[^\s]+)(?P<options>(?:\s+.*)?)$')
-# VAR <name> = <call>: variable from the answer of a device (read when the script runs)
+# VAR <name> = <call> [FALLBACK <value>]: variable from the answer of a device (read when the script runs)
 DEVICE_VARIABLE_PATTERN = re.compile(r'^VAR\s+\$?(?P<name>[^\s=]+)\s*=\s*(?P<call>.*)$', re.IGNORECASE)
+FALLBACK_PATTERN = re.compile(r'^(?P<call>.*?)\s+FALLBACK\s+(?P<fallback>\S+)$', re.IGNORECASE)
 RUNTIME_TOKEN_PATTERN = re.compile(r'\$[A-Za-z_]\w*')
 # IF <left> <comparison> <right>: left is a device call or a value ($name, %, math), right a value or a text
 IF_PATTERN = re.compile(r'^(?P<left>.+?)\s*(?P<op><=|>=|==|!=|<|>)\s*(?P<right>.+?)$')
@@ -387,7 +388,7 @@ def stepCall(command: str) -> str | None:
         condition = parseCondition(command[len('WAIT_UNTIL '):])
         return condition['call'] if condition is not None else None
     if isSetVariable(command):
-        return command.split(' ', 2)[2]
+        return command.split(' ', 2)[2].partition(' FALLBACK ')[0]
     return None
 
 
@@ -660,8 +661,13 @@ class CommandQueue:
                 command += ' CONTINUE'
             return command
         if line.kind == 'SETVAR':
-            name, call = line.text.split(' ', 1)
-            return f'SETVAR {name} {substituteValues(call, values)}'
+            name, rest = line.text.split(' ', 1)
+            call, _, fallback = rest.partition(' FALLBACK ')
+            command = f'SETVAR {name} {substituteValues(call, values)}'
+            if fallback:
+                # variables from device answers stay in the fallback until the script runs
+                command += f' FALLBACK {evaluateText(fallback, values)}'
+            return command
         if line.kind == 'IF':
             # the condition (without the id of the IF): placeholders and known variables are replaced
             condition = parseIf(line.text)
@@ -915,11 +921,22 @@ class CommandQueue:
         device_variable = DEVICE_VARIABLE_PATTERN.match(line)
         if func_name.upper() == 'VAR' and device_variable is not None:
             name, call = device_variable.group('name'), device_variable.group('call').strip()
+            # FALLBACK <value>: used instead of stopping the script if the device answers with an error
+            fallback = ''
+            with_fallback = FALLBACK_PATTERN.match(call)
+            if with_fallback is not None:
+                call, fallback = with_fallback.group('call').strip(), with_fallback.group('fallback')
             if not VARIABLE_NAME_PATTERN.match(name):
                 raise ScriptError(line_nbr, line, f'"{name}" is not a valid name (letters, digits and "_", not starting with a digit)')
             if not CALL_PATTERN.match(call) or ';' in call or ' ' in call:
-                raise ScriptError(line_nbr, line, '"VAR <name> = <DEVICE:function(...)>" expects one device call without spaces, e.g. "VAR i = ELECTROMETER:readAverage(10)"')
-            return ScriptLine(line_nbr, indent, 'SETVAR', f'{name} {call}', [], line)
+                raise ScriptError(
+                    line_nbr,
+                    line,
+                    '"VAR <name> = <DEVICE:function(...)> [FALLBACK <value>]" expects one device call without spaces, '
+                    'e.g. "VAR i = ELECTROMETER:readAverage(10)" or "VAR p = PRESSURE:getPressure(0) FALLBACK 1E-3"'
+                )
+            text = f'{name} {call} FALLBACK {fallback}' if fallback else f'{name} {call}'
+            return ScriptLine(line_nbr, indent, 'SETVAR', text, [], line)
 
         # VAR <name> <values>: loop over the values (with indented block) or a variable for the following lines
         if func_name.upper() == 'VAR':
@@ -1141,12 +1158,19 @@ class ScriptServerWorker(QRunnable):
                     )
                     continue
                 if isSetVariable(command):
-                    _, name, call = command.split(' ', 2)
+                    _, name, rest = command.split(' ', 2)
+                    call, _, fallback = rest.partition(' FALLBACK ')
                     answer = self.send(self.substituteVariables(call))
                     value = answerValue(answer)
-                    if value is None:
+                    if value is None and not fallback:
                         self.fail(f'VAR {name}: "{call}" answered with an error ("{answer}"), the variable has no value')
                         return
+                    if value is None:
+                        self.variables[f'${name}'] = evaluateText(fallback, self.variables)
+                        self.signal.log.emit(
+                            f'VAR ${name} = {self.variables[f"${name}"]} (FALLBACK: "{call}" answered with an error "{answer}")'
+                        )
+                        continue
                     self.variables[f'${name}'] = formatNumber(value) if isinstance(value, float) else value
                     self.signal.log.emit(f'VAR ${name} = {self.variables[f"${name}"]}')
                     continue

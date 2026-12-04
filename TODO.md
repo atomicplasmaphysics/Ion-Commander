@@ -9,7 +9,6 @@ Done items are in [TODONE.md](TODONE.md).
 - [ ] README: short overview of all tabs and panels with a screenshot
 
 ## Clean-up (coding style, branch `cleanup`)
-- [ ] Lab test of the cleaned-up code
 
 ## Pressure
 - [ ] Test with the real LucidControl ADC, the real degas and all gauges on the bus
@@ -28,7 +27,6 @@ Done items are in [TODONE.md](TODONE.md).
 ## Delay stage
 - [ ] Test with the real stage (limit switches, Arduino restart, direction, max step rate)
 - [ ] Measure the lead (`Settings > Delay stage calibration...`)
-- [ ] Second driver board
 - [ ] Reference run to a limit switch
 - [ ] Scripts wait until a move is finished, delay scans
 - [ ] Optional: TMC2209 stall detection (StallGuard4, only while moving in StealthChop) by reading `SG_RESULT` over the existing UART - each read blocks the step generation for a few ms, so only at a low rate or with a timer-driven STEP; a wire from DIAG to a free pin would avoid that
@@ -36,11 +34,9 @@ Done items are in [TODONE.md](TODONE.md).
 
 ## Electrometer (Keithley 6514)
 - [ ] Measure with a real current source, check zero correct
-- [ ] Log values with zero check on as well (with a flag)
 
 ## Camera
 - [ ] Check the GUI with live image for a few days (log: 1 automatic restart on 2026-11-18, none since)
-- [ ] ROI with a laser spot on the camera, moving the rectangle in the GUI
 - [ ] Exposure/gain limits from the camera
 - [ ] Beam log with a time interval, disk space check before raw images
 - [ ] `captureImage` with averaging
@@ -76,7 +72,6 @@ Done items are in [TODONE.md](TODONE.md).
 - [ ] ISEG echo errors 10:32-10:44 (~10/min, 538 stalls up to 570 ms, all seconds of the cycle, no 15 s pattern), stopped without a log entry; echo errors with 0 bytes waiting and with bytes waiting. PyCharm used ~3.4 cores at times (PC up to 70-98 %): the stall lines now show the CPU of the PC and of the process, check if the stalls come with a busy PC
 
 ## Scripts / CommandServer
-- [ ] `VAR` with a fallback value
 - [ ] Check types and ranges of constant arguments
 - [ ] Warn if steps take longer than the interval
 - [ ] Data elements for laser, power meter, camera and delay stage
@@ -108,7 +103,8 @@ Done items are in [TODONE.md](TODONE.md).
 
 ## Project
 - [ ] Command line arguments (log level, no CommandServer)
+- [ ] Rearange all panels/tabs as one wishes -> probably needs huge redesign
 
 ## Bugs
-- [ ] Memory after the fix: stable at 1365 MB over 40 min (2026-12-02). Check the "Memory:" lines after a day, then set `memory_log_interval` to 60 min or leave it
+- [ ] Memory: the check found ~30 leaked OverflowError objects per second with the camera live image (~36 MB/h; pyqtgraph passes the image address as int, PyQt 6.12/sip 6.17 leaks one exception per QImage), fixed (`ndarrayToQImage` in Layouts). Check the "Memory:" lines again after a day with live image (no `OverflowError` in "grown"), then set `memory_log_interval` to 60 min
 - [ ] Pack images in executable (splash screens and `Tips` use paths relative to the working directory)

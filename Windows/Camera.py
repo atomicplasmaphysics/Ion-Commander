@@ -169,10 +169,7 @@ class CameraVBoxLayout(QVBoxLayout):
         self.button_crosshair = IndicatorLedButton('Crosshair', initial_state=True)
         self.button_crosshair.setToolTip('Show the centroid of the beam')
         self.button_crosshair.clicked.connect(self.updateCrosshair)
-        self.button_roi = IndicatorLedButton(
-            'ROI',
-            initial_state=GlobalConf.settings.value(GlobalConf.camera_roi_active_name, defaultValue=False, type=bool)
-        )
+        self.button_roi = IndicatorLedButton('ROI', initial_state=GlobalConf.settings.value(GlobalConf.camera_roi_active_name, defaultValue=False, type=bool))
         self.button_roi.setToolTip('Only use the pixels inside the green rectangle for the beam (crosshair, FWHM, maximum, saturation),\ne.g. to ignore reflections. Move the rectangle by dragging it, resize it with the handles at the corners.\nLeave some space around the beam: the background is taken from the border of the ROI.\nAlso used for "Log beam", the beam file and CAMERA:captureImage.')
         self.button_roi.clicked.connect(self.roiToggled)
         self.button_log = IndicatorLedButton('Log beam', initial_state=False)

@@ -15,7 +15,7 @@ import numpy as np
 from PyQt6.QtCore import Qt, pyqtSignal, QByteArray, QSize, QRect, QRectF, QPoint, QPointF, QObject, QEvent, QTimer, QDateTime
 from PyQt6.QtGui import (
     QIcon, QPainter, QPixmap, QColor, QBrush, QLinearGradient, QPainterPath, QAction, QFont, QFontMetrics, QTextCursor,
-    QPen, QTextFormat, QPalette, QValidator, QCloseEvent, QPaintEvent, QMouseEvent, QEnterEvent, QResizeEvent
+    QPen, QTextFormat, QPalette, QValidator, QCloseEvent, QPaintEvent, QMouseEvent, QEnterEvent, QResizeEvent, QImage
 )
 from PyQt6.QtWidgets import (
     QHBoxLayout, QLabel, QWidget, QVBoxLayout, QSpinBox, QDoubleSpinBox, QCheckBox, QComboBox, QLineEdit, QPushButton,
@@ -25,8 +25,10 @@ from PyQt6.QtWidgets import (
     QStyleOptionButton, QStylePainter, QToolButton, QLayout, QSplashScreen
 )
 from PyQt6.QtSvg import QSvgRenderer
+from PyQt6 import sip
 
 import pyqtgraph as pg
+import pyqtgraph.functions
 
 
 from Config.GlobalConf import GlobalConf, DefaultParams
@@ -4257,6 +4259,26 @@ class FittingWidget(QWidget):
         """
 
         self.main_layout.setValues(values)
+
+
+def ndarrayToQImage(array: np.ndarray, image_format: QImage.Format) -> QImage:
+    """
+    Replacement of pyqtgraph.functions.ndarray_to_qimage: pyqtgraph passes the address of the array as int, then PyQt
+    6.12 (sip 6.17) leaks one OverflowError object per QImage (it tries an overload with int arguments first). The live
+    image of the camera leaked ~30 per second (~36 MB per hour); a sip.voidptr selects the same constructor without it.
+
+    :param array: C-contiguous image data (kept as attribute of the QImage, which does not copy it)
+    :param image_format: format of the QImage
+    """
+
+    height, width = array.shape[:2]
+    qimage = QImage(sip.voidptr(array), width, height, array.strides[0], image_format)
+    qimage.data = array
+    return qimage
+
+
+# all pyqtgraph items look the function up in the module at every call (ImageItem, ColorBarItem, makeQImage, ...)
+pyqtgraph.functions.ndarray_to_qimage = ndarrayToQImage
 
 
 def applyPlotTheme():

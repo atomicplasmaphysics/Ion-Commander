@@ -427,10 +427,16 @@ class ElectrometerVBoxLayout(QVBoxLayout, BackgroundConnect):
         GlobalConf.updateConnections(electrometer=last_connection)
 
     def log(self, db: DB):
-        """Logs the current (only valid readings)"""
+        """Logs the current (no overflow, function current); with zero check on flagged as zero check reading"""
 
         if not self.checkConnection(False):
             return
         current = self.currentForLog()
         if current is not None:
             db.insertElectrometer(current)
+            return
+        reading = self.reading
+        if reading is None or not reading.zero_check or reading.overflow or reading.function != 'CURR':
+            return
+        if isSaneNumber(reading.value):
+            db.insertElectrometer(reading.value, zero_check=True)

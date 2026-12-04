@@ -142,8 +142,12 @@ WAIT_UNTIL PRESSURE:getPressure(0) < 1000 TIMEOUT 3 EVERY 1 CONTINUE
 # --- 10. Values from devices: VAR <name> = DEVICE:function(...) -------------------------------------------------------
 # The value is read when the script runs (the first number of the answer). It can be used in commands (also with math),
 # PRINT and WAIT_UNTIL, but not as loop values, ranges or WAIT times (they are needed before the script starts).
-# If the device answers with an error, the script STOPS here (the variable has no value): this part needs the pressure
-# gauges, everything above was run already.
+# FALLBACK <value>: the variable gets this value if the device answers with an error (e.g. gauges not connected), the
+# script goes on (the log shows it). Also with %, variables and math, e.g. FALLBACK $last*2.
+VAR p0 = PRESSURE:getPressure(0) FALLBACK 1000
+PRINT pressure of gauge 0 (1000 if it did not answer): $p0 mbar
+# Without FALLBACK the script STOPS if the device answers with an error (the variable has no value): this part needs the
+# pressure gauges, everything above was run already.
 VAR p = PRESSURE:getPressure(0)
 PRINT pressure of gauge 0: $p mbar
 # compare with the value read before: true at once if gauge 1 is below 10 times gauge 0, else it goes on after 3 s

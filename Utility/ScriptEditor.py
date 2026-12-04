@@ -46,7 +46,11 @@ SCRIPT_KEYWORDS = {
     'WAIT': 'WAIT: does nothing for one interval\nWAIT <seconds>: this step takes the given time\nWAIT % <values>: wait times as loop values',
     'VAR': 'VAR <name> <values>: loop of the indented block over the values ($name)\nVAR <name> <value>: variable for the following lines\n'
            'VAR <name> = DEVICE:function(...): variable from the answer of a device (first number), read when the script runs,\n'
-           '    usable in commands, PRINT and WAIT_UNTIL (e.g. VAR i = ELECTROMETER:readAverage(10), then PSU:voltageSet(0,$i*1E12))',
+           '    usable in commands, PRINT and WAIT_UNTIL (e.g. VAR i = ELECTROMETER:readAverage(10), then PSU:voltageSet(0,$i*1E12))
+'
+           'VAR <name> = DEVICE:function(...) FALLBACK <value>: the value if the device answers with an error (instead of
+'
+           '    stopping the script), e.g. VAR p = PRESSURE:getPressure(0) FALLBACK 1000',
     'WAIT_UNTIL': 'WAIT_UNTIL DEVICE:function(...) <comparison> <value> [TIMEOUT <seconds>] [EVERY <seconds>] [CONTINUE]\n'
                   'Reads the device again and again (every EVERY seconds, default: TIME) until the condition is true, e.g.\n'
                   '    WAIT_UNTIL PRESSURE:getPressure(0) < 1E-8 TIMEOUT 3600 EVERY 5\n'
@@ -83,7 +87,7 @@ KEYWORD_CALL_PATTERNS = (
     re.compile(r'(IF\s+)([A-Za-z_]\w*:[^<>=!\s]+)', re.IGNORECASE),
     re.compile(r'(VAR\s+\$?[A-Za-z_]\w*\s*=\s*)(\S+)', re.IGNORECASE),
 )
-OPTION_PATTERN = re.compile(r'(?<=\s)(TIMEOUT|EVERY|CONTINUE)(?=\s|$)', re.IGNORECASE)
+OPTION_PATTERN = re.compile(r'(?<=\s)(TIMEOUT|EVERY|CONTINUE|FALLBACK)(?=\s|$)', re.IGNORECASE)
 
 
 def keywordCall(body: str) -> tuple[int, str] | None:

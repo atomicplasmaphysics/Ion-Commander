@@ -354,7 +354,11 @@ class MainWindow(QMainWindow):
         pressure = self.control_window.pressure_group_vbox
         self.database.updateLabels(self.database.pressure_table.name, pressure.databaseLabels())
         self.database.updateLabels(self.database.psu_table.name, self.control_window.psu_group_vbox.databaseLabels())
-        self.database.updateLabels(self.database.electrometer_table.name, {'Current': ('Electrometer Current', 'A')})
+        self.database.updateLabels(self.database.electrometer_table.name, {
+            'Current': ('Electrometer Current', 'A'),
+            'Zero_Check': ('Electrometer Zero Check', ''),
+            'Zero_Check_Current': ('Electrometer Zero Check Current', 'A'),
+        })
         self.database.updateLabels(self.database.delay_stage_table.name, {'Delay': ('Delay Stage Delay', 'ps')})
         self.database.updateLabels(self.database.camera_table.name, {
             'Centroid_X': ('Camera Centroid X', 'px'),

@@ -355,12 +355,18 @@ class EBISTable(Tables):
 
 
 class ElectrometerTable(Tables):
-    """Current of the electrometer"""
+    """
+    Current of the electrometer. With zero check on (input shunted) the reading is not the input current: Current is
+    NULL, Zero_Check is 1 and the reading is in Zero_Check_Current (older rows: NULL in both)
+    """
 
     name = 'Electrometer'
     structure = {
         'Time': '''BIGINT DEFAULT CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)''',
         'Current': 'FLOAT default 0',
+        # added later: without a default, so older rows are NULL
+        'Zero_Check': 'INTEGER',
+        'Zero_Check_Current': 'FLOAT',
     }
 
     def __init__(self):
@@ -1320,14 +1326,18 @@ class DB:
 
         return self.getData(self.tables.index(self.ebis_table), columns, start_time, end_time)
 
-    def insertElectrometer(self, current: float):
+    def insertElectrometer(self, current: float, zero_check: bool = False):
         """
         Inserts electrometer values
 
-        :param current: current in [A]
+        :param current: current in [A] (the reading with zero check on, stored as Zero_Check_Current)
+        :param zero_check: zero check was on (input shunted): the reading is not the input current
         """
 
-        self._execute(self.electrometer_table.insert(current))
+        if zero_check:
+            self._execute(self.electrometer_table.insert(None, 1, current))
+        else:
+            self._execute(self.electrometer_table.insert(current, 0, None))
 
     def getElectrometer(
         self,
