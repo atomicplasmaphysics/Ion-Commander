@@ -209,6 +209,36 @@ class CameraVBoxLayout(QVBoxLayout):
             self.button_beam_images
         )
 
+        # scale line: a line of known length in the image gives the beam in µm as well
+        self.button_scale = IndicatorLedButton(
+            'Scale',
+            initial_state=GlobalConf.settings.value(GlobalConf.camera_scale_active_name, defaultValue=False, type=bool)
+        )
+        self.button_scale.setToolTip(
+            'Show the beam in µm as well (panel, "Log beam", beam file, CAMERA:captureImage).\n'
+            'Place the yellow line on something of known length in the image (drag its ends or the whole line)\n'
+            'and enter that length. The scale is the same in x and y (square pixels, target facing the camera).'
+        )
+        self.button_scale.clicked.connect(self.scaleToggled)
+        self.label_scale_length = QLabel('Length [mm]')
+        self.spinbox_scale_length = DoubleSpinBox(
+            default=GlobalConf.settings.value(GlobalConf.camera_scale_length_name, defaultValue=1., type=float),
+            step_size=0.1,
+            input_range=(0.001, 10000),
+            decimals=3,
+            buttons=False
+        )
+        self.spinbox_scale_length.setToolTip('Real length of the yellow scale line in mm (press enter to apply)')
+        self.spinbox_scale_length.editingFinished.connect(self.scaleChanged)
+        self.status_scale = QLabel('')
+        self.status_scale.setToolTip('Length of the scale line in pixels and the resulting scale')
+        self.settings_grid.addWidgets(
+            self.button_scale,
+            self.label_scale_length,
+            self.spinbox_scale_length,
+            self.status_scale
+        )
+
         # Beam statistics
         self.statistics_group_box = QGroupBox('Beam')
         self.controls_vbox.addWidget(self.statistics_group_box)
@@ -221,9 +251,9 @@ class CameraVBoxLayout(QVBoxLayout):
         self.status_maximum = QLabel('-')
         self.status_maximum.setToolTip('Maximum pixel value and fraction of saturated pixels (red if saturated: reduce exposure/gain)')
         self.status_centroid = QLabel('-')
-        self.status_centroid.setToolTip('Centroid of the beam (background subtracted) in pixels')
+        self.status_centroid.setToolTip('Centroid of the beam (background subtracted) in pixels (and µm with "Scale")')
         self.status_width = QLabel('-')
-        self.status_width.setToolTip('FWHM of the beam (2.355 x rms width, background subtracted) in pixels')
+        self.status_width.setToolTip('FWHM of the beam (area above half the maximum) in pixels (and µm with "Scale")')
         self.status_fps = QLabel('-')
         self.status_fps.setToolTip('Displayed images per second')
         self.statistics_grid.addWidgets(QLabel('Maximum'), self.status_maximum, QLabel('Centroid'), self.status_centroid)
@@ -259,6 +289,14 @@ class CameraVBoxLayout(QVBoxLayout):
         self.image_view.getView().addItem(self.roi)
         self.roi.setVisible(self.button_roi.value())
 
+        # scale line (drag the ends or the whole line)
+        self.scale_line = pg.LineSegmentROI(self.savedScaleLine(), pen=pg.mkPen(Colors.color_yellow, width=2))
+        self.scale_line.setZValue(11)
+        self.scale_line.sigRegionChanged.connect(self.showScale)
+        self.scale_line.sigRegionChangeFinished.connect(self.scaleChanged)
+        self.image_view.getView().addItem(self.scale_line)
+        self.scale_line.setVisible(self.button_scale.value())
+        self.showScale()
 
         self.reset()
 
@@ -375,6 +413,7 @@ class CameraVBoxLayout(QVBoxLayout):
             self.connection_row.setConnected(True)
             self.maximum_value = self.connection.getMaximumValue()
             self.connection.roi = self.roiValue()
+            self.connection.scale = self.scaleValue()
             # without auto levels the color scale covers the full range of the camera
             self.image_view.setLevels(0, self.maximum_value)
             self.image_view.getHistogramWidget().setHistogramRange(0, self.maximum_value)
@@ -570,8 +609,16 @@ class CameraVBoxLayout(QVBoxLayout):
         self.status_maximum.setText(f'{statistics["maximum"]:.0f} / {self.maximum_value} ({statistics["saturation"] * 100:.2f} % saturated)')
         self.status_maximum.setStyleSheet(f'color: {Colors.color_red};' if saturated else '')
         if np.isfinite(statistics['x']):
-            self.status_centroid.setText(f'x = {statistics["x"]:.1f}, y = {statistics["y"]:.1f}')
-            self.status_width.setText(f'x = {2.355 * statistics["sigma_x"]:.1f}, y = {2.355 * statistics["sigma_y"]:.1f}')
+            x, y = statistics['x'], statistics['y']
+            fwhm_x, fwhm_y = 2.355 * statistics['sigma_x'], 2.355 * statistics['sigma_y']
+            centroid = f'x = {x:.1f}, y = {y:.1f} px'
+            width = f'x = {fwhm_x:.1f}, y = {fwhm_y:.1f} px'
+            scale = self.scaleValue()
+            if scale:
+                centroid += f'  |  x = {x * scale:.1f}, y = {y * scale:.1f} µm'
+                width += f'  |  x = {fwhm_x * scale:.1f}, y = {fwhm_y * scale:.1f} µm'
+            self.status_centroid.setText(centroid)
+            self.status_width.setText(width)
             self.crosshair_x.setValue(statistics['x'])
             self.crosshair_y.setValue(statistics['y'])
         else:
@@ -657,6 +704,77 @@ class CameraVBoxLayout(QVBoxLayout):
             GlobalConf.settings.sync()
         if self.connection is not None:
             self.connection.roi = roi
+        self.showStatistics()
+
+    @staticmethod
+    def savedScaleLine() -> list[tuple[float, float]]:
+        """Returns the stored ends of the scale line [in pixels], a default line if none is stored"""
+
+        text = GlobalConf.settings.value(GlobalConf.camera_scale_line_name, defaultValue='', type=str)
+        try:
+            x1, y1, x2, y2 = (float(value) for value in text.split(','))
+        except ValueError:
+            return [(100., 100.), (300., 100.)]
+        return [(x1, y1), (x2, y2)]
+
+    def scaleLineEnds(self) -> tuple[float, float, float, float]:
+        """Returns the ends of the scale line (x1, y1, x2, y2 in pixels of the image)"""
+
+        start, end = (self.scale_line.mapToParent(point) for point in self.scale_line.listPoints())
+        return start.x(), start.y(), end.x(), end.y()
+
+    def scaleLinePixels(self) -> float:
+        """Returns the length of the scale line [in pixels]"""
+
+        x1, y1, x2, y2 = self.scaleLineEnds()
+        return float(np.hypot(x2 - x1, y2 - y1))
+
+    def scaleValue(self) -> float | None:
+        """Returns the scale [in µm/px], None if it is off or the line is shorter than a pixel"""
+
+        if not self.button_scale.value():
+            return None
+        pixels = self.scaleLinePixels()
+        if pixels < 1:
+            return None
+        return self.spinbox_scale_length.value() * 1000 / pixels
+
+    def showScale(self):
+        """Shows the length of the scale line and the scale (also while the line is dragged)"""
+
+        pixels = self.scaleLinePixels()
+        if pixels < 1:
+            self.status_scale.setText('line too short')
+            return
+        scale = self.spinbox_scale_length.value() * 1000 / pixels
+        self.status_scale.setText(f'{pixels:.1f} px, {scale:.3f} µm/px')
+
+    def scaleToggled(self):
+        """Scale switched on/off: shows/hides the line (moved into the image if it lies outside)"""
+
+        active = self.button_scale.value()
+        GlobalConf.settings.setValue(GlobalConf.camera_scale_active_name, active)
+        if active and self.image is not None:
+            height, width = self.image.shape
+            x1, y1, x2, y2 = self.scaleLineEnds()
+            if not all(0 <= x <= width for x in (x1, x2)) or not all(0 <= y <= height for y in (y1, y2)):
+                self.scale_line.setPos((0, 0), finish=False)
+                handles = self.scale_line.getHandles()
+                self.scale_line.movePoint(handles[0], (width / 4, height / 2), finish=False)
+                self.scale_line.movePoint(handles[1], (3 * width / 4, height / 2), finish=False)
+        self.scale_line.setVisible(active)
+        self.scaleChanged()
+
+    def scaleChanged(self):
+        """Scale line moved or its length changed: stores it, passes the scale to the camera and shows the new beam"""
+
+        ends = ','.join(f'{value:.1f}' for value in self.scaleLineEnds())
+        GlobalConf.settings.setValue(GlobalConf.camera_scale_line_name, ends)
+        GlobalConf.settings.setValue(GlobalConf.camera_scale_length_name, self.spinbox_scale_length.value())
+        GlobalConf.settings.sync()
+        if self.connection is not None:
+            self.connection.scale = self.scaleValue()
+        self.showScale()
         self.showStatistics()
 
     def saveImage(self) -> Path | None:
@@ -808,5 +926,6 @@ class CameraVBoxLayout(QVBoxLayout):
             float(2.355 * statistics['sigma_x']) if beam else None,
             float(2.355 * statistics['sigma_y']) if beam else None,
             float(statistics['maximum']),
-            float(statistics['saturation'] * 100)
+            float(statistics['saturation'] * 100),
+            self.scaleValue()
         )

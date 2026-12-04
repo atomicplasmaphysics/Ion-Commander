@@ -343,7 +343,7 @@ class GlobalConf:
     title = 'Ion Commander'
 
     # version (only set here)
-    version = '0.1.208'
+    version = '0.1.209'
     # lines bottom right of the splash screen (right aligned, the first one bigger)
     splash_signature = ('Alexander Redl', 'redl@iap.tuwien.ac.at')
 
@@ -388,6 +388,10 @@ class GlobalConf:
     # region of interest of the beam statistics in the camera panel ("x,y,width,height" in pixels) and if it is on
     camera_roi_name = 'camera_roi'
     camera_roi_active_name = 'camera_roi_active'
+    # scale line of the camera panel ("x1,y1,x2,y2" in pixels), its real length [in mm] and if it is on
+    camera_scale_line_name = 'camera_scale_line'
+    camera_scale_length_name = 'camera_scale_length'
+    camera_scale_active_name = 'camera_scale_active'
 
     # CommandServer: access of external clients (name of AccessMode), "salt:hash" of the password, log of the commands
     cs_access_name = 'cs_access'

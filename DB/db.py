@@ -383,8 +383,9 @@ class DelayStageTable(Tables):
 
 class CameraTable(Tables):
     """
-    Beam on the camera (only logged while "Log beam" is on in the camera panel), positions and widths in pixels.
-    Without a beam the centroid and the FWHM are NULL (a gap in the History).
+    Beam on the camera (only logged while "Log beam" is on in the camera panel), positions and widths in pixels and
+    in µm (with the scale line of the camera panel switched on, else NULL). Without a beam the centroid and the FWHM
+    are NULL (a gap in the History).
     """
 
     name = 'Camera'
@@ -396,6 +397,11 @@ class CameraTable(Tables):
         'FWHM_Y': 'FLOAT default 0',
         'Maximum': 'FLOAT default 0',
         'Saturation': 'FLOAT default 0',
+        # added later: without a default, so older rows are NULL
+        'Centroid_X_um': 'FLOAT',
+        'Centroid_Y_um': 'FLOAT',
+        'FWHM_X_um': 'FLOAT',
+        'FWHM_Y_um': 'FLOAT',
     }
 
     def __init__(self):
@@ -691,8 +697,16 @@ class DB:
                 GlobalConf.logger.info(f'DB: Table "{table.name}" did not exist, will create it...')
                 self._execute(table.createTable())
 
-            # check if table structure is correct
+            # columns that were added to the structure later are added to an existing table (one by one for duckdb)
             result = [res[1] for res in self._executeReturn(table.columns())]
+            missing = [column for column in table.columnNames() if column not in result]
+            if missing and set(result) - set(table.legacy_columns) <= set(table.columnNames()):
+                for column in missing:
+                    GlobalConf.logger.info(f'DB: Column "{column}" added to table "{table.name}"')
+                    self._execute(f'ALTER TABLE {table.name} ADD COLUMN {column} {table.structure[column]};', True)
+                result = [res[1] for res in self._executeReturn(table.columns())]
+
+            # check if table structure is correct
             if set(result) - set(table.legacy_columns) != set(table.columnNames()):
                 raise RuntimeError(f'Columns of existing table "{table.name}" of ({result}) do not match required column names ({table.columnNames()}).\nTry to call DB.updateColumns() for updating the columns. You should probably safe the DB beforehand.')
 
@@ -1363,7 +1377,8 @@ class DB:
         fwhm_x: float | None,
         fwhm_y: float | None,
         maximum: float,
-        saturation: float
+        saturation: float,
+        scale: float | None = None
     ):
         """
         Inserts the beam on the camera
@@ -1374,9 +1389,12 @@ class DB:
         :param fwhm_y: FWHM in y in [px] (None: no beam)
         :param maximum: maximum pixel value
         :param saturation: saturated pixels in [%]
+        :param scale: scale of the image in [µm/px] for the values in µm (None: no scale, stored as NULL)
         """
 
-        self._execute(self.camera_table.insert(x, y, fwhm_x, fwhm_y, maximum, saturation))
+        values = [x, y, fwhm_x, fwhm_y]
+        micrometers = [value * scale if scale and value is not None else None for value in values]
+        self._execute(self.camera_table.insert(*values, maximum, saturation, *micrometers))
 
     def getCamera(
         self,

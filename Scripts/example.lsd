@@ -43,6 +43,7 @@ DELAY:getTempInternal()
 CAMERA:getExposure()
 # one camera image, saved as Images/example_<date>_<time>.png/.npy (raw values). The answer has the centroid x/y and the
 # FWHM in pixels, the maximum, the saturated pixels in % and the file, the value in the results is the centroid x.
+# With "Scale" switched on in the camera panel the answer also has x_um, y_um, fwhm_x_um and fwhm_y_um (in µm).
 # The image is shown in the camera panel as well (if its live image is not running).
 CAMERA:captureImage('example')
 # the beam of the images into a CSV file (Images/beam/example_<date>_<time>.csv) for 2 s: the camera panel starts its

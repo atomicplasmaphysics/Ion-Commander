@@ -363,6 +363,10 @@ class MainWindow(QMainWindow):
             'FWHM_Y': ('Camera FWHM Y', 'px'),
             'Maximum': ('Camera Maximum', ''),
             'Saturation': ('Camera Saturation', '%'),
+            'Centroid_X_um': ('Camera Centroid X', 'µm'),
+            'Centroid_Y_um': ('Camera Centroid Y', 'µm'),
+            'FWHM_X_um': ('Camera FWHM X', 'µm'),
+            'FWHM_Y_um': ('Camera FWHM Y', 'µm'),
         })
         self.history_window.updateLabels()
 

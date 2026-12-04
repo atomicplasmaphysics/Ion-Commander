@@ -178,7 +178,7 @@ Reading (safe):
 | `DELAY:getTime()` | delay in ps relative to the zero position |
 | `DELAY:getStatus()` | position, moving, enabled, limit switches |
 | `CAMERA:getExposure()` / `CAMERA:getGain()` | exposure in µs / gain in dB |
-| `CAMERA:captureImage('scan_1')` | takes one image, saves it as `Images/scan_1_<date>_<time>.png/.npy`, answers `{'x', 'y', 'fwhm_x', 'fwhm_y'` (px)`, 'maximum', 'saturation'` (%)`, 'file'}` |
+| `CAMERA:captureImage('scan_1')` | takes one image, saves it as `Images/scan_1_<date>_<time>.png/.npy`, answers `{'x', 'y', 'fwhm_x', 'fwhm_y'` (px)`, 'maximum', 'saturation'` (%)`, 'file'}`, with "Scale" in the camera panel also `'x_um', 'y_um', 'fwhm_x_um', 'fwhm_y_um'` |
 | `LASER:lGet()` | laser state: 0 standby, 1 fault, 2 ready, 3-22 starting, 24 on, 27-30 stopping |
 | `LASER:sGet()` | shutter state (0 closed, 1 open) |
 | `LASER:rlGet()` / `LASER:rrGet()` / `LASER:mrrGet()` | output AOM level in % / output repetition rate / amplifier repetition rate in kHz |

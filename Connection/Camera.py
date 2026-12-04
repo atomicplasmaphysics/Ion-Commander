@@ -211,6 +211,8 @@ class CameraConnection:
         # region of interest for the beam statistics (x, y, width, height in pixels), None: whole image; set by the
         # camera panel, used for captureImage and the beam log as well
         self.roi: tuple[int, int, int, int] | None = None
+        # scale of the image [in µm/px] from the scale line of the camera panel, None: only pixels
+        self.scale: float | None = None
 
         # beam of every image into a CSV file (<startBeamLog>): open file, its writer, path and number of rows
         self._beam_file = None
@@ -556,7 +558,8 @@ class CameraConnection:
         :param folder: folder of the files, empty: the image folder of the camera panel ("Images")
         :returns: {'x', 'y': centroid in px, 'fwhm_x', 'fwhm_y': FWHM in px (nan without beam), 'maximum',
             'saturation': saturated pixels in %, 'file': path of the PNG}; with the ROI of the camera panel switched on,
-            the statistics are only taken inside the ROI (centroid still in pixels of the whole image)
+            the statistics are only taken inside the ROI (centroid still in pixels of the whole image); with the scale
+            of the camera panel switched on also 'x_um', 'y_um', 'fwhm_x_um', 'fwhm_y_um' (in µm)
         """
 
         if fresh and self.acquiring:
@@ -569,7 +572,7 @@ class CameraConnection:
         path = saveImageFiles(image, base / f'{name}_{datetime.now():%Y%m%d_%H%M%S_%f}'[:-3])
 
         statistics = beamStatistics(image, self.getMaximumValue(), self.roi)
-        return {
+        result = {
             'x': round(statistics['x'], 2),
             'y': round(statistics['y'], 2),
             'fwhm_x': round(2.355 * statistics['sigma_x'], 2),
@@ -578,9 +581,17 @@ class CameraConnection:
             'saturation': round(statistics['saturation'] * 100, 4),
             'file': str(path),
         }
+        scale = self.scale
+        if scale:
+            for key in ['x', 'y', 'fwhm_x', 'fwhm_y']:
+                result[f'{key}_um'] = round(result[key] * scale, 2)
+        return result
 
 
-    beam_log_header = ['time', 'datetime', 'frame', 'x_px', 'y_px', 'fwhm_x_px', 'fwhm_y_px', 'maximum', 'saturation_percent', 'image']
+    beam_log_header = [
+        'time', 'datetime', 'frame', 'x_px', 'y_px', 'fwhm_x_px', 'fwhm_y_px', 'maximum', 'saturation_percent', 'image',
+        'x_um', 'y_um', 'fwhm_x_um', 'fwhm_y_um'
+    ]
 
     def startBeamLog(self, name: str = 'beam', folder: str = '', every: int = 1, save_images: bool = False) -> str:
         """
@@ -598,7 +609,8 @@ class CameraConnection:
             (a 1.3 MP 16 bit image is 2.6 MB)
         :returns: path of the file. Columns: time (unix), datetime, frame (number of the image since the start, also
             counts skipped images), x_px, y_px (centroid), fwhm_x_px, fwhm_y_px (empty without beam), maximum,
-            saturation_percent, image (file of the raw image, empty if not saved)
+            saturation_percent, image (file of the raw image, empty if not saved), x_um, y_um, fwhm_x_um, fwhm_y_um
+            (the same in µm with the scale of the camera panel, empty without scale or beam)
         """
 
         self.stopBeamLog()
@@ -679,9 +691,15 @@ class CameraConnection:
         statistics = beamStatistics(image, self.getMaximumValue(), self.roi)
         beam = bool(np.isfinite(statistics['x']))
 
+        scale = self.scale
+
         def number(value: float, digits: int = 2) -> str:
             """Value as text for the CSV, empty without a beam"""
             return f'{value:.{digits}f}' if beam else ''
+
+        def micrometers(value: float) -> str:
+            """Value in µm as text for the CSV, empty without a beam or a scale"""
+            return number(value * scale) if scale else ''
 
         try:
             image_name = ''
@@ -693,6 +711,8 @@ class CameraConnection:
                 number(statistics['x']), number(statistics['y']),
                 number(2.355 * statistics['sigma_x']), number(2.355 * statistics['sigma_y']),
                 f'{statistics["maximum"]:.0f}', f'{statistics["saturation"] * 100:.4f}', image_name,
+                micrometers(statistics['x']), micrometers(statistics['y']),
+                micrometers(2.355 * statistics['sigma_x']), micrometers(2.355 * statistics['sigma_y']),
             ])
             self._beam_file.flush()
             self.beam_log_images += 1
