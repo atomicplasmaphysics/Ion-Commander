@@ -11,6 +11,7 @@ import csv
 
 
 import numpy as np
+from scipy import ndimage
 
 
 from PyQt6.QtGui import QImage
@@ -704,17 +705,20 @@ def beamStatistics(
     image: np.ndarray,
     maximum_value: int,
     roi: tuple[int, int, int, int] | None = None,
-    background_percentile: float = 10
+    smoothing: int = 5
 ) -> dict[str, float]:
     """
-    Simple beam profile statistics of an image
+    Simple beam profile statistics of an image: the spot is the connected area above half of its maximum around the
+    brightest point (smoothed, so single hot pixels and speckle do not count). Everything else (a lit target, stray
+    light, reflections below half the maximum) is ignored, so the whole image works without a ROI as well.
 
     :param image: 2D image
     :param maximum_value: saturation value of the camera
     :param roi: only this region of the image (x, y, width, height in pixels, clipped to the image), None: whole image
-    :param background_percentile: percentile of the pixels used as background
-    :returns: dictionary with maximum, saturation (fraction of saturated pixels), centroid x/y and rms width x/y (pixels
-        of the whole image, also with a ROI)
+    :param smoothing: size of the smoothing filter for finding the spot [in pixels]
+    :returns: dictionary with maximum, saturation (fraction of saturated pixels), centroid x/y (pixels of the whole
+        image, also with a ROI) and width x/y as sigma = FWHM / 2.355 (from the half-maximum area, a Gaussian beam
+        gives its sigma; a saturated spot looks wider than it is)
     """
 
     image = np.asarray(image)
@@ -728,24 +732,6 @@ def beamStatistics(
     maximum = float(image.max())
     saturation = float(np.count_nonzero(image >= maximum_value)) / image.size
 
-    # background and noise from the border of the image (5 % on every side), where usually no beam is
-    border = max(1, int(min(image.shape) * 0.05))
-    borders = [image[:border].ravel(), image[-border:].ravel(), image[:, :border].ravel(), image[:, -border:].ravel()]
-    frame = np.concatenate(borders).astype(np.float32)
-    background = float(np.median(frame))
-    noise = float(np.std(frame))
-    if background_percentile is not None and frame.size < 10:
-        background = float(np.percentile(image, background_percentile))
-
-    # float32 and projections instead of full coordinate grids (live view: ~80 ms -> a few ms for 1440x1080)
-    signal = image.astype(np.float32)
-    signal -= background
-    # only the spot: ignore pixels within the noise
-    signal[signal < 3 * noise] = 0
-    profile_x = signal.sum(axis=0, dtype=np.float64)
-    profile_y = signal.sum(axis=1, dtype=np.float64)
-    total = float(profile_x.sum())
-
     statistics = {
         'maximum': maximum,
         'saturation': saturation,
@@ -754,19 +740,61 @@ def beamStatistics(
         'sigma_x': float('nan'),
         'sigma_y': float('nan'),
     }
+
+    # background and noise from the border of the image (5 % on every side), where usually no beam is
+    border = max(1, int(min(image.shape) * 0.05))
+    borders = [image[:border].ravel(), image[-border:].ravel(), image[:, :border].ravel(), image[:, -border:].ravel()]
+    frame = np.concatenate(borders).astype(np.float32)
+    background = float(np.median(frame))
+    noise = float(np.std(frame))
+
+    signal = image.astype(np.float32)
+    signal -= background
+
+    # find the spot on a binned image first (live view: ~30 ms -> ~12 ms for 1440x1080) ...
+    binning = max(1, min(image.shape) // 270)
+    height, width = image.shape[0] // binning * binning, image.shape[1] // binning * binning
+    binned = signal[:height, :width].reshape(height // binning, binning, width // binning, binning).mean(axis=(1, 3))
+    coarse = ndimage.uniform_filter(binned, size=max(1, min(smoothing // binning, *binned.shape)))
+    peak_index = np.unravel_index(int(np.argmax(coarse)), coarse.shape)
+    peak = float(coarse[peak_index])
+    # no spot: nothing clearly above the noise of the border
+    if peak <= 3 * noise or peak <= 0:
+        return statistics
+    labels, _ = ndimage.label(coarse >= peak / 2)
+    ys, xs = np.nonzero(labels == labels[peak_index])
+    margin = 2 + smoothing // binning
+    y0, x0 = max(0, (ys.min() - margin) * binning), max(0, (xs.min() - margin) * binning)
+    y1 = min(image.shape[0], (ys.max() + 1 + margin) * binning)
+    x1 = min(image.shape[1], (xs.max() + 1 + margin) * binning)
+
+    # ... and measure it in full resolution: the connected area above half the maximum that contains the maximum
+    crop = signal[y0:y1, x0:x1]
+    smoothed = ndimage.uniform_filter(crop, size=min(smoothing, *crop.shape))
+    peak_index = np.unravel_index(int(np.argmax(smoothed)), smoothed.shape)
+    peak = float(smoothed[peak_index])
+    labels, _ = ndimage.label(smoothed >= peak / 2)
+    spot = labels == labels[peak_index]
+    # a single hot pixel is smoothed into a small spot as well, but it has only one bright pixel
+    if np.count_nonzero(crop[spot] >= peak / 2) < 5:
+        return statistics
+    ys, xs = np.nonzero(spot)
+    weights = np.clip(crop[ys, xs], 0, None).astype(np.float64)
+    total = float(weights.sum())
     if total <= 0:
         return statistics
+    offset_x += int(x0)
+    offset_y += int(y0)
 
-    # the moments of the projections are the same as the moments of the image
-    x = np.arange(profile_x.size)
-    y = np.arange(profile_y.size)
-    cx = float((profile_x * x).sum() / total)
-    cy = float((profile_y * y).sum() / total)
+    # centroid weighted with the intensity; the width from the area: the half-maximum contour of a Gaussian is an
+    # ellipse with the FWHM as diameters and a filled ellipse has a standard deviation of a quarter of its diameter
+    cx = float((weights * xs).sum() / total)
+    cy = float((weights * ys).sum() / total)
     statistics.update({
         'x': cx + offset_x,
         'y': cy + offset_y,
-        'sigma_x': float(np.sqrt(max((profile_x * (x - cx) ** 2).sum() / total, 0))),
-        'sigma_y': float(np.sqrt(max((profile_y * (y - cy) ** 2).sum() / total, 0))),
+        'sigma_x': 4 * float(np.std(xs)) / 2.355,
+        'sigma_y': 4 * float(np.std(ys)) / 2.355,
     })
     return statistics
 
