@@ -300,8 +300,8 @@ class LaserVBoxLayout(QVBoxLayout):
         self.button_history = QPushButton('History...')
         self.button_history.setToolTip('Fault history, warning history and active connections of the laser (?FH, ?WH, ?SESSIONS), only read')
         self.button_history.pressed.connect(self.showHistory)
-        self.indicator_sessions = IndicatorLed(on_color=Colors.color_red, off_color=Colors.color_green)
-        self.indicator_sessions.setToolTip('Red if another connection than this program has the control of the laser')
+        self.indicator_sessions = IndicatorLed(on_color=Colors.color_yellow, off_color=Colors.color_green)
+        self.indicator_sessions.setToolTip('Yellow if another connection than this program has the control of the laser')
         self.status_sessions = QLabel('')
         self.status_sessions.setToolTip(f'Active connections of the laser (?SESSIONS, read every {self.sessions_every} updates).\nOnly one connection has the control: a stale session (e.g. USB of the Coherent software) with the control\ncan block commands of this program.')
         self.faults_grid.addWidgets(
