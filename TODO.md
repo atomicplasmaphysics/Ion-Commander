@@ -8,6 +8,13 @@ Done items are in [TODONE.md](TODONE.md).
 - [ ] Write a short manual (sorry big boy 🐶)
 - [ ] README: short overview of all tabs and panels with a screenshot
 
+## Look / colors (later, nothing implemented yet)
+- [ ] Color theme: drafts in `Themes/drafts` (`themes.json`, screenshots `sheet_*.png`, `render_theme.py` renders the Control tab with a theme without connecting): 0 current, A amber dark, B light lab, C neutral dark (Okabe-Ito), D goggle mode (black, warm white/amber/red). Favorite for the laser goggles (1035 nm + SHG 517 nm + FHG 259 nm, blue is not seen): B light
+- [ ] Check the themes through the real goggles: camera with the goggles in front, pointed at the monitor (the simulated goggle view was wrong, don't use it)
+- [ ] PSU/EBIS polarity buttons: colors that are distinct with the goggles (suggested: + amber `#FFC400`, - magenta `#FF2BD6`, or + warm white, - red)
+- [ ] Value boxes (`DisplayLabel`) in the "ok" color of the theme instead of always green
+- [ ] Idea: goggle mode as a switch, colors remapped into what passes the goggles (the blocked light itself can't be brought back, only the information moved to other colors/brightness)
+
 ## Clean-up (coding style, branch `cleanup`)
 
 ## Pressure

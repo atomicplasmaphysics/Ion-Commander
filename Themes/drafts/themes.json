@@ -1,0 +1,50 @@
+{
+ "current": {
+  "status": {"ok": "#1DFF00", "warning": "#FF9000", "error": "#FF2600", "info (yellow)": "#FFF600"},
+  "polarity": ["#1DFF00", "#FF2600", "#555555"]
+ },
+ "amber": {
+  "palette": {"window": "#1B1916", "base": "#24211D", "alt": "#2B2723", "button": "#2E2A25", "text": "#F3E9D7",
+              "button_text": "#F3E9D7", "highlight": "#FFB000", "highlight_text": "#1B1916", "disabled": "#7A7166",
+              "mid": "#3A352F", "dark": "#12100E", "light": "#4A433B"},
+  "colors": {"app_background": "#1B1916", "app_background_lighter": "#2B2723", "app_background_event": "#4A433B",
+             "app_background_light": "#A89E90", "app_text": "#F3E9D7", "color_green": "#B8F000",
+             "color_orange": "#FFB000", "color_red": "#FF3B30", "color_yellow": "#FFE14D"},
+  "series": ["#FFB000", "#FFFFFF", "#FF5A5F", "#B8F000", "#FF7A00", "#FFD6A5", "#FF2BD6", "#C9A227", "#9E9E9E"],
+  "status": {"ok": "#B8F000", "warning": "#FFB000", "error": "#FF3B30", "info (yellow)": "#FFE14D"},
+  "polarity": ["#FFC400", "#FF2BD6", "#4A433B"]
+ },
+ "light": {
+  "palette": {"window": "#E9E7E3", "base": "#FFFFFF", "alt": "#F3F1EE", "button": "#F6F5F2", "text": "#1C1C1C",
+              "button_text": "#1C1C1C", "highlight": "#C25E00", "highlight_text": "#FFFFFF", "disabled": "#9A9A9A",
+              "mid": "#C8C5BF", "dark": "#A09C96", "light": "#FFFFFF"},
+  "colors": {"app_background": "#E9E7E3", "app_background_lighter": "#F3F1EE", "app_background_event": "#C8C5BF",
+             "app_background_light": "#6E6A64", "app_text": "#1C1C1C", "color_green": "#2E9E44",
+             "color_orange": "#E07B00", "color_red": "#D7263D", "color_yellow": "#E6B800"},
+  "series": ["#C25E00", "#1F5FBF", "#2E9E44", "#D7263D", "#7A3FBF", "#008B8B", "#B8860B", "#E0459B", "#444444"],
+  "status": {"ok": "#2E9E44", "warning": "#E07B00", "error": "#D7263D", "info (yellow)": "#E6B800"},
+  "polarity": ["#E07B00", "#C2188B", "#C8C5BF"]
+ },
+ "okabe": {
+  "palette": {"window": "#141414", "base": "#1E1E1E", "alt": "#262626", "button": "#2A2A2A", "text": "#FFFFFF",
+              "button_text": "#FFFFFF", "highlight": "#E69F00", "highlight_text": "#000000", "disabled": "#777777",
+              "mid": "#3A3A3A", "dark": "#0A0A0A", "light": "#4A4A4A"},
+  "colors": {"app_background": "#141414", "app_background_lighter": "#262626", "app_background_event": "#4A4A4A",
+             "app_background_light": "#AAAAAA", "app_text": "#FFFFFF", "color_green": "#009E73",
+             "color_orange": "#E69F00", "color_red": "#D55E00", "color_yellow": "#F0E442"},
+  "series": ["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#FFFFFF", "#999999"],
+  "status": {"ok": "#009E73", "warning": "#E69F00", "error": "#D55E00", "info (yellow)": "#F0E442"},
+  "polarity": ["#F0E442", "#CC79A7", "#4A4A4A"]
+ },
+ "goggle": {
+  "palette": {"window": "#0E0C0A", "base": "#171310", "alt": "#1F1A15", "button": "#221C16", "text": "#FFD7A0",
+              "button_text": "#FFD7A0", "highlight": "#FF8C00", "highlight_text": "#0E0C0A", "disabled": "#8A6E50",
+              "mid": "#3A2E22", "dark": "#060504", "light": "#4A3A2A"},
+  "colors": {"app_background": "#0E0C0A", "app_background_lighter": "#1F1A15", "app_background_event": "#4A3A2A",
+             "app_background_light": "#B09070", "app_text": "#FFD7A0", "color_green": "#FFF2DC",
+             "color_orange": "#FFB000", "color_red": "#FF2A2A", "color_yellow": "#FFE14D"},
+  "series": ["#FFFFFF", "#FFB000", "#FF3B30", "#FFD27F", "#FF7A00", "#C08040", "#FF8F8F", "#A0A0A0", "#FF5A00"],
+  "status": {"ok": "#FFF2DC", "warning": "#FFB000", "error": "#FF2A2A", "info (yellow)": "#FFE14D"},
+  "polarity": ["#FFF2DC", "#FF2A2A", "#4A3A2A"]
+ }
+}
