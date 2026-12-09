@@ -37,6 +37,9 @@ __pycache__/
 # camera images
 /Images/
 
+# saved ARIS spectra
+/ARIS/
+
 # camera soak test output (Utility/CameraSoak.py)
 Log/camera_soak/
 Log/aris/

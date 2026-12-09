@@ -106,5 +106,6 @@ Done items are in [TODONE.md](TODONE.md).
 - [ ] Rearange all panels/tabs as one wishes -> probably needs huge redesign
 
 ## Bugs
+- [ ] Laser connection lost since 2026-12-07 ~12:30 (laser left on): the USB network adapter of the laser (RNDIS, 169.254.21.151) is gone, at its USB port (hub `VID_0BDA&PID_5411`, port 4) Windows shows "Unknown USB device (device descriptor request failed)" since 13:07, so the app gets WinError 10051. Not a software problem: replug the laser USB cable (best directly into the PC, not the hub); if it stays unknown, power cycle the laser controller. Check afterwards that the laser connects again
 - [ ] Memory: the check found ~30 leaked OverflowError objects per second with the camera live image (~36 MB/h; pyqtgraph passes the image address as int, PyQt 6.12/sip 6.17 leaks one exception per QImage), fixed (`ndarrayToQImage` in Layouts). Check the "Memory:" lines again after a day with live image (no `OverflowError` in "grown"), then set `memory_log_interval` to 60 min
 - [ ] Pack images in executable (splash screens and `Tips` use paths relative to the working directory)

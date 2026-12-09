@@ -147,6 +147,9 @@ class DefaultParams:
     aris_reply_id = 20
     # masses of the partial pressures in the Mass Spec tab
     aris_partial_masses = [2, 4, 14, 16, 18, 28, 32, 40, 44]
+    # default save folder of the ARIS spectra (relative to Ion Commander) and default of the session parameter autosave
+    aris_save_folder = 'ARIS'
+    aris_autosave = 'Yes'
 
     # Camera parameters
     camera_folder = 'Images'
@@ -343,7 +346,7 @@ class GlobalConf:
     title = 'Ion Commander'
 
     # version (only set here)
-    version = '0.1.214'
+    version = '0.1.215'
     # lines bottom right of the splash screen (right aligned, the first one bigger)
     splash_signature = ('Alexander Redl', 'redl@iap.tuwien.ac.at')
 

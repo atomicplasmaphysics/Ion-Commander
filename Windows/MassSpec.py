@@ -109,9 +109,14 @@ class ARISVBoxLayout(QVBoxLayout):
         self.config_error = ''
         try:
             self.model = ARISModel(ARISConfig(), self.savedFolder(), (self.ipText(), self.port))
+            self.model.setParameter('autosave', DefaultParams.aris_autosave)
         except (OSError, ValueError, KeyError) as error:
             self.config_error = f'The device config of the manufacturer could not be read: {error}'
             GlobalConf.logger.error(f'ARIS: {self.config_error}')
+        try:
+            self.savedFolder().mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            GlobalConf.logger.error(f'ARIS: save folder could not be created: {error}')
 
         self.update_timer = QTimer()
         self.update_timer.timeout.connect(self.updateLoop)
@@ -196,7 +201,7 @@ class ARISVBoxLayout(QVBoxLayout):
         self.measurement_vbox.addLayout(self.save_folder_hbox)
         self.save_folder_hbox.addWidget(QLabel('Save folder'))
         self.file_path_save_folder = FilePath(function=self.selectSaveFolder)
-        self.file_path_save_folder.setToolTip('Folder of the save files (default: save folder of dis.exe)')
+        self.file_path_save_folder.setToolTip('Folder of the save files (default: folder ARIS in Ion Commander)')
         if self.model is not None and self.model.save_folder is not None:
             self.file_path_save_folder.setPath(str(self.model.save_folder))
         self.save_folder_hbox.addWidget(self.file_path_save_folder, 1)
@@ -220,11 +225,11 @@ class ARISVBoxLayout(QVBoxLayout):
             self.connect(messagebox=False)
 
     @staticmethod
-    def savedFolder() -> Path | None:
-        """Save folder chosen in the panel (None: save folder of dis.exe)"""
+    def savedFolder() -> Path:
+        """Save folder chosen in the panel (default: folder ARIS in Ion Commander)"""
 
         folder = GlobalConf.settings.value(GlobalConf.aris_save_folder_name, defaultValue='', type=str)
-        return Path(folder) if folder else None
+        return Path(folder) if folder else Path(__file__).resolve().parents[1] / DefaultParams.aris_save_folder
 
     @staticmethod
     def savedAddress() -> tuple[tuple[int, int, int, int], int]:
