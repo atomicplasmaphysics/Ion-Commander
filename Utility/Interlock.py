@@ -206,7 +206,7 @@ class PressureInterlock:
             invalid_time = max(now - self.invalid_since, reading_age if reading_age is not None else 0.)
             if invalid_time >= self.limits.watchdog_time:
                 if reading_age is None:
-                    reason = 'no pressure reading (gauge/ADC not connected)'
+                    reason = 'no pressure reading (gauge, ADC or RS485 bus not connected)'
                 elif reading_age > self.limits.watchdog_time:
                     reason = f'pressure reading not updated for {reading_age:.1f} s'
                 else:

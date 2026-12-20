@@ -50,6 +50,9 @@ Done items from [TODO.md](TODO.md), grouped by the same topics.
 - [x] Small graph of the last minute per gauge (green falling, orange rising), click opens the History
 - [x] History per gauge name, `Database > Pressure gauge names...`
 - [x] Distribution box for up to 6 VSH89DL: 24 V supply with at least 3 A (e.g. Mean Well GST90A24-P1M) and a switch
+- [x] RS485 gauges selectable in the EBIS interlock, reading age per gauge (other gauges answering do not count)
+- [x] Gauge list of the EBIS interlock in the panel order
+- [x] Test with the real LucidControl ADC, the real degas and all gauges on the bus
 
 ## Laser (Monaco)
 - [x] Answers read until the prompt, cleaner return types, `?DATA` parsed

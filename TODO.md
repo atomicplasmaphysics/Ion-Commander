@@ -18,9 +18,8 @@ Done items are in [TODONE.md](TODONE.md).
 ## Clean-up (coding style, branch `cleanup`)
 
 ## Pressure
-- [ ] Test with the real LucidControl ADC, the real degas and all gauges on the bus
-- [ ] Use the panel order in the gauge list of the EBIS interlock
 - [ ] Gauges of other devices (e.g. TPG300 directly)
+- [ ] Test the EBIS interlock with an RS485 gauge on the lab PC (selection, reading age, unplugged gauge trips the watchdog)
 
 ## Laser (Monaco)
 - [ ] Confirm the chiller pressure unit (psi assumed)

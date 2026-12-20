@@ -202,7 +202,7 @@ class ControlWindow(TabWidget):
 
         gauge_name = self.ebis_group_vbox.combobox_pressure_gauge.getValue(text=True)
         pressure = self.pressure_group_vbox.getPressure(gauge_name)
-        reading_age = self.pressure_group_vbox.secondsSinceLastUpdate()
+        reading_age = self.pressure_group_vbox.secondsSinceLastUpdate(gauge_name)
 
         result = self.ebis_group_vbox.checkInterlock(pressure, reading_age)
         if result is None or not result.new_trip:

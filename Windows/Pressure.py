@@ -470,7 +470,7 @@ class PressureLucidControl(PressureSource):
             'LucidControl',
             'pressure',
             'Pressure',
-            'ADC with the analog outputs of the gauges. Used by the EBIS pressure interlock'
+            'ADC with the analog outputs of the gauges'
         )
 
         self.device_wrapper = DeviceMixedPressureWrapper()
@@ -570,7 +570,7 @@ class PressureLucidControl(PressureSource):
 class PressureRS485(PressureSource):
     """
     Gauges on the RS485 bus. They are logged by their address, so the name is only a label.
-    Their pressures are only read and logged: the EBIS pressure interlock uses the gauges of the LucidControl ADC.
+    The EBIS pressure interlock can use them like the gauges of the LucidControl ADC, every gauge has its own reading age.
     """
 
     # addresses of the rotary switch of the gauges
@@ -594,6 +594,8 @@ class PressureRS485(PressureSource):
 
         # last readings {address: (pressure in mbar, Degas is on)}, None if the gauge did not answer it
         self.readings: dict[int, tuple[float | None, bool | None]] = {}
+        # time (monotonic) of the last answer with a pressure {address: time}, for the reading age of the interlock
+        self.answer_times: dict[int, float] = {}
 
     @property
     def threaded_connection(self) -> ThreadedConnection:
@@ -633,8 +635,11 @@ class PressureRS485(PressureSource):
 
             # a gauge could have been removed in the meantime
             self.readings = {address: reading for address, reading in readings.items() if address in self.gauges}
+            now = monotonic()
             for address, (pressure, _) in self.readings.items():
                 self.gauges[address].pressure_widget.setPressure(pressure if pressure is not None else 0)
+                if pressure is not None:
+                    self.answer_times[address] = now
             if any(pressure is not None for pressure, _ in self.readings.values()):
                 self.last_update_time = monotonic()
             self.updateDegasButtons()
@@ -713,9 +718,16 @@ class PressureRS485(PressureSource):
         """Resets everything to default"""
 
         self.readings = {}
+        self.answer_times = {}
         self.update_pending = False
         super().reset()
         self.updateDegasButtons()
+
+    def secondsSinceAnswer(self, address: int) -> float | None:
+        """Returns the seconds since a gauge last answered with a pressure, None if it did not answer since connecting"""
+
+        answer_time = self.answer_times.get(address)
+        return None if answer_time is None else monotonic() - answer_time
 
     def getPressures(self) -> dict[str, float | None]:
         """Returns the last pressures in mbar as {name: pressure}, None if the gauge did not answer"""
@@ -810,7 +822,7 @@ class PressureVBoxLayout(QVBoxLayout):
     """
     All pressure gauges in one panel: the gauges on the LucidControl ADC and on the RS485 bus.
     Gauges can be added, renamed and removed, they are arranged in as many columns as needed to avoid scrolling.
-    The EBIS pressure interlock uses the gauges of the LucidControl ADC (<getPressure>, <secondsSinceLastUpdate>).
+    The EBIS pressure interlock can use every gauge (<gaugeNames>, <getPressure>, <secondsSinceLastUpdate>).
     """
 
     # gauge added, renamed or removed: old name, new name (empty if not renamed)
@@ -983,6 +995,8 @@ class PressureVBoxLayout(QVBoxLayout):
         self.gauge_order = [other.key_text for other in gauges]
         GlobalConf.updatePressureGaugeOrder(self.gauge_order)
         self.arrangeGauges()
+        # the gauge list of the EBIS interlock follows the panel order
+        self.gauges_changed.emit('', '')
 
     def arrangeGauges(self):
         """Puts the gauges into the grid with the current number of columns"""
@@ -1177,8 +1191,7 @@ class PressureVBoxLayout(QVBoxLayout):
 
         gauge = source.gauges[key]
 
-        used_by_interlock = self.interlock_gauge_function is not None and self.interlock_gauge_function() == gauge.name
-        if source is self.lucid_control and used_by_interlock:
+        if self.interlock_gauge_function is not None and self.interlock_gauge_function() == gauge.name:
             showMessageBox(
                 None,
                 QMessageBox.Icon.Warning,
@@ -1200,6 +1213,7 @@ class PressureVBoxLayout(QVBoxLayout):
         gauge.deleteLater()
         if source is self.rs485:
             self.rs485.readings.pop(key, None)
+            self.rs485.answer_times.pop(key, None)
             # the result of the last scan is not valid anymore
             self.showScanStatus('')
         self.arrangeGauges()
@@ -1298,27 +1312,60 @@ class PressureVBoxLayout(QVBoxLayout):
 
         self.rs485.threaded_connection.callback(setGauges, self.rs485.threaded_connection.scan())
 
-    @classmethod
-    def gaugeNames(cls) -> list[str]:
-        """Returns the names of the gauges that can be used by the EBIS pressure interlock (gauges on the ADC)"""
-        return [name for name, _ in PressureLucidControl.gaugeConfiguration().values()]
+    @staticmethod
+    def gaugeNames() -> list[str]:
+        """
+        Returns the names of the gauges that can be used by the EBIS pressure interlock (ADC and RS485) in the order of the panel.
+        Taken from the stored settings, so it also works before the panel exists (same order as <allGauges>).
+        """
 
-    def secondsSinceLastUpdate(self) -> float | None:
-        """Returns the seconds since the last successful reading of the ADC, None if there was no reading yet"""
+        gauges = [
+            (PressureTable.gaugeADC(channel), name)
+            for channel, (name, _) in sorted(PressureLucidControl.gaugeConfiguration().items())
+        ]
+        gauges += [(PressureTable.gaugeRS485(address), name) for address, name in GlobalConf.getPressureRS485Gauges().items()]
+        positions = {key: position for position, key in enumerate(GlobalConf.getPressureGaugeOrder())}
+        return [name for _, name in sorted(gauges, key=lambda gauge: positions.get(gauge[0], len(positions)))]
+
+    def _findGauge(self, gauge_name: str) -> tuple[PressureSource, int] | None:
+        """Returns (source, channel or address) of the gauge with a name, None if there is none"""
+
+        for source in (self.lucid_control, self.rs485):
+            for key, gauge in source.gauges.items():
+                if gauge.name == gauge_name:
+                    return source, key
+        return None
+
+    def secondsSinceLastUpdate(self, gauge_name: str) -> float | None:
+        """
+        Returns the seconds since the last reading of a gauge: for the ADC the last reading of all channels,
+        for the RS485 bus the last answer of this gauge (other gauges answering do not count)
+
+        :param gauge_name: name of the pressure gauge
+        :returns: seconds, None if there was no reading yet or there is no such gauge
+        """
+
+        found = self._findGauge(gauge_name)
+        if found is None:
+            return None
+        source, key = found
+        if source is self.rs485:
+            return self.rs485.secondsSinceAnswer(key)
         return self.lucid_control.secondsSinceLastUpdate()
 
     def getPressure(self, gauge_name: str) -> float:
         """
-        Returns last pressure of a gauge on the ADC
+        Returns last pressure of a gauge (ADC or RS485)
 
         :param gauge_name: name of the pressure gauge
         :returns: pressure in mbar (0 if not available)
         """
 
-        for gauge in self.lucid_control.gauges.values():
-            if gauge.name == gauge_name:
-                return gauge.pressure_widget.pressure
-        return 0
+        found = self._findGauge(gauge_name)
+        if found is None:
+            return 0
+        source, key = found
+        return source.gauges[key].pressure_widget.pressure
 
     def getPressures(self) -> dict[str, float]:
         """Returns the last pressures in mbar of the gauges on the ADC as {name: pressure}"""

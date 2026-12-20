@@ -405,7 +405,7 @@ class EBISVBoxLayout(QVBoxLayout, BackgroundConnect):
             decimals=1,
             buttons=False
         )
-        self.spinbox_watchdog_time.setToolTip('If there is no valid pressure reading for this time (gauge/ADC disconnected, pressure 0 or not updating),\nthe heating current is lowered to the hard limit current')
+        self.spinbox_watchdog_time.setToolTip('If there is no valid pressure reading for this time (gauge, ADC or RS485 bus disconnected, pressure 0 or not updating),\nthe heating current is lowered to the hard limit current')
         self.spinbox_watchdog_time.editingFinished.connect(self.saveInterlockSettings)
         self.pressure_grid.addWidgets(
             self.label_watchdog_time,
